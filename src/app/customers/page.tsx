@@ -72,6 +72,13 @@ export default function CustomersPage() {
     loadCustomers();
   }, [search]);
 
+  // Pre-fill the search from ?q= (links from the top-menu search and GST search).
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (q) setSearch(q);
+  }, []);
+
   // Reset page when search or filter changes
   useEffect(() => {
     setCurrentPage(1);

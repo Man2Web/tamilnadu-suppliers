@@ -10,6 +10,22 @@ import { Bill, Quotation, GatePass } from "../types";
 import { formatINR, numberToIndianWords, isGstRegistered } from "../calculations/financial";
 
 /**
+ * Place of Supply as printed in the header: the place (hall / venue / town) plus its state when the state is not
+ * already part of the text. Cut to one line so it never runs into the next header row.
+ */
+function placeOfSupplyLine(
+  doc: jsPDF,
+  d: { placeOfSupply?: string | null; deliveryLocation?: string | null; supplyState?: string | null },
+  maxWidth: number
+): string {
+  const place = (d.placeOfSupply || d.deliveryLocation || "Vellore").trim();
+  const state = (d.supplyState || "").trim();
+  const text = state && !place.toLowerCase().includes(state.toLowerCase()) ? `${place}, ${state}` : place;
+  const lines = doc.splitTextToSize(text, Math.max(20, maxWidth)) as string[];
+  return lines.length > 1 ? `${lines[0].replace(/[,\s]+$/, "")}…` : text;
+}
+
+/**
  * Generates Rental Bill / Invoice PDF matching 742 MATCON - 2026.pdf
  */
 export function generateBillPDF(bill: Bill): jsPDF {
@@ -84,7 +100,7 @@ export function generateBillPDF(bill: Bill): jsPDF {
   doc.setFont("helvetica", "bold");
   doc.text("Place of Supply", midX, curY + 10);
   doc.setFont("helvetica", "normal");
-  doc.text(`: ${bill.placeOfSupply || "Vellore"}`, midX + 28, curY + 10);
+  doc.text(`: ${placeOfSupplyLine(doc, bill, pageWidth - margin - (midX + 28) - 2)}`, midX + 28, curY + 10);
 
   curY += metaHeight;
   doc.line(margin, curY, pageWidth - margin, curY);
@@ -110,7 +126,7 @@ export function generateBillPDF(bill: Bill): jsPDF {
   doc.setFont("helvetica", "normal");
   let deliveryAddress =
     bill.branches?.[0]?.deliveryAddress || bill.customerAddress || bill.placeOfSupply || "Vellore";
-  if (bill.deliveryLocation) {
+  if (bill.deliveryLocation && bill.deliveryLocation !== bill.placeOfSupply) {
     deliveryAddress = `Dept / Loc: ${bill.deliveryLocation}\n${deliveryAddress}`;
   }
   if (bill.eventName) {
@@ -478,7 +494,7 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
   doc.setFont("helvetica", "bold");
   doc.text("Place of Supply", midX, curY + 10);
   doc.setFont("helvetica", "normal");
-  doc.text(`: ${quote.placeOfSupply || "Vellore"}`, midX + 26, curY + 10);
+  doc.text(`: ${placeOfSupplyLine(doc, quote, pageWidth - margin - (midX + 26) - 2)}`, midX + 26, curY + 10);
 
   curY += 14;
   doc.line(margin, curY, pageWidth - margin, curY);
@@ -489,7 +505,7 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
   doc.text((quote.customerName || "Customer").toUpperCase(), margin + 3, curY + 9);
   doc.setFont("helvetica", "normal");
   let customerDetails = quote.customerAddress || "Vellore";
-  if (quote.deliveryLocation) {
+  if (quote.deliveryLocation && quote.deliveryLocation !== quote.placeOfSupply) {
     customerDetails = `Dept / Loc: ${quote.deliveryLocation} | ${customerDetails}`;
   }
   if (quote.eventName) {

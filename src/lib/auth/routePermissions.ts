@@ -24,4 +24,17 @@ export const ROUTE_PERMISSIONS = {
   share: ["quotations:share", "quotations:view", "bills:view"],
   productImport: ["products:create", "products:write"],
   recordsImport: ["bills:create"],
+  // New menu modules (20261208). They reuse existing permissions so current accounts keep working.
+  financialYearRead: ["bills:view", "bills:create", "companies:manage"],
+  financialYearManage: ["companies:manage"],
+  customerRateRead: ["customers:view", "customers:edit", "customers:manage", "quotations:create", "quotations:edit", "bills:create", "bills:amend"],
+  customerRateManage: ["customers:edit", "customers:manage"],
+  purchaseRead: ["products:view", "products:read", "products:edit", "inventory:availability"],
+  purchaseManage: ["products:edit", "products:create", "products:write", "stock:adjust"],
+  stockEntry: ["products:edit", "products:write", "stock:adjust"],
+  ewayRead: ["bills:view", "bills:create", "bills:amend", "dispatch:manage"],
+  ewayManage: ["bills:amend", "bills:create", "dispatch:manage"],
+  attachmentBillManage: ["bills:amend", "bills:create", "dispatch:manage"],
+  gstSearch: ["customers:view", "customers:create", "customers:edit", "customers:manage", "quotations:create", "bills:create", "products:edit"],
+  globalSearch: ["bills:view", "quotations:view", "customers:view", "products:view", "bills:create", "quotations:create"],
 } as const;

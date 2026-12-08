@@ -90,6 +90,15 @@ export const KNOWN_APPLICATION_TABLES = new Set([
   "audit_logs",
   "activity_notifications",
   "login_rate_limits",
+  // Menu modules (migration 20261208_menu_modules.sql)
+  "financial_years",
+  "document_sequences",
+  "customer_rates",
+  "vendors",
+  "purchases",
+  "stock_entries",
+  "eway_bills",
+  "attachments",
 ]);
 
 // Allowlist of application RPC functions to prevent unauthorized function calls
@@ -201,7 +210,11 @@ export function serializePgParam(val: any): any {
 
 export type QueryRunner = (sql: string, params: any[]) => Promise<QueryResult<any>>;
 
-let poolInstance: Pool | null = null;
+// One pool per server process. It is kept on globalThis because the dev server reloads this module on every
+// code change (and per route bundle); a module-level variable alone opened a fresh pool each time and
+// eventually used up all of Postgres's connection slots.
+const poolHolder = globalThis as typeof globalThis & { __tnsPostgresPool?: Pool | null };
+let poolInstance: Pool | null = poolHolder.__tnsPostgresPool ?? null;
 
 export function getDatabaseUrl(): string {
   return cleanEnvValue(process.env.DATABASE_URL);
@@ -235,6 +248,7 @@ export function getPostgresPool(): Pool {
   poolInstance.on("error", (err) => {
     console.error("[POSTGRES POOL ERROR] Unexpected client error:", err.message);
   });
+  poolHolder.__tnsPostgresPool = poolInstance;
 
   return poolInstance;
 }
@@ -246,6 +260,7 @@ export async function closePostgresPool(): Promise<void> {
   if (poolInstance) {
     await poolInstance.end();
     poolInstance = null;
+    poolHolder.__tnsPostgresPool = null;
   }
 }
 

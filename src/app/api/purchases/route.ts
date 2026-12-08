@@ -1,0 +1,29 @@
+import { NextResponse } from "next/server";
+import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
+import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import modulesStore from "@/lib/db/modulesStore";
+import { friendlyApiError } from "@/lib/db/friendlyError";
+
+export async function GET(req: Request) {
+  const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseRead, ...ROUTE_PERMISSIONS.purchaseManage]);
+  if (denied) return denied;
+  try {
+    return NextResponse.json(await modulesStore.getPurchases());
+  } catch (err) {
+    return NextResponse.json({ error: friendlyApiError(err, "Could not load purchases.") }, { status: 500 });
+  }
+}
+
+// POST records a purchase. Photos are uploaded afterwards to /api/attachments (entityType PURCHASE).
+export async function POST(req: Request) {
+  const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseManage]);
+  if (denied) return denied;
+  try {
+    const actor = await getActorFromRequestAsync(req);
+    const body = await req.json();
+    const purchase = await modulesStore.createPurchase({ ...body, createdBy: actor.name || null });
+    return NextResponse.json(purchase, { status: 201 });
+  } catch (err) {
+    return NextResponse.json({ error: friendlyApiError(err, "Could not save the purchase.") }, { status: 400 });
+  }
+}

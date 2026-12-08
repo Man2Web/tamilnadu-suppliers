@@ -32,11 +32,16 @@ import {
   ArrowDown,
   Layers,
   History,
+  Ban,
+  MapPin,
+  FileSpreadsheet,
 } from "lucide-react";
 import { Bill, IncidentChargeStatus, Product } from "@/lib/types";
 import { formatINR, calculateRentalDays } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { DocumentActivityHistory } from "@/components/history/DocumentActivityHistory";
+import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
+import type { EwayBill } from "@/lib/types/modules";
 
 interface RowState {
   returnedGood: number;
@@ -52,6 +57,14 @@ interface RowState {
   deliveryLocation: string;
   pickupLocation: string;
   notes: string;
+}
+
+/** "07:30" -> "7:30 AM" */
+function formatTime12(value: string): string {
+  const m = /^(\d{1,2}):(\d{2})/.exec(value);
+  if (!m) return value;
+  const h = Number(m[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
 }
 
 export default function BillWorkspacePage({
@@ -171,6 +184,16 @@ export default function BillWorkspacePage({
   const [whatsAppPhone, setWhatsAppPhone] = useState("");
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
+  // Cancel bill dialog
+  const [showCancelDialog, setShowCancelDialog] = useState(false);
+  const [cancelReasonText, setCancelReasonText] = useState("");
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  // E-way bills linked to this bill
+  const [ewayBills, setEwayBills] = useState<EwayBill[]>([]);
+  const [ewayError, setEwayError] = useState<string | null>(null);
+
   const fetchBill = async () => {
     try {
       setLoading(true);
@@ -187,8 +210,9 @@ export default function BillWorkspacePage({
       if (data.actualReturnDate) {
         setReturnDate(data.actualReturnDate);
       }
-      if (data.deliveryLocation) {
-        setDeliveryLocation(data.deliveryLocation);
+      // The box is labelled Place of Supply; older bills may only have one of the two columns filled.
+      if (data.placeOfSupply || data.deliveryLocation) {
+        setDeliveryLocation(data.placeOfSupply || data.deliveryLocation || "");
       }
       if (data.eventName) {
         setEventName(data.eventName);
@@ -280,7 +304,7 @@ export default function BillWorkspacePage({
       stateRef.current.rowStates = initialStates;
       stateRef.current.billLines = flat;
       stateRef.current.returnDate = data.actualReturnDate || new Date().toISOString().split("T")[0];
-      stateRef.current.deliveryLocation = data.deliveryLocation || "";
+      stateRef.current.deliveryLocation = data.placeOfSupply || data.deliveryLocation || "";
       stateRef.current.eventName = data.eventName || "";
       stateRef.current.deliveryDate = data.deliveryDate || "";
 
@@ -345,6 +369,32 @@ export default function BillWorkspacePage({
   };
 
   useEffect(() => {
+    let ignore = false;
+    fetch(`/api/eway-bills?billId=${encodeURIComponent(billId)}`, { credentials: "include" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (ignore) return;
+        if (!res.ok) {
+          setEwayError(res.status === 403 ? "You do not have access to e-way bills." : data?.error || "Could not load e-way bills.");
+          return;
+        }
+        setEwayBills(Array.isArray(data) ? data : []);
+      })
+      .catch(() => !ignore && setEwayError("Could not load e-way bills."));
+    return () => {
+      ignore = true;
+    };
+  }, [billId]);
+
+  const hashScrolled = React.useRef(false);
+  useEffect(() => {
+    if (loading || !bill || hashScrolled.current) return;
+    hashScrolled.current = true;
+    const hash = window.location.hash.slice(1);
+    if (hash) document.getElementById(hash)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [loading, bill?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     fetchBill();
     fetch("/api/products")
       .then((res) => res.json())
@@ -378,12 +428,21 @@ export default function BillWorkspacePage({
   }
 
   const productLines = billLines.filter((l) => l.entryType !== "note");
+  // A cancelled bill is read-only, like a closed one
+  const isCancelled = bill.status === "CANCELLED";
+  const isLocked = bill.status === "CLOSED" || isCancelled;
+  const canCancelBill =
+    (isSuperAdmin || hasPermission("bills:amend") || hasPermission("bills:close")) &&
+    !["CANCELLED", "CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
+  const canEditAttachments =
+    (isSuperAdmin || hasPermission("bills:amend") || hasPermission("bills:create") || hasPermission("dispatch:manage")) && !isCancelled;
   const canRecordReturn =
     ((bill.totalDispatched || 0) > 0 || !["ACTIVE", "ISSUED", "DRAFT"].includes(String(bill.status))) &&
     bill.status !== "CLOSED" &&
     bill.status !== "CANCELLED";
   // A bill that has not been dispatched yet has nothing dispatched or returned, whatever the pre-filled return fields say
-  const isUndispatched = !bill.totalDispatched && (bill.status === "ACTIVE" || bill.status === "ISSUED");
+  // A cancelled bill was never dispatched (cancelling is refused once goods go out)
+  const isUndispatched = !bill.totalDispatched && (bill.status === "ACTIVE" || bill.status === "ISSUED" || bill.status === "CANCELLED");
   const totalDispatched = isUndispatched ? 0 : bill.totalDispatched || productLines.reduce((acc, it) => acc + (it.quantity || 0), 0);
 
   // Live row calculations
@@ -477,7 +536,7 @@ export default function BillWorkspacePage({
 
   // Silent, High-Performance Debounced Auto-Save Engine
   const triggerAutoSave = (immediate = false) => {
-    if (!bill || bill.status === "CLOSED") return;
+    if (!bill || isLocked) return;
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = null;
@@ -492,7 +551,7 @@ export default function BillWorkspacePage({
   };
 
   const performAutoSave = async () => {
-    if (!bill || bill.status === "CLOSED") return;
+    if (!bill || isLocked) return;
 
     // Concurrency Lock: only one save in flight per bill at any time
     if (isSavingRef.current) {
@@ -684,7 +743,7 @@ export default function BillWorkspacePage({
 
   // Line additions for open bill
   const handleAddBillNote = () => {
-    if (!bill || bill.status === "CLOSED") return;
+    if (!bill || isLocked) return;
     const newNote = {
       id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       entryType: "note",
@@ -701,7 +760,7 @@ export default function BillWorkspacePage({
   };
 
   const handleAddBillProduct = () => {
-    if (!bill || bill.status === "CLOSED") return;
+    if (!bill || isLocked) return;
     const prod = availableProducts[0];
     const newProd = {
       id: `it-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -738,7 +797,7 @@ export default function BillWorkspacePage({
   };
 
   const handleRemoveBillLine = (lineId: string) => {
-    if (!bill || bill.status === "CLOSED") return;
+    if (!bill || isLocked) return;
     setBillLines((prev) => prev.filter((l) => l.id !== lineId));
     triggerAutoSave(true);
   };
@@ -785,6 +844,35 @@ export default function BillWorkspacePage({
   };
 
   // RECORD PAYMENT (Authorized Workflow Preserved)
+  const handleCancelBill = async () => {
+    if (!bill) return;
+    const reason = cancelReasonText.trim();
+    if (reason.length < 3) {
+      setCancelError("Please write why this bill is being cancelled.");
+      return;
+    }
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const res = await fetchWithAuth(`/api/bills/${bill.id}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "The bill could not be cancelled.");
+      setShowCancelDialog(false);
+      setCancelReasonText("");
+      await fetchBill();
+      setActionSuccess(data.message || `Bill ${bill.billNumber} has been cancelled.`);
+      setHistoryRefreshKey((k) => k + 1);
+    } catch (err: any) {
+      setCancelError(err.message);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const handleRecordPayment = async () => {
     if (!paymentAmount || paymentAmount <= 0) {
       setActionError("Please enter a valid positive payment amount.");
@@ -1081,8 +1169,96 @@ export default function BillWorkspacePage({
               <span>Dispatch Items</span>
             </button>
           )}
+
+          {canCancelBill && (
+            <button
+              type="button"
+              onClick={() => {
+                setCancelError(null);
+                setShowCancelDialog(true);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs bg-white hover:bg-rose-50 text-rose-700 font-semibold px-3 py-1.5 rounded-lg border border-rose-300 shadow-xs transition"
+            >
+              <Ban className="w-3.5 h-3.5" />
+              <span>Cancel Bill</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Cancelled bill banner */}
+      {isCancelled && (
+        <div role="status" className="p-4 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 flex items-start gap-3">
+          <Ban className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <div className="text-sm font-bold text-rose-800">This bill is cancelled</div>
+            <div>
+              <span className="font-semibold">Reason:</span> {bill.cancelReason || "No reason recorded"}
+            </div>
+            <div className="text-rose-700">
+              Cancelled{bill.cancelledBy ? ` by ${bill.cancelledBy}` : ""}
+              {bill.cancelledAt ? ` on ${new Date(bill.cancelledAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}.
+              Nothing on this bill can be changed. Its quotation can be converted again if needed.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel bill dialog */}
+      {showCancelDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-bill-title"
+          className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => !cancelling && setShowCancelDialog(false)}
+        >
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3 text-xs" onClick={(e) => e.stopPropagation()}>
+            <h2 id="cancel-bill-title" className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Ban className="w-4 h-4 text-rose-600" /> Cancel bill {bill.billNumber}?
+            </h2>
+            <p className="text-slate-600">
+              A bill can only be cancelled before any goods go out and before any money is received. The bill stays in the
+              records as cancelled and its quotation becomes available to convert again.
+            </p>
+            <label className="block">
+              <span className="font-semibold text-slate-700">Reason for cancelling</span>
+              <textarea
+                autoFocus
+                rows={3}
+                value={cancelReasonText}
+                onChange={(e) => setCancelReasonText(e.target.value)}
+                placeholder="e.g. Customer called off the function"
+                className="mt-1 w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-1 focus:ring-rose-500"
+              />
+            </label>
+            {cancelError && (
+              <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
+                <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{cancelError}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => setShowCancelDialog(false)}
+                className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold"
+              >
+                Keep bill
+              </button>
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={handleCancelBill}
+                className="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-60"
+              >
+                {cancelling ? "Cancelling…" : "Cancel this bill"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* WhatsApp Inline Quick Bar */}
       {showWhatsAppInput && (
@@ -1157,14 +1333,14 @@ export default function BillWorkspacePage({
 
           <div className="p-3 bg-blue-50/40 rounded-lg border border-blue-100 space-y-2">
             <div className="text-slate-500 font-bold uppercase text-[10px] tracking-wider">
-              <span>Delivery Location / Dept</span>
+              <span>Place of Supply</span>
             </div>
             <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Location / Department</label>
+              <label className="text-[10px] text-slate-400 block mb-0.5">Hall / venue / address</label>
               <input
                 type="text"
                 value={deliveryLocation}
-                disabled={bill.status === "CLOSED"}
+                disabled={isLocked}
                 onChange={(e) => {
                   setDeliveryLocation(e.target.value);
                   stateRef.current.deliveryLocation = e.target.value;
@@ -1181,7 +1357,7 @@ export default function BillWorkspacePage({
                 <input
                   type="text"
                   value={eventName}
-                  disabled={bill.status === "CLOSED"}
+                  disabled={isLocked}
                   onChange={(e) => {
                     setEventName(e.target.value);
                     stateRef.current.eventName = e.target.value;
@@ -1197,7 +1373,7 @@ export default function BillWorkspacePage({
                 <input
                   type="date"
                   value={deliveryDate}
-                  disabled={bill.status === "CLOSED"}
+                  disabled={isLocked}
                   onChange={(e) => {
                     setDeliveryDate(e.target.value);
                     stateRef.current.deliveryDate = e.target.value;
@@ -1225,7 +1401,7 @@ export default function BillWorkspacePage({
                     stateRef.current.returnDate = e.target.value;
                     triggerAutoSave(true);
                   }}
-                  disabled={bill.status === "CLOSED"}
+                  disabled={isLocked}
                   className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs text-slate-900 font-mono focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
@@ -1251,6 +1427,30 @@ export default function BillWorkspacePage({
             </div>
           </div>
         </div>
+
+        {(bill.placeOfSupply || bill.supplyState || bill.deliveryDate || bill.deliveryTime) && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-3 border-t border-slate-100">
+            <div>
+              <div className="text-slate-400 font-medium flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5" /> Place of Supply
+              </div>
+              <div className="font-semibold text-slate-900 mt-0.5">{deliveryLocation || bill.placeOfSupply || "—"}</div>
+            </div>
+            <div>
+              <div className="text-slate-400 font-medium">Supply State (for GST)</div>
+              <div className="font-semibold text-slate-900 mt-0.5">{bill.supplyState || "Same state as company"}</div>
+            </div>
+            <div>
+              <div className="text-slate-400 font-medium flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5" /> Delivery Date &amp; Time
+              </div>
+              <div className="font-semibold text-slate-900 mt-0.5 font-mono">
+                {bill.deliveryDate || "—"}
+                {bill.deliveryTime ? ` at ${formatTime12(bill.deliveryTime)}` : ""}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 3. Rental Items & Document Notes Area */}
@@ -1299,7 +1499,7 @@ export default function BillWorkspacePage({
             )}
 
             {/* Section 6 buttons: + Add Note & + Add Item / Product */}
-            {bill.status !== "CLOSED" && (
+            {!isLocked && (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -1341,7 +1541,7 @@ export default function BillWorkspacePage({
                 <th className="py-2.5 px-3 bg-rose-50/30 text-rose-900 min-w-[210px]">Damage Charge & Decision</th>
                 <th className="py-2.5 px-3 bg-purple-50/30 text-purple-900 min-w-[210px]">Missing Charge & Decision</th>
                 <th className="py-2.5 px-3 min-w-[180px]">Pickup Location & Notes</th>
-                {bill.status !== "CLOSED" && <th className="py-2.5 px-2 text-center w-12"></th>}
+                {!isLocked && <th className="py-2.5 px-2 text-center w-12"></th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1370,7 +1570,7 @@ export default function BillWorkspacePage({
                           <span className="text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded shrink-0">
                             Note #{idx + 1}
                           </span>
-                          {bill.status !== "CLOSED" ? (
+                          {!isLocked ? (
                             <input
                               type="text"
                               value={state.notes || item.text || item.itemName || ""}
@@ -1386,7 +1586,7 @@ export default function BillWorkspacePage({
                           )}
                         </div>
                       </td>
-                      {bill.status !== "CLOSED" && (
+                      {!isLocked && (
                         <td className="py-2 px-2 text-center">
                           <button
                             type="button"
@@ -1449,7 +1649,7 @@ export default function BillWorkspacePage({
                         max={Math.max(0, (item.quantity || 0) - (state.missing || 0))}
                         value={state.damaged}
                         placeholder="0"
-                        disabled={bill.status === "CLOSED"}
+                        disabled={isLocked}
                         onChange={(e) => {
                           const rawVal = Math.max(0, Number(e.target.value) || 0);
                           const maxVal = Math.max(0, (item.quantity || 0) - (state.missing || 0));
@@ -1476,7 +1676,7 @@ export default function BillWorkspacePage({
                         max={Math.max(0, (item.quantity || 0) - (state.damaged || 0))}
                         value={state.missing}
                         placeholder="0"
-                        disabled={bill.status === "CLOSED"}
+                        disabled={isLocked}
                         onChange={(e) => {
                           const rawVal = Math.max(0, Number(e.target.value) || 0);
                           const maxVal = Math.max(0, (item.quantity || 0) - (state.damaged || 0));
@@ -1506,7 +1706,7 @@ export default function BillWorkspacePage({
                         <div className="space-y-1.5">
                           <select
                             value={state.damageChargeDecision}
-                            disabled={bill.status === "CLOSED"}
+                            disabled={isLocked}
                             onChange={(e) => {
                               const dec = e.target.value as IncidentChargeStatus;
                               updateRowState(item.id, { damageChargeDecision: dec }, true);
@@ -1533,7 +1733,7 @@ export default function BillWorkspacePage({
                                 step="1"
                                 placeholder="Damage charge amount"
                                 value={state.damageChargeAmount || ""}
-                                disabled={bill.status === "CLOSED"}
+                                disabled={isLocked}
                                 onChange={(e) =>
                                   updateRowState(
                                     item.id,
@@ -1569,7 +1769,7 @@ export default function BillWorkspacePage({
                         <div className="space-y-1.5">
                           <select
                             value={state.missingChargeDecision}
-                            disabled={bill.status === "CLOSED"}
+                            disabled={isLocked}
                             onChange={(e) => {
                               const dec = e.target.value as IncidentChargeStatus;
                               updateRowState(item.id, { missingChargeDecision: dec }, true);
@@ -1596,7 +1796,7 @@ export default function BillWorkspacePage({
                                 step="1"
                                 placeholder="Replacement cost"
                                 value={state.missingChargeAmount || ""}
-                                disabled={bill.status === "CLOSED"}
+                                disabled={isLocked}
                                 onChange={(e) =>
                                   updateRowState(
                                     item.id,
@@ -1634,7 +1834,7 @@ export default function BillWorkspacePage({
                           type="text"
                           placeholder="e.g. Auditorium Stage"
                           value={state.pickupLocation || ""}
-                          disabled={bill.status === "CLOSED"}
+                          disabled={isLocked}
                           onChange={(e) => updateRowState(item.id, { pickupLocation: e.target.value }, false)}
                           onBlur={() => triggerAutoSave(true)}
                           className="w-full text-[11px] bg-white border border-slate-200 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -1644,14 +1844,14 @@ export default function BillWorkspacePage({
                         type="text"
                         placeholder="Condition / damage / missing notes..."
                         value={state.notes || ""}
-                        disabled={bill.status === "CLOSED"}
+                        disabled={isLocked}
                         onChange={(e) => updateRowState(item.id, { notes: e.target.value, damageNotes: e.target.value, missingNotes: e.target.value }, false)}
                         onBlur={() => triggerAutoSave(true)}
                         className="w-full text-[11px] bg-white border border-slate-200 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
                       />
                     </td>
 
-                    {bill.status !== "CLOSED" && (
+                    {!isLocked && (
                       <td className="py-2.5 px-2 text-center">
                         <button
                           type="button"
@@ -1704,7 +1904,7 @@ export default function BillWorkspacePage({
               <input
                 type="checkbox"
                 checked={applyOverdueCharges}
-                disabled={bill.status === "CLOSED"}
+                disabled={isLocked}
                 onChange={(e) => {
                   setApplyOverdueCharges(e.target.checked);
                   stateRef.current.applyOverdueCharges = e.target.checked;
@@ -1719,7 +1919,7 @@ export default function BillWorkspacePage({
       ) : null}
 
       {/* 5. Payments History, Security Deposit & Inline Payment Entry */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+      <div id="payments" className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4 scroll-mt-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -1731,7 +1931,7 @@ export default function BillWorkspacePage({
             </p>
           </div>
 
-          {bill.status !== "CLOSED" && (
+          {!isLocked && (
             <button
               onClick={() => setShowPaymentPanel(!showPaymentPanel)}
               className="inline-flex items-center gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-1.5 rounded-lg shadow-xs transition"
@@ -1965,7 +2165,7 @@ export default function BillWorkspacePage({
       </div>
 
       {/* 7. Inline Amend Drawer (Toggled by "Amend Open Rental Bill") */}
-      {showAmendPanel && bill.status !== "CLOSED" && (
+      {showAmendPanel && !isLocked && (
         <div className="bg-white rounded-xl border-2 border-blue-400 shadow-md p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
@@ -2061,7 +2261,8 @@ export default function BillWorkspacePage({
         </div>
       )}
 
-      {/* 8. Closure Readiness Checklist & Bottom Actions Bar */}
+      {/* 8. Closure Readiness Checklist & Bottom Actions Bar (not shown for a cancelled bill) */}
+      {!isCancelled && (
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -2069,7 +2270,7 @@ export default function BillWorkspacePage({
             Rental Bill Closure Readiness Checklist
           </h3>
           <span className="text-xs text-slate-500">
-            {bill.status === "CLOSED" ? "Transaction Closed" : "All conditions required before final closure"}
+            {bill.status === "CLOSED" ? "Transaction Closed" : isCancelled ? "Bill cancelled" : "All conditions required before final closure"}
           </span>
         </div>
 
@@ -2141,7 +2342,7 @@ export default function BillWorkspacePage({
           </div>
         </div>
 
-        {bill.status !== "CLOSED" && (
+        {!isLocked && (
           <div className="pt-3 space-y-3 text-xs border-t border-slate-100">
             {bill.balanceDue > 0 ? (
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
@@ -2239,7 +2440,7 @@ export default function BillWorkspacePage({
         {/* Action Buttons - Ordinary Edit Bill removed, authorized workflows preserved */}
         <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 flex-wrap">
           {/* Action A: Amend Open Rental Bill */}
-          {bill.status !== "CLOSED" ? (
+          {!isLocked ? (
             <button
               onClick={() => setShowAmendPanel(!showAmendPanel)}
               className="inline-flex items-center gap-1.5 text-xs bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2.5 rounded-xl shadow-xs transition"
@@ -2249,12 +2450,12 @@ export default function BillWorkspacePage({
             </button>
           ) : (
             <span className="text-xs text-slate-400 italic px-2 py-1">
-              * Closed bills cannot be amended
+              {isCancelled ? "* Cancelled bills cannot be amended" : "* Closed bills cannot be amended"}
             </span>
           )}
 
           {/* Action B: Close Rental Bill */}
-          {bill.status !== "CLOSED" && (
+          {!isLocked && (
             <button
               onClick={handleCloseBill}
               disabled={submitting}
@@ -2285,6 +2486,67 @@ export default function BillWorkspacePage({
             </div>
           )}
         </div>
+      </div>
+      )}
+
+      {/* Attachments (photos, signed copies, delivery proof) */}
+      <AttachmentsPanel
+        entityType="BILL"
+        entityId={bill.id}
+        entityLabel={bill.billNumber}
+        canEdit={canEditAttachments}
+        title="Bill Attachments"
+      />
+
+      {/* E-way bills raised against this bill */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+            <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
+            E-way Bills
+            <span className="font-normal text-slate-500 normal-case tracking-normal">({ewayBills.length})</span>
+          </div>
+          {!isCancelled && !ewayError && (
+            <Link
+              href={`/eway-bills?billId=${bill.id}`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add e-way bill
+            </Link>
+          )}
+        </div>
+        {ewayError ? (
+          <div className="text-slate-500">{ewayError}</div>
+        ) : ewayBills.length === 0 ? (
+          <div className="py-3 text-slate-400">No e-way bill recorded for this bill.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2 pr-3">E-way Bill No.</th>
+                  <th className="py-2 pr-3">Date</th>
+                  <th className="py-2 pr-3">Valid Until</th>
+                  <th className="py-2 pr-3">Vehicle</th>
+                  <th className="py-2 pr-3">Route</th>
+                  <th className="py-2 pr-3 text-right">Value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {ewayBills.map((e) => (
+                  <tr key={e.id}>
+                    <td className="py-2 pr-3 font-mono font-semibold text-slate-900">{e.ewayBillNumber}</td>
+                    <td className="py-2 pr-3 font-mono">{e.ewayDate}</td>
+                    <td className="py-2 pr-3 font-mono">{e.validUntil || "—"}</td>
+                    <td className="py-2 pr-3">{e.vehicleNumber || "—"}</td>
+                    <td className="py-2 pr-3">{[e.fromPlace, e.toPlace].filter(Boolean).join(" → ") || "—"}</td>
+                    <td className="py-2 pr-3 text-right font-mono">{formatINR(e.documentValue || 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Document Activity History & Audit Trail */}

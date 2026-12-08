@@ -38,14 +38,15 @@ export async function PUT(
       Boolean(quote.convertedBillId) ||
       allBills.some((b) => b.sourceQuotationId === quote.id);
 
-    if (isConverted) {
+    const body = await req.json();
+
+    // Finished (converted) quotations can be corrected, but not revised or moved to another status.
+    if (isConverted && (body.action === "revise" || (body.status && Object.keys(body).length === 1))) {
       return NextResponse.json(
-        { error: "Quotation cannot be edited because it has already been converted to a bill." },
+        { error: "This quotation is already converted to a bill. You can correct its details, but not revise it or change its status." },
         { status: 403 }
       );
     }
-
-    const body = await req.json();
 
     if (body.action === "revise") {
       const revised = await store.reviseQuotation(id, body, actor);

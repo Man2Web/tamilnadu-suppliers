@@ -72,6 +72,7 @@ import {
   calculateFinalSettlement,
   numberToIndianWords,
   round2,
+  isInterStateSupply,
 } from "../calculations/financial";
 import {
   SUPER_ADMIN_PERMISSIONS,
@@ -271,6 +272,66 @@ export class SupabaseStore {
     return this.updateCompany(id, { isActive: false }, actorRole);
   }
 
+  // ==========================================================================
+  // FINANCIAL YEARS (bill numbering restarts every financial year)
+  // ==========================================================================
+  /** The financial year bills are numbered in, or null when none is active (classic numbering). */
+  async getActiveFinancialYear(): Promise<{ id: string; label: string; startDate: string; endDate: string } | null> {
+    const { data, error } = await this.supabase
+      .from("financial_years")
+      .select("*")
+      .eq("is_active", true)
+      .maybeSingle();
+    if (error) {
+      // Before the 20261208 migration is applied the table does not exist: keep classic numbering.
+      if (String(error.code) === "42P01" || /financial_years/.test(String(error.message || ""))) {
+        console.warn("[financial-years] table missing; using classic bill numbering. Apply migration 20261208_menu_modules.sql.");
+        return null;
+      }
+      throw new Error(friendlyDbError("reading the active financial year", error));
+    }
+    return data ? { id: data.id, label: data.label, startDate: data.start_date, endDate: data.end_date } : null;
+  }
+
+  /** <invoicePrefix><FY label>/<0001>, e.g. TNS-2026-27/0001. Caller holds the company row lock in transactions. */
+  private async nextFinancialYearInvoiceNumber(
+    comp: Company,
+    fy: { id: string; label: string }
+  ): Promise<string> {
+    const prefix = `${comp.invoicePrefix || "TNS-"}${fy.label}/`;
+    const { data: seq, error: seqError } = await this.supabase
+      .from("document_sequences")
+      .select("*")
+      .eq("company_id", comp.id)
+      .eq("financial_year_id", fy.id)
+      .eq("doc_type", "INVOICE")
+      .maybeSingle();
+    if (seqError) throw new Error(friendlyDbError("reading the bill number sequence", seqError));
+
+    let num = seq ? Number(seq.next_no) || 1 : 1;
+    let candidate = `${prefix}${String(num).padStart(4, "0")}`;
+    while (true) {
+      candidate = `${prefix}${String(num).padStart(4, "0")}`;
+      const { data } = await this.supabase.from("bills").select("id").eq("bill_number", candidate).maybeSingle();
+      if (!data) break;
+      num++;
+    }
+
+    const now = new Date().toISOString();
+    const { error: saveError } = seq
+      ? await this.supabase
+          .from("document_sequences")
+          .update({ next_no: num + 1, updated_at: now })
+          .eq("company_id", comp.id)
+          .eq("financial_year_id", fy.id)
+          .eq("doc_type", "INVOICE")
+      : await this.supabase
+          .from("document_sequences")
+          .insert({ company_id: comp.id, financial_year_id: fy.id, doc_type: "INVOICE", next_no: num + 1, updated_at: now });
+    if (saveError) throw new Error(friendlyDbError("saving the bill number sequence", saveError));
+    return candidate;
+  }
+
   async getNextDocumentNumber(companyId: string, docType: "INVOICE" | "QUOTATION" | "GATE_PASS"): Promise<string> {
     const comp = await this.getCompany(companyId, { forUpdate: Boolean(this.executorOverride) });
     if (!comp) throw new Error("Issuing company not found");
@@ -279,6 +340,8 @@ export class SupabaseStore {
     let prefix = "TNS-";
 
     if (docType === "INVOICE") {
+      const activeFy = await this.getActiveFinancialYear();
+      if (activeFy) return this.nextFinancialYearInvoiceNumber(comp, activeFy);
       num = comp.nextInvoiceNo || 1;
       prefix = comp.invoicePrefix || "TNS-";
       let candidate = `${prefix}${String(num).padStart(4, "0")}`;
@@ -747,11 +810,7 @@ export class SupabaseStore {
     const other = Number(data.otherCharges || 0);
     const discount = Number(data.discountAmount || 0);
 
-    const isInterState = Boolean(
-      company.placeOfSupply &&
-      data.placeOfSupply &&
-      company.placeOfSupply.toLowerCase() !== data.placeOfSupply.toLowerCase()
-    );
+    const isInterState = isInterStateSupply(company.state, data.supplyState);
 
     const financials = calculateDocumentFinancials({
       taxType: company.gstType,
@@ -796,6 +855,10 @@ export class SupabaseStore {
       quotationDate: data.quotationDate || new Date().toISOString().split("T")[0],
       supplyDate: data.supplyDate || rentalStartDate,
       placeOfSupply: data.placeOfSupply || company.placeOfSupply,
+      supplyState: data.supplyState || null,
+      deliveryDate: data.deliveryDate || null,
+      deliveryTime: data.deliveryTime || null,
+      deliveryLocation: data.deliveryLocation || null,
       rentalStartDate,
       rentalEndDate,
       rentalDays: rentalDuration,
@@ -981,8 +1044,12 @@ export class SupabaseStore {
     const existing = await this.getQuotation(id);
     if (!existing) throw new Error(`Quotation ${id} not found`);
 
-    if (existing.status === "CONVERTED" || existing.convertedBillId) {
-      throw new Error("Quotation is converted to a bill and locked against further edits.");
+    // A finished (converted) quotation may still be corrected, but it stays CONVERTED and
+    // keeps its bill link. Editing it never changes the bill that was made from it.
+    const isFinished = existing.status === "CONVERTED" || Boolean(existing.convertedBillId);
+    if (isFinished) {
+      const { status: _s, convertedBillId: _b, convertedBillNumber: _n, convertedAt: _a, ...rest } = updates as any;
+      updates = rest;
     }
 
     const dateError = getRentalDateError(
@@ -1034,7 +1101,6 @@ export class SupabaseStore {
             .reduce((sum, l) => sum + (Number(l.amount) || (Number(l.quantity) || 0) * (Number(l.days) || 1) * (Number(l.unitPrice) || 0)), 0)
         );
         const money = (k: (typeof moneyKeys)[number]) => Number((updates as any)[k] ?? (existing as any)[k] ?? 0);
-        const placeOfSupply = updates.placeOfSupply ?? existing.placeOfSupply;
         const fin = calculateDocumentFinancials({
           taxType: company.gstType,
           itemsSubtotal,
@@ -1043,9 +1109,11 @@ export class SupabaseStore {
           laborCharges: money("laborCharges"),
           otherCharges: money("otherCharges"),
           discountAmount: money("discountAmount"),
-          isInterState: Boolean(
-            company.placeOfSupply && placeOfSupply && company.placeOfSupply.toLowerCase() !== String(placeOfSupply).toLowerCase()
-          ),
+          // Quotations saved before Supply State existed keep the tax split they were issued with (IGST stays IGST).
+          isInterState:
+            updates.supplyState === undefined && !existing.supplyState
+              ? Number(existing.igstAmount || 0) > 0
+              : isInterStateSupply(company.state, updates.supplyState !== undefined ? updates.supplyState : existing.supplyState),
         });
         updates = {
           ...updates,
@@ -1513,6 +1581,7 @@ export class SupabaseStore {
     const dateError = getRentalDateError(data.rentalStartDate, data.rentalEndDate);
     if (dateError) throw new Error(dateError); // checked before a bill number is allocated
 
+    const activeFinancialYear = data.billNumber ? null : await this.getActiveFinancialYear();
     const billNumber = data.billNumber || (await this.getNextDocumentNumber(data.companyId, "INVOICE"));
     const billId = toValidUuid(data.id);
 
@@ -1606,11 +1675,7 @@ export class SupabaseStore {
     const other = Number(data.otherCharges || 0);
     const discount = Number(data.discountAmount || 0);
 
-    const isInterState = Boolean(
-      company.placeOfSupply &&
-      data.placeOfSupply &&
-      company.placeOfSupply.toLowerCase() !== data.placeOfSupply.toLowerCase()
-    );
+    const isInterState = isInterStateSupply(company.state, data.supplyState);
 
     const financials = calculateDocumentFinancials({
       taxType: company.gstType,
@@ -1650,8 +1715,13 @@ export class SupabaseStore {
       customerAddress: data.customerAddress || "",
       customerGstin: data.customerGstin || null,
       billDate: data.billDate || new Date().toISOString().split("T")[0],
+      financialYearId: activeFinancialYear?.id || null,
       supplyDate: data.supplyDate || rentalStartDate,
       placeOfSupply: data.placeOfSupply || company.placeOfSupply,
+      supplyState: data.supplyState || null,
+      deliveryDate: data.deliveryDate || null,
+      deliveryTime: data.deliveryTime || null,
+      deliveryLocation: data.deliveryLocation || null,
       rentalStartDate,
       rentalEndDate,
       expectedReturnDate: data.expectedReturnDate || rentalEndDate,
@@ -1930,6 +2000,11 @@ export class SupabaseStore {
       advancePaid: opts?.advancePaid !== undefined ? Number(opts.advancePaid) : (opts?.advanceAmount !== undefined ? Number(opts.advanceAmount) : (quote.advanceRequired || 0)),
       paymentMethod: opts?.paymentMethod || "CASH",
       notes: quote.notes,
+      placeOfSupply: quote.placeOfSupply,
+      supplyState: quote.supplyState || null,
+      deliveryDate: quote.deliveryDate || null,
+      deliveryTime: quote.deliveryTime || null,
+      deliveryLocation: quote.deliveryLocation || null,
       sourceQuotationId: quote.id,
       actor: opts?.actor,
       ...customData,
@@ -2038,7 +2113,11 @@ export class SupabaseStore {
     if (payload.status) updates.status = payload.status;
     if (payload.notes !== undefined) updates.notes = payload.notes;
     if (payload.actualReturnDate) updates.actualReturnDate = payload.actualReturnDate;
-    if (payload.deliveryLocation) updates.placeOfSupply = payload.deliveryLocation;
+    // The bill page's "Place of Supply" box: keep both columns in step (printed header + gate pass / alerts).
+    if (payload.deliveryLocation) {
+      updates.placeOfSupply = payload.deliveryLocation;
+      updates.deliveryLocation = payload.deliveryLocation;
+    }
 
     const rawLines = payload.documentLines || payload.items;
     if (Array.isArray(rawLines)) {
@@ -2457,6 +2536,85 @@ export class SupabaseStore {
       });
     } catch (auditErr) {
       console.error("[closeBill] Failed to record audit log:", auditErr);
+    }
+
+    return updated;
+  }
+
+  /**
+   * Cancels a bill entry. Allowed only while nothing has left the godown and no money has been
+   * received, so cancelling never has to undo stock or payments. A quotation the bill was made
+   * from goes back to ACCEPTED so it can be transferred to a new bill entry again.
+   */
+  async cancelBill(billId: string, reason: string, actor?: any): Promise<Bill> {
+    const cleanReason = String(reason || "").trim();
+    if (cleanReason.length < 3) throw new Error("Please enter a reason for cancelling this bill.");
+
+    const bill = await this.getBill(billId);
+    if (!bill) throw new Error("Bill not found.");
+    if (bill.status === "CANCELLED") throw new Error("This bill is already cancelled.");
+    if (["CLOSED", "SETTLED", "PAID"].includes(bill.status)) {
+      throw new Error("A finished bill cannot be cancelled.");
+    }
+
+    const gatePasses = await this.getGatePassesByBillId(billId);
+    const dispatched = (gatePasses || []).reduce(
+      (sum, gp) => sum + (gp.items || []).reduce((s2, gi) => s2 + Number(gi.quantityDispatched || 0), 0),
+      0
+    );
+    if (dispatched > 0) {
+      throw new Error("Goods have already been dispatched on this bill, so it cannot be cancelled. Record the returns instead.");
+    }
+    const received = Number(bill.amountPaid || 0);
+    if (received > 0) {
+      throw new Error(
+        `₹${received.toFixed(2)} has been received on this bill, so it cannot be cancelled. Settle the money with the customer first.`
+      );
+    }
+
+    const resolvedActor = this.resolveActor(actor);
+    const updated = await this.updateBill(
+      billId,
+      {
+        status: "CANCELLED",
+        cancelReason: cleanReason,
+        cancelledAt: new Date().toISOString(),
+        cancelledBy: resolvedActor?.name || null,
+      },
+      actor
+    );
+
+    if (bill.sourceQuotationId) {
+      const { error: quoteError } = await this.supabase
+        .from("quotations")
+        .update({
+          status: "ACCEPTED",
+          converted_bill_id: null,
+          converted_bill_number: null,
+          converted_at: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", bill.sourceQuotationId);
+      if (quoteError) console.error("[cancelBill] Could not reopen source quotation:", quoteError);
+    }
+
+    try {
+      await this.recordAuditLog({
+        entityType: "BILL",
+        entityId: bill.id,
+        entityNumber: bill.billNumber,
+        customerName: bill.customerName,
+        action: "BILL_CANCELLED",
+        actionLabel: "Bill Entry Cancelled",
+        actor: resolvedActor,
+        details: {
+          summary: `Bill #${bill.billNumber} cancelled by ${resolvedActor.name} (${resolvedActor.role})`,
+          reason: cleanReason,
+          grandTotal: bill.grandTotal,
+        },
+      });
+    } catch (auditErr) {
+      console.error("[cancelBill] Failed to record audit log:", auditErr);
     }
 
     return updated;

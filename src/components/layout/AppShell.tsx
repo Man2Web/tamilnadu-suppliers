@@ -1,25 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { usePathname } from "next/navigation";
 import Navbar from "./Navbar";
-import Sidebar from "./Sidebar";
+import TopMenu from "./TopMenu";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   useGlobalShortcuts();
-  // Mobile drawer state only: closed by default on mobile screens (< lg)
-  // On desktop/laptop (>= lg), sidebar is permanently visible side-by-side
-  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
-
-  const toggleMobileDrawer = () => {
-    setIsMobileDrawerOpen((prev) => !prev);
-  };
-
-  const closeMobileDrawer = () => {
-    setIsMobileDrawerOpen(false);
-  };
+  // Mobile menu drawer (< lg). On laptops/desktops the top menu bar is always visible.
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const toggleMobileMenu = useCallback(() => setIsMobileMenuOpen((prev) => !prev), []);
+  const closeMobileMenu = useCallback(() => setIsMobileMenuOpen(false), []);
 
   // Full-screen standalone layout for login and first-time password setup
   const isAuthPage = pathname === "/login" || pathname === "/change-password";
@@ -33,17 +26,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-white text-slate-900">
-      {/* Sidebar: Permanent on desktop/laptop, slide-in drawer on mobile */}
-      <Sidebar isOpen={isMobileDrawerOpen} onClose={closeMobileDrawer} />
-
-      {/* Main Content Area: Appears beside the sidebar, not underneath it */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden bg-white">
-        <Navbar onToggleSidebar={toggleMobileDrawer} isSidebarOpen={isMobileDrawerOpen} />
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 bg-white min-w-0">
-          {children}
-        </main>
-      </div>
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-white text-slate-900">
+      <Navbar onToggleSidebar={toggleMobileMenu} isSidebarOpen={isMobileMenuOpen} />
+      <TopMenu mobileOpen={isMobileMenuOpen} onCloseMobile={closeMobileMenu} />
+      <main className="flex-1 overflow-y-auto p-4 sm:p-6 bg-white min-w-0">{children}</main>
     </div>
   );
 }

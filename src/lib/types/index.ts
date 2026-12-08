@@ -250,6 +250,8 @@ export interface Quotation {
   deliveryLocation?: string | null;
   eventName?: string | null;
   deliveryDate?: string | null;
+  deliveryTime?: string | null; // HH:MM (24h)
+  supplyState?: string | null; // state of the place of supply; differs from company state => IGST
   quotationDate: string;
   supplyDate?: string | null;
   placeOfSupply: string;
@@ -398,6 +400,8 @@ export interface Bill {
   deliveryLocation?: string | null;
   eventName?: string | null;
   deliveryDate?: string | null;
+  deliveryTime?: string | null; // HH:MM (24h)
+  supplyState?: string | null; // state of the place of supply; differs from company state => IGST
   billDate: string;
   supplyDate?: string | null;
   placeOfSupply: string;
@@ -459,6 +463,10 @@ export interface Bill {
   settlementNotes?: string | null;
   closedAt?: string | null;
   closedBy?: string | null;
+  financialYearId?: string | null;
+  cancelReason?: string | null;
+  cancelledAt?: string | null;
+  cancelledBy?: string | null;
   items?: BillItem[];
   documentLines?: DocumentLine[];
   branches?: BillBranch[];

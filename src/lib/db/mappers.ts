@@ -317,6 +317,10 @@ export function mapQuotationFromRow(row: any, items: QuotationItem[] = []): Quot
     quotationDate: row.quotation_date,
     supplyDate: row.supply_date,
     placeOfSupply: row.place_of_supply,
+    deliveryDate: row.delivery_date || null,
+    deliveryTime: row.delivery_time || null,
+    deliveryLocation: row.delivery_location || null,
+    supplyState: row.supply_state || null,
     rentalStartDate: row.rental_start_date,
     rentalEndDate: row.rental_end_date,
     rentalDays: Number(row.rental_days || 1),
@@ -379,6 +383,10 @@ export function mapQuotationToRow(quote: Partial<Quotation>): Record<string, any
   if (quote.quotationDate !== undefined) row.quotation_date = quote.quotationDate;
   if (quote.supplyDate !== undefined) row.supply_date = quote.supplyDate;
   if (quote.placeOfSupply !== undefined) row.place_of_supply = quote.placeOfSupply;
+  if (quote.deliveryDate !== undefined) row.delivery_date = quote.deliveryDate || null;
+  if (quote.deliveryTime !== undefined) row.delivery_time = quote.deliveryTime || null;
+  if (quote.deliveryLocation !== undefined) row.delivery_location = quote.deliveryLocation || null;
+  if (quote.supplyState !== undefined) row.supply_state = quote.supplyState || null;
   if (quote.rentalStartDate !== undefined) row.rental_start_date = quote.rentalStartDate;
   if (quote.rentalEndDate !== undefined) row.rental_end_date = quote.rentalEndDate;
   // A same-day rental computes to 0 days for display, but the database requires at least 1.
@@ -451,6 +459,14 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
     billDate: row.bill_date,
     supplyDate: row.supply_date,
     placeOfSupply: row.place_of_supply,
+    deliveryDate: row.delivery_date || null,
+    deliveryTime: row.delivery_time || null,
+    deliveryLocation: row.delivery_location || null,
+    supplyState: row.supply_state || null,
+    financialYearId: row.financial_year_id || null,
+    cancelReason: row.cancel_reason || null,
+    cancelledAt: row.cancelled_at || null,
+    cancelledBy: row.cancelled_by || null,
     rentalStartDate: row.rental_start_date,
     rentalEndDate: row.rental_end_date,
     expectedReturnDate: row.expected_return_date || row.rental_end_date,
@@ -598,6 +614,14 @@ export function mapBillToRow(bill: Partial<Bill>): Record<string, any> {
   if (bill.billDate !== undefined) row.bill_date = bill.billDate;
   if (bill.supplyDate !== undefined) row.supply_date = bill.supplyDate;
   if (bill.placeOfSupply !== undefined) row.place_of_supply = bill.placeOfSupply;
+  if (bill.deliveryDate !== undefined) row.delivery_date = bill.deliveryDate || null;
+  if (bill.deliveryTime !== undefined) row.delivery_time = bill.deliveryTime || null;
+  if (bill.deliveryLocation !== undefined) row.delivery_location = bill.deliveryLocation || null;
+  if (bill.supplyState !== undefined) row.supply_state = bill.supplyState || null;
+  if (bill.financialYearId !== undefined) row.financial_year_id = bill.financialYearId || null;
+  if (bill.cancelReason !== undefined) row.cancel_reason = bill.cancelReason || null;
+  if (bill.cancelledAt !== undefined) row.cancelled_at = bill.cancelledAt || null;
+  if (bill.cancelledBy !== undefined) row.cancelled_by = bill.cancelledBy || null;
   if (bill.rentalStartDate !== undefined) row.rental_start_date = bill.rentalStartDate;
   if (bill.rentalEndDate !== undefined) {
     row.rental_end_date = bill.rentalEndDate;

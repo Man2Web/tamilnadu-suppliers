@@ -1,0 +1,124 @@
+import { NextResponse } from "next/server";
+import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
+import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import store from "@/lib/db/store";
+import { friendlyApiError } from "@/lib/db/friendlyError";
+
+export interface DeliveryAlert {
+  kind: "ORDER" | "BILL";
+  id: string;
+  number: string;
+  customerName: string;
+  customerPhone?: string | null;
+  placeOfSupply?: string | null;
+  eventName?: string | null;
+  deliveryDate: string;
+  deliveryTime?: string | null;
+  /** True when the date came from the rental start date because no delivery date was entered. */
+  dateFromRentalStart: boolean;
+  status: string;
+  amount: number;
+  daysAway: number; // negative = overdue, 0 = today
+  href: string;
+}
+
+const OPEN_ORDER_STATUSES = new Set(["DRAFT", "ISSUED", "SENT", "ACCEPTED", "REQUIRES_REVISION"]);
+const FINISHED_BILL_STATUSES = new Set(["CANCELLED", "CLOSED", "SETTLED", "PAID"]);
+const MAX_DAYS_AHEAD = 60;
+
+/** Today's date in India (YYYY-MM-DD), whatever time zone the server runs in. */
+const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * GET /api/alerts?days=3 lists deliveries that are overdue, due today or due within the next N days:
+ *   - open orders (quotations not yet turned into a bill), and
+ *   - bills whose goods have not been dispatched yet.
+ * The delivery date falls back to the rental start date when none was entered.
+ * GET /api/alerts?countOnly=1 returns { dueCount } (overdue + today) for the menu badge.
+ */
+export async function GET(req: Request) {
+  const canOrders = [...ROUTE_PERMISSIONS.quotationRead];
+  const canBills = [...ROUTE_PERMISSIONS.billRead];
+  const denied = await checkAnyPermissionGuardAsync(req, [...canOrders, ...canBills]);
+  if (denied) return denied;
+  const actor = await getActorFromRequestAsync(req);
+  const can = (perms: string[]) => perms.some((p) => actor.hasPermission(p));
+
+  const params = new URL(req.url).searchParams;
+  const countOnly = params.get("countOnly") === "1";
+  const daysAhead = Math.min(MAX_DAYS_AHEAD, Math.max(0, Number(params.get("days") ?? 3) || 0));
+  const today = todayInIndia();
+
+  try {
+    const alerts: DeliveryAlert[] = [];
+
+    const [quotations, bills] = await Promise.all([
+      can(canOrders) ? store.getQuotations() : Promise.resolve([]),
+      can(canBills) ? store.getBills() : Promise.resolve([]),
+    ]);
+
+    for (const q of quotations) {
+      if (!OPEN_ORDER_STATUSES.has(q.status) || q.convertedBillId) continue;
+      const date = q.deliveryDate || q.rentalStartDate;
+      if (!date) continue;
+      const daysAway = daysBetween(today, date);
+      if (daysAway > daysAhead) continue;
+      alerts.push({
+        kind: "ORDER",
+        id: q.id,
+        number: q.quotationNumber,
+        customerName: q.customerName,
+        customerPhone: q.customerPhone,
+        placeOfSupply: q.placeOfSupply || q.deliveryLocation,
+        eventName: q.eventName,
+        deliveryDate: date,
+        deliveryTime: q.deliveryTime,
+        dateFromRentalStart: !q.deliveryDate,
+        status: q.status,
+        amount: Number(q.grandTotal) || 0,
+        daysAway,
+        href: `/quotations/${q.id}`,
+      });
+    }
+
+    for (const b of bills) {
+      if (FINISHED_BILL_STATUSES.has(b.status) || Number(b.totalDispatched || 0) > 0) continue;
+      const date = b.deliveryDate || b.rentalStartDate;
+      if (!date) continue;
+      const daysAway = daysBetween(today, date);
+      if (daysAway > daysAhead) continue;
+      alerts.push({
+        kind: "BILL",
+        id: b.id,
+        number: b.billNumber,
+        customerName: b.customerName,
+        customerPhone: b.customerPhone,
+        placeOfSupply: b.placeOfSupply || b.deliveryLocation,
+        eventName: b.eventName,
+        deliveryDate: date,
+        deliveryTime: b.deliveryTime,
+        dateFromRentalStart: !b.deliveryDate,
+        status: b.status,
+        amount: Number(b.grandTotal) || 0,
+        daysAway,
+        href: `/bills/${b.id}`,
+      });
+    }
+
+    const dueCount = alerts.filter((a) => a.daysAway <= 0).length;
+    if (countOnly) return NextResponse.json({ dueCount });
+
+    alerts.sort(
+      (a, b) =>
+        a.deliveryDate.localeCompare(b.deliveryDate) ||
+        (a.deliveryTime || "99:99").localeCompare(b.deliveryTime || "99:99") ||
+        a.number.localeCompare(b.number)
+    );
+    return NextResponse.json({ today, daysAhead, dueCount, alerts });
+  } catch (err) {
+    return NextResponse.json({ error: friendlyApiError(err, "Could not load delivery alerts.") }, { status: 500 });
+  }
+}

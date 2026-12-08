@@ -1,0 +1,223 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { CheckCircle2, Loader2, Printer, Search } from "lucide-react";
+import type { Bill } from "@/lib/types";
+import type { FinancialYear } from "@/lib/types/modules";
+import { formatINR } from "@/lib/calculations/financial";
+
+const FINISHED = ["CLOSED", "SETTLED", "PAID"];
+const STATUS_LABEL: Record<string, string> = { CLOSED: "Closed", SETTLED: "Settled", PAID: "Paid" };
+
+export default function FinishedBillsPage() {
+  const [bills, setBills] = useState<Bill[] | null>(null);
+  const [years, setYears] = useState<FinancialYear[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [yearId, setYearId] = useState("ALL");
+
+  useEffect(() => {
+    let ignore = false;
+    fetch("/api/bills", { credentials: "include" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || "Could not load bills.");
+        if (!ignore) setBills((Array.isArray(data) ? data : []).filter((b: Bill) => FINISHED.includes(String(b.status))));
+      })
+      .catch((e: Error) => !ignore && setError(e.message));
+    fetch("/api/financial-years", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => !ignore && Array.isArray(data) && setYears(data))
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const fy = years.find((y) => y.id === yearId);
+    return (bills || [])
+      .filter((b) => {
+        if (q) {
+          const hay = `${b.billNumber} ${b.customerName} ${b.customerPhone || ""} ${b.placeOfSupply || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (fromDate && String(b.billDate) < fromDate) return false;
+        if (toDate && String(b.billDate) > toDate) return false;
+        if (fy) {
+          const inYear = b.financialYearId
+            ? b.financialYearId === fy.id
+            : String(b.billDate) >= fy.startDate && String(b.billDate) <= fy.endDate;
+          if (!inYear) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => String(b.billDate).localeCompare(String(a.billDate)) || String(b.billNumber).localeCompare(String(a.billNumber)));
+  }, [bills, years, search, fromDate, toDate, yearId]);
+
+  const totals = useMemo(
+    () =>
+      filtered.reduce(
+        (acc, b) => {
+          acc.grand += Number(b.grandTotal || 0);
+          acc.collected += Number(b.amountPaid || 0);
+          acc.balance += Number(b.balanceDue || 0);
+          return acc;
+        },
+        { grand: 0, collected: 0, balance: 0 }
+      ),
+    [filtered]
+  );
+
+  const clearFilters = () => {
+    setSearch("");
+    setFromDate("");
+    setToDate("");
+    setYearId("ALL");
+  };
+
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+          Finished Bill Details
+        </h1>
+        <p className="text-xs text-slate-500 mt-1">Bills that are closed, settled or fully paid.</p>
+      </div>
+
+      <div className="bg-white border border-slate-200 p-3 rounded-xl shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto] gap-3 items-end text-xs">
+        <label className="block">
+          <span className="text-slate-500 font-semibold">Search</span>
+          <div className="relative mt-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Bill no., customer, phone or place"
+              className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+        </label>
+        <label className="block">
+          <span className="text-slate-500 font-semibold">From</span>
+          <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="mt-1 w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-900 font-mono" />
+        </label>
+        <label className="block">
+          <span className="text-slate-500 font-semibold">To</span>
+          <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="mt-1 w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-900 font-mono" />
+        </label>
+        <label className="block">
+          <span className="text-slate-500 font-semibold">Financial year</span>
+          <select value={yearId} onChange={(e) => setYearId(e.target.value)} className="mt-1 w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-900">
+            <option value="ALL">All years</option>
+            {years.map((y) => (
+              <option key={y.id} value={y.id}>
+                {y.label}
+                {y.isActive ? " (current)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" onClick={clearFilters} className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700">
+          Clear
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div className="bg-white border border-slate-200 rounded-xl p-3">
+          <div className="text-slate-500 font-semibold">Bills</div>
+          <div className="text-lg font-bold text-slate-900 font-mono">{filtered.length}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3">
+          <div className="text-slate-500 font-semibold">Grand total</div>
+          <div className="text-lg font-bold text-slate-900 font-mono">{formatINR(totals.grand)}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3">
+          <div className="text-slate-500 font-semibold">Collected</div>
+          <div className="text-lg font-bold text-emerald-700 font-mono">{formatINR(totals.collected)}</div>
+          {totals.balance > 0 && <div className="text-[11px] text-rose-700">Still due: {formatINR(totals.balance)}</div>}
+        </div>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+        {error ? (
+          <div className="p-6 text-center text-rose-700 text-xs">{error}</div>
+        ) : !bills ? (
+          <div className="p-8 text-center text-slate-500 text-xs flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" /> Loading…
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3">Bill No.</th>
+                  <th className="py-2.5 px-3">Customer</th>
+                  <th className="py-2.5 px-3">Bill date</th>
+                  <th className="py-2.5 px-3">Returned on</th>
+                  <th className="py-2.5 px-3 text-right">Grand total</th>
+                  <th className="py-2.5 px-3 text-right">Collected</th>
+                  <th className="py-2.5 px-3 text-right">Balance</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Print</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.length === 0 && (
+                  <tr>
+                    <td colSpan={9} className="py-8 text-center text-slate-400">
+                      {bills.length === 0 ? "No finished bills yet." : "No finished bills match these filters."}
+                    </td>
+                  </tr>
+                )}
+                {filtered.map((b) => (
+                  <tr key={b.id} className="hover:bg-slate-50/60">
+                    <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
+                      <Link href={`/bills/${b.id}`} className="text-indigo-700 hover:underline">
+                        {b.billNumber}
+                      </Link>
+                    </td>
+                    <td className="py-2 px-3">
+                      <div className="font-semibold text-slate-800">{b.customerName}</div>
+                      {b.customerPhone && <div className="text-[10px] text-slate-500 font-mono">{b.customerPhone}</div>}
+                    </td>
+                    <td className="py-2 px-3 font-mono whitespace-nowrap">{b.billDate}</td>
+                    <td className="py-2 px-3 font-mono whitespace-nowrap">{b.actualReturnDate || "—"}</td>
+                    <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
+                    <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0))}</td>
+                    <td className={`py-2 px-3 text-right font-mono ${Number(b.balanceDue || 0) > 0 ? "text-rose-700 font-bold" : ""}`}>
+                      {formatINR(Number(b.balanceDue || 0))}
+                    </td>
+                    <td className="py-2 px-3">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                        {STATUS_LABEL[String(b.status)] || b.status}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      <a
+                        href={`/api/documents/bill/${b.id}/pdf`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold border border-slate-300"
+                        aria-label={`Print bill ${b.billNumber}`}
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

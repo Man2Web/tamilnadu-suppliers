@@ -40,6 +40,8 @@ import {
   isGstRegistered,
   formatINR,
   numberToIndianWords,
+  isInterStateSupply,
+  INDIAN_STATES,
 } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { DocumentActivityHistory } from "@/components/history/DocumentActivityHistory";
@@ -95,6 +97,10 @@ export default function QuotationDetailPage({
   const [deliveryLocation, setDeliveryLocation] = useState("");
   const [eventName, setEventName] = useState("");
   const [placeOfSupply, setPlaceOfSupply] = useState("");
+  // Empty = not recorded (quotations saved before Supply State existed keep their original CGST/SGST or IGST split)
+  const [supplyState, setSupplyState] = useState("");
+  const [deliveryDate, setDeliveryDate] = useState("");
+  const [deliveryTime, setDeliveryTime] = useState("");
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -128,6 +134,9 @@ export default function QuotationDetailPage({
     deliveryLocation,
     eventName,
     placeOfSupply,
+    supplyState,
+    deliveryDate,
+    deliveryTime,
     customerName,
     customerPhone,
     customerAddress,
@@ -152,6 +161,9 @@ export default function QuotationDetailPage({
       deliveryLocation,
       eventName,
       placeOfSupply,
+      supplyState,
+      deliveryDate,
+      deliveryTime,
       customerName,
       customerPhone,
       customerAddress,
@@ -181,7 +193,8 @@ export default function QuotationDetailPage({
     ? quotation.status === "CONVERTED" || Boolean(quotation.convertedBillId)
     : false;
   const isCancelled = quotation ? quotation.status === "CANCELLED" : false;
-  const canEdit = !isConverted && !isCancelled;
+  // A finished (converted) quotation can still be corrected; the bill made from it is not changed.
+  const canEdit = !isCancelled;
 
   // Fetch Quotation Data
   const fetchQuotation = async () => {
@@ -202,9 +215,13 @@ export default function QuotationDetailPage({
       setRentalStartDate(data.rentalStartDate || "");
       setRentalEndDate(data.rentalEndDate || "");
       setRentalDays(data.rentalDays || 1);
-      setDeliveryLocation(data.deliveryLocation || "");
+      // "Delivery location" is now called Place of Supply: one field, saved to both columns.
+      setDeliveryLocation(data.deliveryLocation || data.placeOfSupply || "");
       setEventName(data.eventName || "");
-      setPlaceOfSupply(data.placeOfSupply || "Vellore");
+      setPlaceOfSupply(data.placeOfSupply || "");
+      setSupplyState(data.supplyState || "");
+      setDeliveryDate(data.deliveryDate || "");
+      setDeliveryTime(data.deliveryTime || "");
 
       setCustomerName(data.customerName || "");
       setCustomerPhone(data.customerPhone || "");
@@ -361,6 +378,11 @@ export default function QuotationDetailPage({
     .filter((l) => l.entryType === "product")
     .reduce((sum, it) => sum + (it.amount || 0), 0);
 
+  const companyState: string = (quotation?.companySnapshot as any)?.state || "";
+  const interState = supplyState
+    ? isInterStateSupply(companyState, supplyState)
+    : Number(quotation?.igstAmount || 0) > 0;
+
   const liveFinancials = calculateDocumentFinancials({
     taxType: quotation?.taxType || "NON_GST",
     branchSubtotals: [itemsSubtotal],
@@ -369,11 +391,12 @@ export default function QuotationDetailPage({
     laborCharges,
     otherCharges,
     discountAmount,
+    isInterState: interState,
   });
 
   // Autosave execution - strictly disabled for converted quotations
   const triggerAutoSave = (immediate = false) => {
-    if (!quotation || isConverted || quotation.status === "CANCELLED") return;
+    if (!quotation || quotation.status === "CANCELLED") return;
 
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
 
@@ -388,7 +411,7 @@ export default function QuotationDetailPage({
   };
 
   const performAutoSave = async () => {
-    if (!quotation || isConverted || quotation.status === "CANCELLED") return;
+    if (!quotation || quotation.status === "CANCELLED") return;
     const version = ++saveVersionRef.current;
     setAutoSaveStatus("saving");
     setAutoSaveError(null);
@@ -436,7 +459,11 @@ export default function QuotationDetailPage({
         expectedReturnDate: cur.rentalEndDate,
         deliveryLocation: cur.deliveryLocation.trim() || null,
         eventName: cur.eventName.trim() || null,
-        placeOfSupply: cur.placeOfSupply.trim() || null,
+        placeOfSupply: cur.deliveryLocation.trim() || null,
+        // Sent only once chosen, so older quotations keep their original tax split until someone picks a state
+        supplyState: cur.supplyState || undefined,
+        deliveryDate: cur.deliveryDate || null,
+        deliveryTime: cur.deliveryTime || null,
         customerName: cur.customerName.trim(),
         customerPhone: cur.customerPhone.trim(),
         customerAddress: cur.customerAddress.trim(),
@@ -791,7 +818,7 @@ export default function QuotationDetailPage({
           </a>
 
           {/* Convert to Bill Button - ONLY available before conversion */}
-          {canEdit && (
+          {canEdit && !isConverted && (
             <button
               onClick={() => {
                 setAdvancePaidInput(quotation.advanceRequired || 0);
@@ -832,7 +859,7 @@ export default function QuotationDetailPage({
                 Converted to Rental Bill #{quotation.convertedBillNumber || "GENERATED"}
               </h3>
               <p className="text-[11px] text-emerald-700 mt-0.5">
-                This quotation was officially converted into a bill. Further editing is locked to preserve legal & accounting records. View and PDF generation remain available.
+                You can still correct this quotation and download it again. Changes here do not alter the bill; edit the bill separately if it also needs the change.
               </p>
             </div>
           </div>
@@ -911,7 +938,7 @@ export default function QuotationDetailPage({
             </div>
 
             <div>
-              <label className="block text-slate-500 font-medium">Delivery Location / Dept</label>
+              <label className="block text-slate-500 font-medium">Place of Supply</label>
               {canEdit ? (
                 <input
                   type="text"
@@ -920,12 +947,80 @@ export default function QuotationDetailPage({
                     setDeliveryLocation(e.target.value);
                     triggerAutoSave();
                   }}
-                  placeholder="e.g. Site 4, Mechanical Dept"
+                  placeholder="e.g. Scudder Auditorium, Vellore"
                   className="w-full mt-0.5 border border-slate-200 rounded px-2 py-1 text-slate-900 focus:ring-1 focus:ring-indigo-500"
                 />
               ) : (
-                <div className="font-semibold text-slate-900 mt-0.5">{deliveryLocation || "Standard Site"}</div>
+                <div className="font-semibold text-slate-900 mt-0.5">{deliveryLocation || "—"}</div>
               )}
+            </div>
+
+            <div>
+              <label className="block text-slate-500 font-medium">Supply State</label>
+              {canEdit ? (
+                <select
+                  value={supplyState}
+                  onChange={(e) => {
+                    setSupplyState(e.target.value);
+                    triggerAutoSave();
+                  }}
+                  className="w-full mt-0.5 border border-slate-200 rounded px-2 py-1 text-slate-900 focus:ring-1 focus:ring-indigo-500 bg-white"
+                >
+                  {!supplyState && (
+                    <option value="">
+                      {interState ? "Other state (not recorded)" : companyState || "Same as company"}
+                    </option>
+                  )}
+                  {supplyState && !INDIAN_STATES.includes(supplyState) && <option value={supplyState}>{supplyState}</option>}
+                  {INDIAN_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="font-semibold text-slate-900 mt-0.5">{supplyState || companyState || "—"}</div>
+              )}
+              {isGstRegistered(quotation?.taxType) && (
+                <div className={`mt-0.5 text-[10px] font-semibold ${interState ? "text-amber-700" : "text-slate-500"}`}>
+                  {interState ? "IGST applies" : "CGST + SGST"}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-slate-500 font-medium">Delivery Date</label>
+                {canEdit ? (
+                  <input
+                    type="date"
+                    value={deliveryDate}
+                    onChange={(e) => {
+                      setDeliveryDate(e.target.value);
+                      triggerAutoSave();
+                    }}
+                    className="w-full mt-0.5 border border-slate-200 rounded px-2 py-1 text-slate-900 font-mono focus:ring-1 focus:ring-indigo-500"
+                  />
+                ) : (
+                  <div className="font-mono font-semibold text-slate-800 mt-0.5">{deliveryDate || "—"}</div>
+                )}
+              </div>
+              <div>
+                <label className="block text-slate-500 font-medium">Delivery Time</label>
+                {canEdit ? (
+                  <input
+                    type="time"
+                    value={deliveryTime}
+                    onChange={(e) => {
+                      setDeliveryTime(e.target.value);
+                      triggerAutoSave();
+                    }}
+                    className="w-full mt-0.5 border border-slate-200 rounded px-2 py-1 text-slate-900 font-mono focus:ring-1 focus:ring-indigo-500"
+                  />
+                ) : (
+                  <div className="font-mono font-semibold text-slate-800 mt-0.5">{deliveryTime || "—"}</div>
+                )}
+              </div>
             </div>
 
             <div>
@@ -1068,8 +1163,8 @@ export default function QuotationDetailPage({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Place of Supply:</span>
-              <span className="font-semibold text-slate-800">{quotation.placeOfSupply || "Tamil Nadu"}</span>
+              <span className="text-slate-500 font-medium">Company State:</span>
+              <span className="font-semibold text-slate-800">{companyState || "Tamil Nadu"}</span>
             </div>
           </div>
         </div>
@@ -1570,14 +1665,18 @@ export default function QuotationDetailPage({
             {/* GST Breakdown */}
             {isGst ? (
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1 text-[11px]">
-                <div className="flex items-center justify-between text-slate-600">
-                  <span>CGST ({liveFinancials.cgstRate}%):</span>
-                  <span className="font-mono font-semibold">₹{liveFinancials.cgstAmount.toFixed(2)}</span>
-                </div>
-                <div className="flex items-center justify-between text-slate-600">
-                  <span>SGST ({liveFinancials.sgstRate}%):</span>
-                  <span className="font-mono font-semibold">₹{liveFinancials.sgstAmount.toFixed(2)}</span>
-                </div>
+                {!interState && (
+                  <>
+                    <div className="flex items-center justify-between text-slate-600">
+                      <span>CGST ({liveFinancials.cgstRate}%):</span>
+                      <span className="font-mono font-semibold">₹{liveFinancials.cgstAmount.toFixed(2)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-slate-600">
+                      <span>SGST ({liveFinancials.sgstRate}%):</span>
+                      <span className="font-mono font-semibold">₹{liveFinancials.sgstAmount.toFixed(2)}</span>
+                    </div>
+                  </>
+                )}
                 {liveFinancials.igstAmount > 0 && (
                   <div className="flex items-center justify-between text-slate-600">
                     <span>IGST ({liveFinancials.igstRate}%):</span>
@@ -1669,7 +1768,7 @@ export default function QuotationDetailPage({
       </div>
 
       {/* Convert to Bill Modal */}
-      {showConvertModal && canEdit && (
+      {showConvertModal && canEdit && !isConverted && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">

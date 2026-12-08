@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import NumberInput from "@/components/ui/NumberInput";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import CustomerNameInput from "@/components/ui/CustomerNameInput";
 import { useRouter } from "next/navigation";
 import {
   FileText,
@@ -22,6 +23,8 @@ import {
   calculateDocumentFinancials,
   isGstRegistered,
   formatINR,
+  isInterStateSupply,
+  INDIAN_STATES,
 } from "@/lib/calculations/financial";
 import { generateUuid } from "@/lib/utils/uuid";
 
@@ -55,11 +58,17 @@ export default function CreateQuotationPage() {
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerGstin, setCustomerGstin] = useState("");
 
-  const [deliveryLocation, setDeliveryLocation] = useState("");
+  // Place of supply = where the goods are delivered (hall / venue / address); printed on the quotation and bill.
+  const [placeOfSupply, setPlaceOfSupply] = useState("");
+  // State of the place of supply decides CGST+SGST (same state) or IGST (other state). Empty = company's state.
+  const [supplyState, setSupplyState] = useState("");
   const [eventName, setEventName] = useState("");
   const [deliveryDate, setDeliveryDate] = useState(
     new Date().toISOString().split("T")[0]
   );
+  const [deliveryTime, setDeliveryTime] = useState("");
+  // Special rates agreed with the picked customer (productId -> rate)
+  const [customerRates, setCustomerRates] = useState<Record<string, number>>({});
   const [quotationDate, setQuotationDate] = useState(
     new Date().toISOString().split("T")[0]
   );
@@ -70,7 +79,6 @@ export default function CreateQuotationPage() {
     new Date().toISOString().split("T")[0]
   );
   const [rentalDays, setRentalDays] = useState(1);
-  const [placeOfSupply, setPlaceOfSupply] = useState("Vellore");
 
   // Single unified ordered sequence of products and document notes
   const [lines, setLines] = useState<FormLine[]>([
@@ -150,15 +158,58 @@ export default function CreateQuotationPage() {
 
   const selectedCompany = companies.find((c) => c.id === selectedCompanyId) || companies[0];
 
-  const handleCustomerSelect = (custId: string) => {
-    setSelectedCustomerId(custId);
-    const cust = customers.find((c) => c.id === custId);
-    if (cust) {
-      setCustomerName(cust.name);
-      setCustomerPhone(cust.mobile);
-      setCustomerAddress(cust.billingAddress);
-      setCustomerGstin(cust.gstin || "");
+  const effectiveSupplyState = supplyState || selectedCompany?.state || "";
+  const interState = isInterStateSupply(selectedCompany?.state, effectiveSupplyState);
+
+  // Re-price product lines with the customer's special rates (or the product's normal rate when none).
+  const applyRates = (rates: Record<string, number>) => {
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.entryType !== "product" || !l.productId) return l;
+        const prod = products.find((p) => p.id === l.productId);
+        const unitPrice = rates[l.productId] ?? prod?.defaultRentalRate ?? l.unitPrice ?? 0;
+        return {
+          ...l,
+          unitPrice,
+          amount: Math.round((l.quantity || 1) * (l.days || rentalDays || 1) * unitPrice * 100) / 100,
+        };
+      })
+    );
+  };
+
+  // Typing a customer name: keep the saved-customer link only while the name still matches it.
+  const handleCustomerNameChange = (name: string) => {
+    setCustomerName(name);
+    if (selectedCustomerId) {
+      const linked = customers.find((c) => c.id === selectedCustomerId);
+      if (!linked || linked.name !== name) {
+        setSelectedCustomerId("");
+        if (Object.keys(customerRates).length > 0) {
+          setCustomerRates({});
+          applyRates({});
+        }
+      }
     }
+  };
+
+  const handleCustomerPick = (cust: Customer) => {
+    setSelectedCustomerId(cust.id);
+    setCustomerName(cust.name);
+    setCustomerPhone(cust.mobile || "");
+    setCustomerAddress(cust.billingAddress || "");
+    setCustomerGstin(cust.gstin || "");
+    if (cust.state) setSupplyState(cust.state);
+    fetch(`/api/customer-rates?customerId=${encodeURIComponent(cust.id)}`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        const rates: Record<string, number> = {};
+        if (Array.isArray(data)) for (const r of data) rates[r.productId] = Number(r.rate) || 0;
+        setCustomerRates(rates);
+        applyRates(rates);
+      })
+      .catch(() => {
+        setCustomerRates({});
+      });
   };
 
   const handleAddItem = () => {
@@ -247,7 +298,7 @@ export default function CreateQuotationPage() {
     setLines((prev) =>
       prev.map((it) => {
         if (it.id !== lineId) return it;
-        const unitPrice = prod?.defaultRentalRate || 0;
+        const unitPrice = customerRates[prodId] ?? prod?.defaultRentalRate ?? 0;
         const q = it.quantity || 1;
         const d = it.days || rentalDays || 1;
         const amount = Math.round(q * d * unitPrice * 100) / 100;
@@ -290,6 +341,7 @@ export default function CreateQuotationPage() {
     loadingCharges,
     laborCharges,
     discountAmount,
+    isInterState: interState,
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -331,7 +383,7 @@ export default function CreateQuotationPage() {
         days: l.entryType === "note" ? 0 : Number(l.days) || 1,
         unitPrice: l.entryType === "note" ? 0 : Number(l.unitPrice) || 0,
         amount: l.entryType === "note" ? 0 : Number(l.amount) || 0,
-        deliveryLocation: l.deliveryLocation || deliveryLocation || null,
+        deliveryLocation: l.deliveryLocation || placeOfSupply.trim() || null,
         notes: l.notes || null,
       }));
 
@@ -353,14 +405,16 @@ export default function CreateQuotationPage() {
         customerPhone: customerPhone.trim(),
         customerAddress: customerAddress.trim(),
         customerGstin: isGstRegistered(selectedCompany?.gstType) ? customerGstin.trim() || null : null,
-        deliveryLocation: deliveryLocation.trim() || null,
+        deliveryLocation: placeOfSupply.trim() || null,
         eventName: eventName.trim() || null,
-        deliveryDate: deliveryDate || null,
+        deliveryDate: deliveryDate || rentalStartDate || null,
+        deliveryTime: deliveryTime || null,
         quotationDate,
         rentalStartDate,
         rentalEndDate,
         rentalDays,
-        placeOfSupply,
+        placeOfSupply: placeOfSupply.trim() || null,
+        supplyState: effectiveSupplyState || null,
         items: validItems,
         documentLines: validItems,
         notesList: validNotes,
@@ -458,34 +512,24 @@ export default function CreateQuotationPage() {
               </select>
             </div>
 
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Select Existing Customer (Optional)
-              </label>
-              <SearchableSelect
-                ariaLabel="Select existing customer"
-                value={selectedCustomerId}
-                onChange={handleCustomerSelect}
-                placeholder="-- Choose Customer or Enter Below --"
-                searchPlaceholder="Search customer by name or mobile..."
-                emptyText="No customers match your search"
-                clearLabel="-- Enter customer details manually --"
-                options={customers.map((c) => ({ value: c.id, label: `${c.name} (${c.mobile})`, searchText: `${c.gstin || ""} ${c.billingAddress || ""}` }))}
-              />
-            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
             <div>
               <label className="block text-slate-700 font-semibold mb-1">Customer Name *</label>
-              <input
-                type="text"
+              <CustomerNameInput
+                customers={customers}
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="e.g. VIT University"
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-medium"
+                onChange={handleCustomerNameChange}
+                onPick={handleCustomerPick}
+                pickedCustomerId={selectedCustomerId}
                 required
               />
+              {Object.keys(customerRates).length > 0 && (
+                <div className="mt-1 text-[10px] font-semibold text-indigo-700">
+                  Special rates applied for {Object.keys(customerRates).length} product(s)
+                </div>
+              )}
             </div>
 
             <div>
@@ -573,16 +617,39 @@ export default function CreateQuotationPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Delivery Location / Hall</label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+            <div className="lg:col-span-2">
+              <label className="block text-slate-700 font-semibold mb-1">Place of Supply</label>
               <input
                 type="text"
-                value={deliveryLocation}
-                onChange={(e) => setDeliveryLocation(e.target.value)}
-                placeholder="e.g. Scudder Auditorium"
+                value={placeOfSupply}
+                onChange={(e) => setPlaceOfSupply(e.target.value)}
+                placeholder="e.g. Scudder Auditorium, Vellore"
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
               />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1">Supply State</label>
+              <select
+                value={effectiveSupplyState}
+                onChange={(e) => setSupplyState(e.target.value)}
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+              >
+                {effectiveSupplyState && !INDIAN_STATES.includes(effectiveSupplyState) && (
+                  <option value={effectiveSupplyState}>{effectiveSupplyState}</option>
+                )}
+                {INDIAN_STATES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+              {isGstRegistered(selectedCompany?.gstType) && (
+                <div className={`mt-1 text-[10px] font-semibold ${interState ? "text-amber-700" : "text-slate-500"}`}>
+                  {interState ? "Other state: IGST applies" : "Same state: CGST + SGST"}
+                </div>
+              )}
             </div>
 
             <div>
@@ -597,11 +664,21 @@ export default function CreateQuotationPage() {
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Delivery Date (Optional)</label>
+              <label className="block text-slate-700 font-semibold mb-1">Delivery Date</label>
               <input
                 type="date"
                 value={deliveryDate}
                 onChange={(e) => setDeliveryDate(e.target.value)}
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1">Delivery Time</label>
+              <input
+                type="time"
+                value={deliveryTime}
+                onChange={(e) => setDeliveryTime(e.target.value)}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
               />
             </div>
@@ -960,14 +1037,23 @@ export default function CreateQuotationPage() {
                     <span>Taxable Value:</span>
                     <span className="font-mono">₹{financials.taxableAmount.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>CGST ({financials.cgstRate}%):</span>
-                    <span className="font-mono">₹{financials.cgstAmount.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>SGST ({financials.sgstRate}%):</span>
-                    <span className="font-mono">₹{financials.sgstAmount.toFixed(2)}</span>
-                  </div>
+                  {interState ? (
+                    <div className="flex justify-between text-slate-600">
+                      <span>IGST ({financials.igstRate}%):</span>
+                      <span className="font-mono">₹{financials.igstAmount.toFixed(2)}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between text-slate-600">
+                        <span>CGST ({financials.cgstRate}%):</span>
+                        <span className="font-mono">₹{financials.cgstAmount.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>SGST ({financials.sgstRate}%):</span>
+                        <span className="font-mono">₹{financials.sgstAmount.toFixed(2)}</span>
+                      </div>
+                    </>
+                  )}
                 </>
               )}
 

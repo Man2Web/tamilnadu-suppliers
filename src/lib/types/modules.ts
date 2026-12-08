@@ -1,0 +1,142 @@
+// ============================================================================
+// TAMILNADU SUPPLIERS - TYPES FOR THE NEW MENU MODULES
+// Financial years, customer rates, vendors, purchases, stock entries,
+// e-way bills and attachments (migration 20261208_menu_modules.sql)
+// ============================================================================
+
+export interface FinancialYear {
+  id: string;
+  label: string; // e.g. 2026-27
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  isActive: boolean;
+  billCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerRate {
+  id: string;
+  customerId: string;
+  customerName: string;
+  productId: string;
+  productName: string;
+  rate: number;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Vendor {
+  id: string;
+  name: string;
+  contactPerson?: string | null;
+  mobile?: string | null;
+  email?: string | null;
+  gstin?: string | null;
+  address?: string | null;
+  supplies?: string | null;
+  notes?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PurchaseItem {
+  productId?: string | null; // set when the item is a catalog product (can be added to stock)
+  itemName: string;
+  quantity: number;
+  rate: number;
+  gstRate: number; // percent
+  amount: number; // quantity * rate (before GST)
+}
+
+export interface Purchase {
+  id: string;
+  purchaseNumber: string;
+  vendorId?: string | null;
+  vendorName: string;
+  vendorGstin?: string | null;
+  vendorInvoiceNumber?: string | null;
+  purchaseDate: string;
+  items: PurchaseItem[];
+  subtotal: number;
+  gstAmount: number;
+  otherCharges: number;
+  totalAmount: number;
+  addedToStock: boolean;
+  notes?: string | null;
+  createdBy?: string | null;
+  photoCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StockEntryType = "STOCK_IN" | "STOCK_OUT" | "PURCHASE";
+
+export interface StockEntry {
+  id: string;
+  productId: string;
+  productName: string;
+  entryType: StockEntryType;
+  quantity: number;
+  stockBefore: number;
+  stockAfter: number;
+  referenceType?: string | null;
+  referenceId?: string | null;
+  referenceLabel?: string | null;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
+export interface EwayBill {
+  id: string;
+  ewayBillNumber: string;
+  ewayDate: string;
+  validUntil?: string | null;
+  billId?: string | null;
+  billNumber?: string | null;
+  customerName?: string | null;
+  documentValue: number;
+  fromPlace?: string | null;
+  toPlace?: string | null;
+  distanceKm?: number | null;
+  vehicleNumber?: string | null;
+  transporterName?: string | null;
+  transporterId?: string | null;
+  transportMode: "ROAD" | "RAIL" | "AIR" | "SHIP";
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AttachmentEntityType = "BILL" | "PURCHASE" | "EWAY_BILL";
+
+/** Attachment metadata; the file itself is only sent by the download endpoint. */
+export interface Attachment {
+  id: string;
+  entityType: AttachmentEntityType;
+  entityId: string;
+  entityLabel?: string | null;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  caption?: string | null;
+  uploadedBy?: string | null;
+  createdAt: string;
+}
+
+/** Largest file the app accepts for one attachment (matches the database check). */
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+export const ALLOWED_ATTACHMENT_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "application/pdf",
+];

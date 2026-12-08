@@ -400,3 +400,29 @@ export function calculateFinalSettlement(
     customerCredit,
   };
 }
+
+/**
+ * GST supply type: CGST+SGST when the place of supply is in the issuing company's state,
+ * IGST when it is in another state. Decided by state only (never by a city or hall name):
+ * a document without a supply state is treated as same-state supply, which is also what
+ * every on-screen tax preview shows.
+ */
+export function isInterStateSupply(
+  companyState: string | null | undefined,
+  supplyState: string | null | undefined
+): boolean {
+  const supply = String(supplyState || "").trim().toLowerCase();
+  if (!supply) return false;
+  const home = String(companyState || "Tamil Nadu").trim().toLowerCase();
+  return supply !== home;
+}
+
+/** Indian states and union territories, for the Supply State picker. */
+export const INDIAN_STATES: string[] = [
+  "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh",
+  "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat", "Haryana",
+  "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Ladakh", "Lakshadweep",
+  "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry",
+  "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand",
+  "West Bengal",
+];
