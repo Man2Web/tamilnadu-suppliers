@@ -143,26 +143,26 @@ export function DocumentActivityHistory({
     switch (role) {
       case "SUPER_ADMIN":
         return (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-semibold bg-purple-100 text-purple-800 border border-purple-200">
             <Shield className="w-2.5 h-2.5" />
             Super Admin
           </span>
         );
       case "ADMIN":
         return (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">
             Admin
           </span>
         );
       case "BILLING":
         return (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
             Billing
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
+          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-medium bg-slate-100 text-slate-600">
             {role}
           </span>
         );
@@ -259,10 +259,10 @@ export function DocumentActivityHistory({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-base font-bold text-slate-900">
+              <h3 className="text-base font-semibold text-slate-900">
                 Document Activity & Audit History
               </h3>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-100 text-purple-800">
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800">
                 {currentDisplayLogs.length} events
               </span>
             </div>
@@ -297,7 +297,7 @@ export function DocumentActivityHistory({
           </div>
           <Link
             href={`/bills/${convertedBillId}`}
-            className="inline-flex items-center gap-1 font-bold text-purple-700 hover:text-purple-900 underline"
+            className="inline-flex items-center gap-1 font-semibold text-purple-700 hover:text-purple-900 underline"
           >
             <span>View Converted Bill</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -312,7 +312,7 @@ export function DocumentActivityHistory({
             <button
               type="button"
               onClick={() => setActiveTab("document")}
-              className={`pb-2.5 font-bold border-b-2 transition flex items-center gap-1.5 ${
+              className={`pb-2.5 font-semibold border-b-2 transition flex items-center gap-1.5 ${
                 activeTab === "document"
                   ? "border-purple-600 text-purple-700"
                   : "border-transparent text-slate-500 hover:text-slate-800"
@@ -325,7 +325,7 @@ export function DocumentActivityHistory({
             <button
               type="button"
               onClick={() => setActiveTab("sourceQuote")}
-              className={`pb-2.5 font-bold border-b-2 transition flex items-center gap-1.5 ${
+              className={`pb-2.5 font-semibold border-b-2 transition flex items-center gap-1.5 ${
                 activeTab === "sourceQuote"
                   ? "border-amber-600 text-amber-700"
                   : "border-transparent text-slate-500 hover:text-slate-800"
@@ -344,7 +344,7 @@ export function DocumentActivityHistory({
               <Link
                 href={`/quotations/${sourceQuotationId || internalSourceQuoteId}`}
                 target="_blank"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:underline"
               >
                 <span>View Full Quote</span>
                 <ExternalLink className="w-3 h-3" />
@@ -357,7 +357,7 @@ export function DocumentActivityHistory({
       {/* Search & Filter Toolbar */}
       <div className="p-4 bg-white border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="relative w-full sm:w-72">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
@@ -394,7 +394,7 @@ export function DocumentActivityHistory({
       {/* List / Timeline Content */}
       <div className="divide-y divide-slate-100 max-h-[580px] overflow-y-auto">
         {loading && logs.length === 0 ? (
-          <div className="p-12 text-center text-slate-400">
+          <div className="p-12 text-center text-slate-500">
             <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-purple-600" />
             <p className="text-xs">Loading activity audit logs...</p>
           </div>
@@ -403,7 +403,7 @@ export function DocumentActivityHistory({
             <p className="font-semibold">Error: {error}</p>
           </div>
         ) : filteredLogs.length === 0 ? (
-          <div className="p-12 text-center text-slate-400">
+          <div className="p-12 text-center text-slate-500">
             <History className="w-8 h-8 mx-auto mb-2 opacity-40" />
             <p className="text-xs font-medium">No activity log entries match your criteria.</p>
           </div>
@@ -432,7 +432,7 @@ export function DocumentActivityHistory({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${getActionBadgeColor(
+                      className={`px-2 py-0.5 rounded-md text-xs font-semibold border ${getActionBadgeColor(
                         log.action
                       )}`}
                     >
@@ -442,10 +442,10 @@ export function DocumentActivityHistory({
                     <span className="text-slate-300">|</span>
 
                     <div className="flex items-center gap-1.5 text-xs text-slate-800">
-                      <User className="w-3.5 h-3.5 text-slate-400" />
-                      <span className="font-bold">{log.actorName || "System Actor"}</span>
+                      <User className="w-3.5 h-3.5 text-slate-500" />
+                      <span className="font-semibold">{log.actorName || "System Actor"}</span>
                       {log.actorUsername && (
-                        <span className="text-slate-400 text-[11px] font-mono">
+                        <span className="text-slate-500 text-xs font-mono">
                           (@{log.actorUsername})
                         </span>
                       )}
@@ -454,10 +454,10 @@ export function DocumentActivityHistory({
                     {getRoleBadge(log.actorRole)}
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-slate-400 text-[11px] font-mono whitespace-nowrap">
-                    <Calendar className="w-3 h-3 text-slate-400" />
+                  <div className="flex items-center gap-1.5 text-slate-500 text-xs font-mono whitespace-nowrap">
+                    <Calendar className="w-3 h-3 text-slate-500" />
                     <span>{ts.date}</span>
-                    <Clock className="w-3 h-3 text-slate-400 ml-1" />
+                    <Clock className="w-3 h-3 text-slate-500 ml-1" />
                     <span>{ts.time}</span>
                   </div>
                 </div>
@@ -472,7 +472,7 @@ export function DocumentActivityHistory({
                     <button
                       type="button"
                       onClick={() => toggleExpand(log.id)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 hover:text-purple-800 shrink-0 mt-0.5"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-800 shrink-0 mt-0.5"
                     >
                       <span>{isExpanded ? "Hide Details" : "View Details"}</span>
                       {isExpanded ? (
@@ -489,29 +489,29 @@ export function DocumentActivityHistory({
                   <div className="mt-2 p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
                     {/* Payment specifics */}
                     {log.details.amount !== undefined && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-2.5 rounded-lg border border-slate-100 font-mono text-[11px]">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-2.5 rounded-lg border border-slate-100 font-mono text-xs">
                         <div>
-                          <span className="text-slate-400 block text-[10px] uppercase">
+                          <span className="text-slate-500 block text-2xs">
                             Amount Paid
                           </span>
-                          <span className="font-bold text-emerald-700 text-xs">
+                          <span className="font-semibold text-emerald-700 text-xs">
                             {formatINR(log.details.amount)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px] uppercase">Method</span>
+                          <span className="text-slate-500 block text-2xs">Method</span>
                           <span className="font-semibold text-slate-800">
                             {log.details.method || "CASH"}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px] uppercase">Payment Type</span>
+                          <span className="text-slate-500 block text-2xs">Payment Type</span>
                           <span className="font-semibold text-slate-800">
                             {log.details.paymentType || "PAYMENT"}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px] uppercase">Reference</span>
+                          <span className="text-slate-500 block text-2xs">Reference</span>
                           <span className="font-semibold text-slate-600">
                             {log.details.reference || "None"}
                           </span>
@@ -522,39 +522,39 @@ export function DocumentActivityHistory({
                     {/* Previous vs New Values Diff */}
                     {(log.details.previousValues || log.details.newValues) && (
                       <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
                           <span>Values Comparison</span>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                           {/* Previous Values */}
                           <div className="p-3 bg-rose-50/50 border border-rose-200 rounded-lg space-y-1.5">
-                            <span className="text-[10px] font-bold uppercase text-rose-800 tracking-wider flex items-center gap-1">
+                            <span className="text-2xs font-semibold text-rose-800  flex items-center gap-1">
                               <span>Previous Values</span>
                             </span>
                             {log.details.previousValues ? (
-                              <pre className="text-[11px] font-mono text-slate-800 whitespace-pre-wrap max-h-48 overflow-y-auto bg-white p-2 rounded border border-rose-100">
+                              <pre className="text-xs font-mono text-slate-800 whitespace-pre-wrap max-h-48 overflow-y-auto bg-white p-2 rounded border border-rose-100">
                                 {typeof log.details.previousValues === "object"
                                   ? JSON.stringify(log.details.previousValues, null, 2)
                                   : String(log.details.previousValues)}
                               </pre>
                             ) : (
-                              <p className="text-[11px] text-slate-400 italic">None recorded</p>
+                              <p className="text-xs text-slate-500">None recorded</p>
                             )}
                           </div>
 
                           {/* New Values */}
                           <div className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-lg space-y-1.5">
-                            <span className="text-[10px] font-bold uppercase text-emerald-800 tracking-wider flex items-center gap-1">
+                            <span className="text-2xs font-semibold text-emerald-800  flex items-center gap-1">
                               <span>New Values</span>
                             </span>
                             {log.details.newValues ? (
-                              <pre className="text-[11px] font-mono text-slate-800 whitespace-pre-wrap max-h-48 overflow-y-auto bg-white p-2 rounded border border-emerald-100">
+                              <pre className="text-xs font-mono text-slate-800 whitespace-pre-wrap max-h-48 overflow-y-auto bg-white p-2 rounded border border-emerald-100">
                                 {typeof log.details.newValues === "object"
                                   ? JSON.stringify(log.details.newValues, null, 2)
                                   : String(log.details.newValues)}
                               </pre>
                             ) : (
-                              <p className="text-[11px] text-slate-400 italic">None recorded</p>
+                              <p className="text-xs text-slate-500">None recorded</p>
                             )}
                           </div>
                         </div>
@@ -564,10 +564,10 @@ export function DocumentActivityHistory({
                     {/* Return/Logistics details */}
                     {log.details.returns && (
                       <div className="p-2.5 bg-white rounded-lg border border-slate-100">
-                        <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                        <span className="text-2xs font-semibold text-slate-500 block mb-1">
                           Items Returned / Inspected
                         </span>
-                        <pre className="text-[11px] font-mono text-slate-700 whitespace-pre-wrap">
+                        <pre className="text-xs font-mono text-slate-700 whitespace-pre-wrap">
                           {JSON.stringify(log.details.returns, null, 2)}
                         </pre>
                       </div>
@@ -576,10 +576,10 @@ export function DocumentActivityHistory({
                     {/* Specific Changes List */}
                     {Array.isArray(log.details.changes) && log.details.changes.length > 0 && (
                       <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1.5">
-                        <span className="text-[10px] font-bold uppercase text-slate-500 tracking-wider block">
+                        <span className="text-2xs font-semibold text-slate-500  block">
                           Specific Changes Made
                         </span>
-                        <ul className="list-disc list-inside space-y-1 text-slate-800 text-[11px] font-medium">
+                        <ul className="list-disc list-inside space-y-1 text-slate-800 text-xs font-medium">
                           {log.details.changes.map((ch: any, idx: number) => (
                             <li key={idx} className="leading-snug">{String(ch)}</li>
                           ))}
@@ -591,7 +591,7 @@ export function DocumentActivityHistory({
                     {log.details.convertedBillNumber && (
                       <div className="p-2.5 bg-purple-50 border border-purple-200 rounded-lg text-xs text-purple-900 flex items-center justify-between">
                         <span>Converted to Rental Bill: <strong className="font-mono">#{log.details.convertedBillNumber}</strong></span>
-                        <Link href={`/bills/${log.details.convertedBillId}`} className="font-bold underline flex items-center gap-1 text-purple-700 hover:text-purple-900">
+                        <Link href={`/bills/${log.details.convertedBillId}`} className="font-semibold underline flex items-center gap-1 text-purple-700 hover:text-purple-900">
                           <span>Open Bill</span>
                           <ExternalLink className="w-3 h-3" />
                         </Link>
@@ -602,7 +602,7 @@ export function DocumentActivityHistory({
                     {log.details.sourceQuotationNumber && (
                       <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center justify-between">
                         <span>Originating Quotation: <strong className="font-mono">#{log.details.sourceQuotationNumber}</strong></span>
-                        <Link href={`/quotations/${log.details.sourceQuotationId}`} className="font-bold underline flex items-center gap-1 text-amber-700 hover:text-amber-900">
+                        <Link href={`/quotations/${log.details.sourceQuotationId}`} className="font-semibold underline flex items-center gap-1 text-amber-700 hover:text-amber-900">
                           <span>Open Quote</span>
                           <ExternalLink className="w-3 h-3" />
                         </Link>
@@ -610,7 +610,7 @@ export function DocumentActivityHistory({
                     )}
 
                     {/* Metadata safe preview */}
-                    <div className="text-[10px] font-mono text-slate-400 flex items-center justify-between pt-1 border-t border-slate-200">
+                    <div className="text-2xs font-mono text-slate-500 flex items-center justify-between pt-1 border-t border-slate-200">
                       <span>Log ID: {log.id}</span>
                       {log.ipAddress && <span>IP: {log.ipAddress}</span>}
                     </div>
@@ -623,7 +623,7 @@ export function DocumentActivityHistory({
       </div>
 
       {/* Footer info */}
-      <div className="p-3 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between px-5">
+      <div className="p-3 bg-slate-50 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between px-5">
         <span>Document ID: <code className="font-mono text-slate-700">{entityId}</code></span>
         <span>Audit logs are immutable and tamper-resistant</span>
       </div>

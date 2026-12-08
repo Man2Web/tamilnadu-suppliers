@@ -29,7 +29,7 @@ const looksLikeGstin = (s: string) => /^[0-9]{2}[A-Z0-9]{13}$/.test(s.toUpperCas
 
 export default function GstSearchPage() {
   return (
-    <Suspense fallback={<div className="py-10 text-center text-xs text-slate-400">Loading…</div>}>
+    <Suspense fallback={<div className="py-10 text-center text-xs text-slate-500">Loading…</div>}>
       <GstSearchFromUrl />
     </Suspense>
   );
@@ -95,7 +95,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
 
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
 
-  if (authLoading) return <div className="py-12 text-center text-xs text-slate-400">Loading…</div>;
+  if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
 
   if (!canSearch) {
     return (
@@ -108,7 +108,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <ShieldCheck className="w-6 h-6 text-blue-600" />
           GST Search
         </h1>
@@ -119,7 +119,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl shadow-xs">
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             autoFocus
@@ -130,9 +130,9 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
             className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-10 pr-3 py-2.5 text-sm font-mono placeholder:font-sans"
           />
         </div>
-        {trimmed.length > 0 && trimmed.length < 2 && <p className="text-[11px] text-slate-500 mt-2">Type at least 2 characters.</p>}
+        {trimmed.length > 0 && trimmed.length < 2 && <p className="text-xs text-slate-500 mt-2">Type at least 2 characters.</p>}
         {!isGstin && /^[0-9]{2}[A-Za-z]/.test(trimmed) && trimmed.replace(/\s+/g, "").length < 15 && (
-          <p className="text-[11px] text-slate-500 mt-2">A GSTIN has 15 characters ({trimmed.replace(/\s+/g, "").length} typed).</p>
+          <p className="text-xs text-slate-500 mt-2">A GSTIN has 15 characters ({trimmed.replace(/\s+/g, "").length} typed).</p>
         )}
       </div>
 
@@ -141,7 +141,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
           <div className="flex items-start gap-2">
             {check.isValid ? <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" /> : <XCircle className="w-5 h-5 text-rose-600 shrink-0" />}
             <div>
-              <div className={`text-sm font-bold ${check.isValid ? "text-emerald-800" : "text-rose-800"}`}>
+              <div className={`text-sm font-semibold ${check.isValid ? "text-emerald-800" : "text-rose-800"}`}>
                 {check.isValid ? "This GSTIN is correctly formed" : "This GSTIN is not valid"}
               </div>
               <div className="font-mono text-slate-700">{check.gstin}</div>
@@ -151,21 +151,21 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
           {check.isValidFormat && (
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div>
-                <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">State</dt>
+                <dt className="text-xs text-slate-500 font-semibold">State</dt>
                 <dd className="text-slate-900 font-semibold">
                   {check.stateName || "Unknown"} <span className="font-mono text-slate-500">({check.stateCode})</span>
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">PAN</dt>
+                <dt className="text-xs text-slate-500 font-semibold">PAN</dt>
                 <dd className="text-slate-900 font-mono font-semibold">{check.pan}</dd>
               </div>
               <div>
-                <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Holder type</dt>
+                <dt className="text-xs text-slate-500 font-semibold">Holder type</dt>
                 <dd className="text-slate-900 font-semibold">{check.holderType}</dd>
               </div>
               <div>
-                <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Registration no. under this PAN</dt>
+                <dt className="text-xs text-slate-500 font-semibold">Registration no. under this PAN</dt>
                 <dd className="text-slate-900 font-mono font-semibold">{check.registrationNumber}</dd>
               </div>
             </dl>
@@ -189,12 +189,12 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
 
       {trimmed.length >= 2 && (
         <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
-          <div className="px-3 py-2 border-b border-slate-200 text-[11px] uppercase tracking-wider font-semibold text-slate-600 bg-slate-50">
+          <div className="px-3 py-2 border-b border-slate-200 text-xs font-semibold text-slate-600 bg-slate-50">
             {isGstin ? "Records with this GSTIN" : "Customers, vendors and companies with a GSTIN"}
           </div>
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                 <th className="py-3 px-3">Type</th>
                 <th className="py-3 px-3">Name</th>
                 <th className="py-3 px-3">GSTIN</th>
@@ -207,7 +207,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-500">
                     <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Searching…
                   </td>
                 </tr>
@@ -219,7 +219,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
                 </tr>
               ) : !current || current.matches.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-500">
                     {isGstin ? "No customer, vendor or company of ours has this GSTIN." : "No customer, vendor or company with a GSTIN matches this name."}
                   </td>
                 </tr>
@@ -227,7 +227,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
                 current.matches.map((m) => (
                   <tr key={`${m.source}-${m.id}`} className="hover:bg-slate-50">
                     <td className="py-3 px-3">
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${SOURCE_BADGE[m.source]?.cls || ""}`}>{SOURCE_BADGE[m.source]?.label || m.source}</span>
+                      <span className={`text-2xs px-2 py-0.5 rounded-full font-semibold border ${SOURCE_BADGE[m.source]?.cls || ""}`}>{SOURCE_BADGE[m.source]?.label || m.source}</span>
                     </td>
                     <td className="py-3 px-3 font-semibold text-slate-900">{m.name}</td>
                     <td className="py-3 px-3">

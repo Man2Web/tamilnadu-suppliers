@@ -16,9 +16,9 @@ export default function AvailabilityPage() {
   }, []);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-6 max-w-[1600px] mx-auto">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <Boxes className="w-6 h-6 text-blue-600" />
           Rental Stock Availability & Allocation
         </h1>
@@ -30,7 +30,7 @@ export default function AvailabilityPage() {
       <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-4">Item Name</th>
               <th className="py-3 px-3">Category</th>
               <th className="py-3 px-3 text-center">Total Owned</th>
@@ -51,16 +51,16 @@ export default function AvailabilityPage() {
                 <tr key={p.id} className="hover:bg-slate-50 transition">
                   <td className="py-2.5 px-4 font-semibold text-slate-900">{p.name}</td>
                   <td className="py-2.5 px-3 text-slate-600">{p.categoryName || "General"}</td>
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
+                  <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-900">
                     {p.totalOwnedQuantity}
                   </td>
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-600 text-sm">
+                  <td className="py-2.5 px-3 text-center font-mono font-semibold text-emerald-600 text-sm">
                     {p.availableQuantity}
                   </td>
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-amber-600">
+                  <td className="py-2.5 px-3 text-center font-mono font-semibold text-amber-600">
                     {p.rentedQuantity}
                   </td>
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-rose-600">
+                  <td className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600">
                     {p.damagedQuantity}
                   </td>
                   <td className="py-2.5 px-3 text-center font-mono text-slate-600">
@@ -73,7 +73,7 @@ export default function AvailabilityPage() {
                         style={{ width: `${Math.min(100, utilPercent)}%` }}
                       ></div>
                     </div>
-                    <span className="text-[10px] text-slate-500 font-mono mt-0.5 block">
+                    <span className="text-2xs text-slate-500 font-mono mt-0.5 block">
                       {utilPercent}%
                     </span>
                   </td>

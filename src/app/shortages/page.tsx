@@ -58,10 +58,10 @@ async function fetchDetails(ids: string[]): Promise<Bill[]> {
 
 function Decision({ decision, amount }: { decision?: string; amount: number }) {
   if (decision === "ADD_CHARGE")
-    return <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-rose-50 text-rose-700 border-rose-200 whitespace-nowrap">Charged {formatINR(amount)}</span>;
+    return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-rose-50 text-rose-700 border-rose-200 whitespace-nowrap">Charged {formatINR(amount)}</span>;
   if (decision === "NO_CHARGE")
-    return <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-slate-100 text-slate-700 border-slate-200 whitespace-nowrap">No charge</span>;
-  return <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-amber-50 text-amber-800 border-amber-300 whitespace-nowrap">Decision pending</span>;
+    return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-slate-100 text-slate-700 border-slate-200 whitespace-nowrap">No charge</span>;
+  return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-amber-50 text-amber-800 border-amber-300 whitespace-nowrap">Decision pending</span>;
 }
 
 export default function ShortagesPage() {
@@ -180,9 +180,9 @@ export default function ShortagesPage() {
   ];
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <AlertTriangle className="w-5 h-5 text-amber-600" />
           Shortage List
         </h1>
@@ -192,15 +192,15 @@ export default function ShortagesPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500 font-semibold">Damaged / missing lines</div>
-          <div className="text-lg font-bold text-slate-900 font-mono">{incidents.length}</div>
+          <div className="text-lg font-semibold text-slate-900 font-mono">{incidents.length}</div>
         </div>
         <div className="bg-white border border-amber-200 rounded-xl p-3 bg-amber-50/40">
           <div className="text-amber-800 font-semibold">Charge decision pending</div>
-          <div className="text-lg font-bold text-amber-800 font-mono">{pendingCount}</div>
+          <div className="text-lg font-semibold text-amber-800 font-mono">{pendingCount}</div>
         </div>
         <div className="bg-white border border-rose-200 rounded-xl p-3 bg-rose-50/40">
           <div className="text-rose-700 font-semibold">Units still out past return date</div>
-          <div className="text-lg font-bold text-rose-700 font-mono">{overdue.reduce((s, r) => s + r.outstanding, 0)}</div>
+          <div className="text-lg font-semibold text-rose-700 font-mono">{overdue.reduce((s, r) => s + r.outstanding, 0)}</div>
         </div>
       </div>
 
@@ -224,7 +224,7 @@ export default function ShortagesPage() {
           })}
         </div>
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -251,7 +251,7 @@ export default function ShortagesPage() {
         ) : tab === "INCIDENTS" ? (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+              <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
                   <th className="py-2.5 px-3">Customer</th>
@@ -265,7 +265,7 @@ export default function ShortagesPage() {
               <tbody className="divide-y divide-slate-100">
                 {shownIncidents.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
                       {incidents.length === 0 ? "No damaged or missing items recorded." : "Nothing matches."}
                     </td>
                   </tr>
@@ -279,12 +279,12 @@ export default function ShortagesPage() {
                     </td>
                     <td className="py-2 px-3">
                       <div className="font-semibold text-slate-800">{r.bill.customerName}</div>
-                      {r.bill.customerPhone && <div className="text-[10px] text-slate-500 font-mono">{r.bill.customerPhone}</div>}
+                      {r.bill.customerPhone && <div className="text-2xs text-slate-500 font-mono">{r.bill.customerPhone}</div>}
                     </td>
                     <td className="py-2 px-3 font-semibold text-slate-800">{r.itemName}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${r.damaged ? "text-amber-700 font-bold" : "text-slate-400"}`}>{r.damaged}</td>
+                    <td className={`py-2 px-3 text-right font-mono ${r.damaged ? "text-amber-700 font-semibold" : "text-slate-500"}`}>{r.damaged}</td>
                     <td className="py-2 px-3">{r.damaged > 0 ? <Decision decision={r.damageDecision} amount={r.damageAmount} /> : <span className="text-slate-300">—</span>}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${r.missing ? "text-rose-700 font-bold" : "text-slate-400"}`}>{r.missing}</td>
+                    <td className={`py-2 px-3 text-right font-mono ${r.missing ? "text-rose-700 font-semibold" : "text-slate-500"}`}>{r.missing}</td>
                     <td className="py-2 px-3">{r.missing > 0 ? <Decision decision={r.missingDecision} amount={r.missingAmount} /> : <span className="text-slate-300">—</span>}</td>
                   </tr>
                 ))}
@@ -294,7 +294,7 @@ export default function ShortagesPage() {
         ) : tab === "OVERDUE" ? (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+              <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
                   <th className="py-2.5 px-3">Customer</th>
@@ -308,7 +308,7 @@ export default function ShortagesPage() {
               <tbody className="divide-y divide-slate-100">
                 {shownOverdue.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
                       {overdue.length === 0 ? "Nothing is overdue. All goods are back or still within their return date." : "Nothing matches."}
                     </td>
                   </tr>
@@ -322,13 +322,13 @@ export default function ShortagesPage() {
                     </td>
                     <td className="py-2 px-3">
                       <div className="font-semibold text-slate-800">{r.bill.customerName}</div>
-                      {r.bill.customerPhone && <div className="text-[10px] text-slate-500 font-mono">{r.bill.customerPhone}</div>}
+                      {r.bill.customerPhone && <div className="text-2xs text-slate-500 font-mono">{r.bill.customerPhone}</div>}
                     </td>
                     <td className="py-2 px-3 font-semibold text-slate-800">{r.itemName}</td>
                     <td className="py-2 px-3 text-right font-mono">{r.sent}</td>
-                    <td className="py-2 px-3 text-right font-mono text-rose-700 font-bold">{r.outstanding}</td>
+                    <td className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{r.outstanding}</td>
                     <td className="py-2 px-3 font-mono whitespace-nowrap">{r.expected}</td>
-                    <td className={`py-2 px-3 text-right font-mono font-bold ${r.daysLate > 7 ? "text-rose-700" : "text-amber-700"}`}>{r.daysLate}</td>
+                    <td className={`py-2 px-3 text-right font-mono font-semibold ${r.daysLate > 7 ? "text-rose-700" : "text-amber-700"}`}>{r.daysLate}</td>
                   </tr>
                 ))}
               </tbody>
@@ -337,7 +337,7 @@ export default function ShortagesPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+              <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Product</th>
                   <th className="py-2.5 px-3 text-right">Damaged</th>
@@ -349,7 +349,7 @@ export default function ShortagesPage() {
               <tbody className="divide-y divide-slate-100">
                 {products.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">
+                    <td colSpan={5} className="py-8 text-center text-slate-500">
                       No shortages.
                     </td>
                   </tr>

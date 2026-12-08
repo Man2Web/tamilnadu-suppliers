@@ -162,7 +162,7 @@ export default function CustomersPage() {
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <Lock className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-bold text-amber-900">Access Denied: Customer Master Access Restricted</h2>
+          <h2 className="text-xl font-semibold text-amber-900">Access Denied: Customer Master Access Restricted</h2>
           <p className="text-sm text-amber-800 max-w-lg mx-auto">
             Your current account (<strong>{currentUser?.name || "User"}</strong>, role: {currentUser?.role || "GUEST"}) does not have the <strong>View Customers</strong> permission.
           </p>
@@ -175,11 +175,11 @@ export default function CustomersPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       {/* Header & View Switcher */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-center gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 flex items-center gap-2.5">
             <Users className="w-6 h-6 text-blue-600" />
             Customer Master & Ledger Directory
           </h1>
@@ -231,7 +231,7 @@ export default function CustomersPage() {
       {/* Search & Filter Bar */}
       <div className="bg-white border border-slate-200 p-3 sm:p-4 rounded-xl shadow-xs flex flex-col md:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Search by customer name, phone number, email, or GSTIN..."
@@ -242,7 +242,7 @@ export default function CustomersPage() {
         </div>
 
         <div className="flex items-center gap-2 w-full md:w-auto">
-          <Filter className="w-4 h-4 text-slate-400 shrink-0" />
+          <Filter className="w-4 h-4 text-slate-500 shrink-0" />
           <select
             value={filterType}
             onChange={(e) => setFilterType(e.target.value as any)}
@@ -290,13 +290,13 @@ export default function CustomersPage() {
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-base font-bold text-slate-900 truncate">{c.name}</h3>
+                    <h3 className="text-base font-semibold text-slate-900 truncate">{c.name}</h3>
                     {c.contactPerson && (
                       <p className="text-xs text-slate-500 font-medium">Attn: {c.contactPerson}</p>
                     )}
                   </div>
                   <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-semibold shrink-0 ${
                       c.gstin
                         ? "bg-purple-50 text-purple-700 border border-purple-200"
                         : "bg-blue-50 text-blue-700 border border-blue-200"
@@ -309,19 +309,19 @@ export default function CustomersPage() {
                 {/* Contact & GSTIN */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600 bg-slate-50/70 p-3 rounded-xl border border-slate-100">
                   <div className="flex items-center gap-1.5 truncate">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                     <span className="font-medium text-slate-800">{c.mobile}</span>
                   </div>
                   {c.email ? (
                     <div className="flex items-center gap-1.5 truncate">
-                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                       <span className="truncate">{c.email}</span>
                     </div>
                   ) : (
-                    <div className="text-slate-400 text-[11px] italic">No email recorded</div>
+                    <div className="text-slate-500 text-xs">No email recorded</div>
                   )}
                   {c.gstin ? (
-                    <div className="sm:col-span-2 text-[11px] font-mono text-emerald-700 font-bold bg-emerald-50 px-2 py-1 rounded border border-emerald-200">
+                    <div className="sm:col-span-2 text-xs font-mono text-emerald-700 font-semibold bg-emerald-50 px-2 py-1 rounded border border-emerald-200">
                       GSTIN: {c.gstin}
                     </div>
                   ) : null}
@@ -329,7 +329,7 @@ export default function CustomersPage() {
 
                 {/* Address */}
                 <div className="text-xs text-slate-600">
-                  <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-0.5">
+                  <div className="text-2xs font-semibold text-slate-500  mb-0.5">
                     Billing Address
                   </div>
                   <p className="line-clamp-2 text-slate-700">{c.billingAddress}</p>
@@ -338,13 +338,13 @@ export default function CustomersPage() {
                 {/* Transaction Stats */}
                 <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Bills</span>
-                    <span className="font-bold text-slate-800">{c.totalBills ?? 0}</span>
+                    <span className="text-2xs font-semibold text-slate-500 block">Total Bills</span>
+                    <span className="font-semibold text-slate-800">{c.totalBills ?? 0}</span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Outstanding Balance</span>
+                    <span className="text-2xs font-semibold text-slate-500 block">Outstanding Balance</span>
                     <span
-                      className={`font-bold ${
+                      className={`font-semibold ${
                         (c.outstandingBalance || 0) > 0 ? "text-amber-600 font-mono" : "text-emerald-600"
                       }`}
                     >
@@ -382,7 +382,7 @@ export default function CustomersPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px] tracking-wider">
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold text-2xs">
                   <th className="py-3 px-4">Customer Name</th>
                   <th className="py-3 px-4">Phone Number</th>
                   <th className="py-3 px-4">Email</th>
@@ -399,9 +399,9 @@ export default function CustomersPage() {
                 {paginatedCustomers.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50/70 transition">
                     <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900">{c.name}</div>
+                      <div className="font-semibold text-slate-900">{c.name}</div>
                       {c.contactPerson && (
-                        <div className="text-[11px] text-slate-500">Attn: {c.contactPerson}</div>
+                        <div className="text-xs text-slate-500">Attn: {c.contactPerson}</div>
                       )}
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
@@ -412,7 +412,7 @@ export default function CustomersPage() {
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
+                        className={`inline-flex items-center px-2 py-0.5 rounded text-2xs font-semibold ${
                           c.gstin
                             ? "bg-purple-100 text-purple-700"
                             : "bg-blue-100 text-blue-700"
@@ -421,16 +421,16 @@ export default function CustomersPage() {
                         {c.customerType || (c.gstin ? "Commercial" : "Direct / Retail")}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] font-medium text-slate-700 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono text-xs font-medium text-slate-700 whitespace-nowrap">
                       {c.gstin || "—"}
                     </td>
                     <td className="py-3 px-4 text-slate-600 max-w-xs truncate" title={c.billingAddress}>
                       {c.billingAddress}
                     </td>
-                    <td className="py-3 px-4 text-center font-bold text-slate-800">
+                    <td className="py-3 px-4 text-center font-semibold text-slate-800">
                       {c.totalBills ?? 0}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono font-bold whitespace-nowrap">
+                    <td className="py-3 px-4 text-right font-mono font-semibold whitespace-nowrap">
                       <span
                         className={
                           (c.outstandingBalance || 0) > 0 ? "text-amber-600" : "text-emerald-600"
@@ -440,7 +440,7 @@ export default function CustomersPage() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <CheckCircle2 className="w-2.5 h-2.5" />
                         <span>{c.status || "Active"}</span>
                       </span>
@@ -506,12 +506,12 @@ export default function CustomersPage() {
           <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-lg w-full space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
-                <h3 className="text-base font-bold text-slate-900">{viewingCustomer.name}</h3>
+                <h3 className="text-base font-semibold text-slate-900">{viewingCustomer.name}</h3>
                 <p className="text-xs text-slate-500 font-medium">Customer Profile & Summary</p>
               </div>
               <button
                 onClick={() => setViewingCustomer(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                className="text-slate-500 hover:text-slate-600 p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -520,33 +520,33 @@ export default function CustomersPage() {
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Contact Person</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">Contact Person</span>
                   <span className="font-semibold text-slate-800">{viewingCustomer.contactPerson || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Customer Type</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">Customer Type</span>
                   <span className="font-semibold text-slate-800">{viewingCustomer.customerType}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Mobile Phone</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">Mobile Phone</span>
                   <span className="font-semibold text-slate-800">{viewingCustomer.mobile}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">WhatsApp</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">WhatsApp</span>
                   <span className="font-semibold text-slate-800">{viewingCustomer.whatsapp || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Email Address</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">Email Address</span>
                   <span className="font-semibold text-slate-800">{viewingCustomer.email || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">GSTIN</span>
-                  <span className="font-mono font-bold text-slate-800">{viewingCustomer.gstin || "—"}</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">GSTIN</span>
+                  <span className="font-mono font-semibold text-slate-800">{viewingCustomer.gstin || "—"}</span>
                 </div>
               </div>
 
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Billing Address</span>
+                <span className="text-2xs font-semibold text-slate-500 block mb-1">Billing Address</span>
                 <p className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-slate-700">
                   {viewingCustomer.billingAddress}
                 </p>
@@ -554,12 +554,12 @@ export default function CustomersPage() {
 
               <div className="grid grid-cols-2 gap-3 p-3 bg-blue-50/50 rounded-xl border border-blue-100">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-blue-600 block">Total Bills Recorded</span>
-                  <span className="text-lg font-bold text-slate-900">{viewingCustomer.totalBills ?? 0}</span>
+                  <span className="text-2xs font-semibold text-blue-600 block">Total Bills Recorded</span>
+                  <span className="text-lg font-semibold text-slate-900">{viewingCustomer.totalBills ?? 0}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-blue-600 block">Net Outstanding Balance</span>
-                  <span className="text-lg font-mono font-bold text-amber-700">
+                  <span className="text-2xs font-semibold text-blue-600 block">Net Outstanding Balance</span>
+                  <span className="text-lg font-mono font-semibold text-amber-700">
                     ₹{(viewingCustomer.outstandingBalance || 0).toLocaleString("en-IN")}
                   </span>
                 </div>
@@ -595,13 +595,13 @@ export default function CustomersPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-lg w-full my-8 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Edit2 className="w-5 h-5 text-blue-600" />
                 Edit Customer Details
               </h3>
               <button
                 onClick={() => setEditingCustomer(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                className="text-slate-500 hover:text-slate-600 p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -693,7 +693,7 @@ export default function CustomersPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs transition"
+                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs transition"
                 >
                   Save Changes
                 </button>
@@ -708,13 +708,13 @@ export default function CustomersPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-lg w-full my-8 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-blue-600" />
                 Add New Customer Master
               </h3>
               <button
                 onClick={() => setShowAddCustomer(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                className="text-slate-500 hover:text-slate-600 p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -813,7 +813,7 @@ export default function CustomersPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs transition"
+                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs transition"
                 >
                   Save Customer
                 </button>

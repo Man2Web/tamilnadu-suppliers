@@ -160,8 +160,8 @@ export default function SearchableSelect({
         }}
         className="w-full flex items-center justify-between gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 text-left text-slate-900 disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-blue-500"
       >
-        <span className={`truncate ${selected ? "" : "text-slate-400"}`}>{selected ? selected.label : placeholder}</span>
-        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <span className={`truncate ${selected ? "" : "text-slate-500"}`}>{selected ? selected.label : placeholder}</span>
+        <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
       </button>
 
       {/* Lets the browser's required-field check work with a custom control */}
@@ -190,7 +190,7 @@ export default function SearchableSelect({
           className="bg-white border border-slate-300 rounded-lg shadow-xl text-xs"
         >
           <div className="flex items-center gap-2 px-2.5 py-2 border-b border-slate-200">
-            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             <input
               ref={searchRef}
               type="text"
@@ -206,7 +206,7 @@ export default function SearchableSelect({
               className="w-full bg-transparent outline-none text-slate-900 placeholder:text-slate-400"
             />
             {query && (
-              <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="text-slate-400 hover:text-slate-700">
+              <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="text-slate-500 hover:text-slate-700">
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
@@ -240,12 +240,12 @@ export default function SearchableSelect({
                   }`}
                 >
                   <div className="truncate">{o.label}</div>
-                  {o.hint && <div className="text-[10px] text-slate-500 truncate">{o.hint}</div>}
+                  {o.hint && <div className="text-2xs text-slate-500 truncate">{o.hint}</div>}
                 </li>
               ))
             )}
             {filtered.length > MAX_VISIBLE && (
-              <li className="px-3 py-1.5 text-center text-[10px] text-slate-400">
+              <li className="px-3 py-1.5 text-center text-2xs text-slate-500">
                 Showing first {MAX_VISIBLE} of {filtered.length} - keep typing to narrow the list
               </li>
             )}

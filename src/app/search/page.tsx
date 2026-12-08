@@ -74,7 +74,7 @@ function SearchScreen() {
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <Search className="w-5 h-5 text-indigo-600" />
           Search
         </h1>
@@ -82,7 +82,7 @@ function SearchScreen() {
       </div>
 
       <div className="relative">
-        <Search className="w-5 h-5 text-slate-400 absolute left-3 top-3.5" />
+        <Search className="w-5 h-5 text-slate-500 absolute left-3 top-3.5" />
         <input
           type="search"
           autoFocus
@@ -102,7 +102,7 @@ function SearchScreen() {
       ) : loading && groups.length === 0 ? (
         <div className="text-xs text-slate-500">Searching…</div>
       ) : total === 0 ? (
-        <div className="p-8 bg-white border border-slate-200 rounded-xl text-center text-slate-400 text-xs">
+        <div className="p-8 bg-white border border-slate-200 rounded-xl text-center text-slate-500 text-xs">
           Nothing found for &quot;{term}&quot;.
         </div>
       ) : (
@@ -115,7 +115,7 @@ function SearchScreen() {
             const Icon = info.icon;
             return (
               <section key={g.kind} className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-                <h2 className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                <h2 className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-2">
                   <Icon className="w-4 h-4 text-indigo-600" /> {info.label}
                   <span className="font-normal text-slate-500 normal-case tracking-normal">({g.hits.length})</span>
                 </h2>
@@ -131,7 +131,7 @@ function SearchScreen() {
                           {h.date && <span className="font-mono text-slate-500 hidden sm:inline">{String(h.date).slice(0, 10)}</span>}
                           {typeof h.amount === "number" && <span className="font-mono text-slate-800">{formatINR(h.amount)}</span>}
                           {h.status && (
-                            <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-slate-100 text-slate-700 border-slate-200 whitespace-nowrap">
+                            <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-slate-100 text-slate-700 border-slate-200 whitespace-nowrap">
                               {prettyStatus(h.status)}
                             </span>
                           )}

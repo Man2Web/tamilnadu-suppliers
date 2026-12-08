@@ -96,7 +96,7 @@ export default function CompaniesPage() {
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <ShieldAlert className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-bold text-amber-900">Access Denied: Super Admin Permission Required</h2>
+          <h2 className="text-xl font-semibold text-amber-900">Access Denied: Super Admin Permission Required</h2>
           <p className="text-sm text-amber-800 max-w-lg mx-auto">
             Company Management is restricted to the Super Administrator or accounts explicitly granted the <strong>Manage Companies</strong> permission.
             Your current account (<strong>{currentUser?.name || "User"}</strong>, role: {currentUser?.role || "GUEST"}) does not have access.
@@ -110,7 +110,7 @@ export default function CompaniesPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto bg-white pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       {/* Alert Banner */}
       {alertMessage && (
         <div
@@ -130,7 +130,7 @@ export default function CompaniesPage() {
           </div>
           <button
             onClick={() => setAlertMessage(null)}
-            className="text-slate-400 hover:text-slate-600 font-bold ml-4"
+            className="text-slate-500 hover:text-slate-600 font-semibold ml-4"
           >
             ✕
           </button>
@@ -141,11 +141,11 @@ export default function CompaniesPage() {
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <Building2 className="w-6 h-6 text-blue-600" />
               Company Management
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
+            <span className="px-2.5 py-0.5 rounded-full text-2xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
               <ShieldCheck className="w-3 h-3 text-blue-600" />
               Super Admin Only
             </span>
@@ -184,9 +184,9 @@ export default function CompaniesPage() {
               <div className="flex items-start justify-between">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base font-bold text-slate-900">{c.displayName}</h2>
+                    <h2 className="text-base font-semibold text-slate-900">{c.displayName}</h2>
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      className={`text-2xs font-semibold px-2 py-0.5 rounded-full ${
                         isGstRegistered(c.gstType)
                           ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                           : "bg-amber-50 text-amber-700 border border-amber-200"
@@ -195,7 +195,7 @@ export default function CompaniesPage() {
                       {isGstRegistered(c.gstType) ? "GST Registered" : "Non-GST"}
                     </span>
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      className={`text-2xs font-semibold px-2 py-0.5 rounded-full ${
                         c.isActive
                           ? "bg-slate-100 text-slate-700 border border-slate-200"
                           : "bg-red-50 text-red-700 border border-red-200"
@@ -267,9 +267,9 @@ export default function CompaniesPage() {
               </div>
 
               {/* Bank details & Numbering */}
-              <div className="grid grid-cols-2 gap-3 text-[11px] pt-2 border-t border-slate-100">
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
                 <div className="space-y-0.5">
-                  <div className="text-slate-500 font-bold uppercase flex items-center gap-1">
+                  <div className="text-slate-500 font-semibold flex items-center gap-1">
                     <Landmark className="w-3 h-3 text-blue-600" /> Bank Details
                   </div>
                   <div className="text-slate-900 font-semibold">{c.bankName}</div>
@@ -278,12 +278,12 @@ export default function CompaniesPage() {
                 </div>
 
                 <div className="space-y-0.5">
-                  <div className="text-slate-500 font-bold uppercase flex items-center gap-1">
+                  <div className="text-slate-500 font-semibold flex items-center gap-1">
                     <FileText className="w-3 h-3 text-indigo-600" /> Sequential Numbering
                   </div>
-                  <div className="text-slate-700">Inv: <code className="text-blue-700 font-bold">{c.invoicePrefix}</code> (#{c.nextInvoiceNo})</div>
-                  <div className="text-slate-700">Quote: <code className="text-indigo-700 font-bold">{c.quotationPrefix}</code> (#{c.nextQuotationNo})</div>
-                  <div className="text-slate-700">Gate Pass: <code className="text-emerald-700 font-bold">{c.gatePassPrefix}</code> (#{c.nextGatePassNo})</div>
+                  <div className="text-slate-700">Inv: <code className="text-blue-700 font-semibold">{c.invoicePrefix}</code> (#{c.nextInvoiceNo})</div>
+                  <div className="text-slate-700">Quote: <code className="text-indigo-700 font-semibold">{c.quotationPrefix}</code> (#{c.nextQuotationNo})</div>
+                  <div className="text-slate-700">Gate Pass: <code className="text-emerald-700 font-semibold">{c.gatePassPrefix}</code> (#{c.nextGatePassNo})</div>
                 </div>
               </div>
             </div>

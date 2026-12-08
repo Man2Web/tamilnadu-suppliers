@@ -88,7 +88,7 @@ export default function ImportRecordsPage() {
   return (
     <div className="max-w-5xl space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-slate-900">Import Older Records</h1>
+        <h1 className="text-xl font-semibold text-slate-900">Import Older Records</h1>
         <p className="text-sm text-slate-500 mt-1">
           Upload an Excel file with old customers, bills with their payments, or product updates. You see a full preview
           first; nothing is saved until you confirm.
@@ -197,7 +197,7 @@ export default function ImportRecordsPage() {
             ].map(([label, value]) => (
               <div key={label as string} className="bg-white border border-slate-200 rounded-lg p-3">
                 <p className="text-xs text-slate-500">{label}</p>
-                <p className="text-lg font-bold text-slate-900">{value}</p>
+                <p className="text-lg font-semibold text-slate-900">{value}</p>
               </div>
             ))}
           </div>
@@ -205,7 +205,7 @@ export default function ImportRecordsPage() {
           {preview.bills.length > 0 && (
             <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
+                <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>
                     <th className="text-left p-3">Bill</th>
                     <th className="text-left p-3">Date</th>

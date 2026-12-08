@@ -102,10 +102,10 @@ function LoginForm() {
     <div className="w-full max-w-md mx-auto">
       {/* Brand Header */}
       <div className="text-center mb-8">
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-700 via-blue-600 to-indigo-600 text-white font-black text-2xl shadow-lg shadow-blue-500/20 mb-4 border border-blue-400/30">
+        <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-blue-700 text-white font-semibold text-lg mb-4">
           TS
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
           Tamilnadu Suppliers
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-1.5 font-medium">
@@ -116,7 +116,7 @@ function LoginForm() {
       {/* Login Card */}
       <div className="bg-white rounded-2xl shadow-xl shadow-slate-200/60 border border-slate-200/80 p-6 sm:p-8 backdrop-blur-xs">
         <div className="mb-6">
-          <h2 className="text-lg font-bold text-slate-900">Sign in to your account</h2>
+          <h2 className="text-lg font-semibold text-slate-900">Sign in to your account</h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Enter your credentials to access protected modules
           </p>
@@ -131,7 +131,7 @@ function LoginForm() {
           >
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <div className="font-bold text-amber-950">Session Terminated</div>
+              <div className="font-semibold text-amber-950">Session Terminated</div>
               <div className="font-medium text-amber-800 mt-0.5">Your session has been terminated by the Super Admin. Please sign in again.</div>
             </div>
           </div>
@@ -154,12 +154,12 @@ function LoginForm() {
           <div>
             <label
               htmlFor="login-username-input"
-              className="block text-xs font-semibold text-slate-700 mb-1.5"
+              className="block text-sm font-medium text-slate-700 mb-1.5"
             >
               Username / Login Identifier
             </label>
             <div className="relative rounded-xl shadow-2xs">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
                 <User className="w-4 h-4" />
               </div>
               <input
@@ -181,12 +181,12 @@ function LoginForm() {
           <div>
             <label
               htmlFor="login-password-input"
-              className="block text-xs font-semibold text-slate-700 mb-1.5"
+              className="block text-sm font-medium text-slate-700 mb-1.5"
             >
               Password
             </label>
             <div className="relative rounded-xl shadow-2xs">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
                 <Lock className="w-4 h-4" />
               </div>
               <input
@@ -206,7 +206,7 @@ function LoginForm() {
                 id="toggle-password-visibility"
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 focus:outline-none"
+                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 hover:text-slate-600 focus:outline-none"
               >
                 {showPassword ? (
                   <EyeOff className="w-4 h-4" />
@@ -223,7 +223,7 @@ function LoginForm() {
               type="submit"
               id="login-submit-button"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.99] text-white text-xs sm:text-sm font-bold shadow-md shadow-blue-500/20 transition focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed disabled:transform-none"
+              className="w-full flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium transition-colors disabled:opacity-70 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <>
@@ -241,16 +241,16 @@ function LoginForm() {
         </form>
 
         {/* Security Assurance Notice */}
-        <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-2 text-slate-400 text-[11px] font-medium">
+        <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-2 text-slate-500 text-xs font-medium">
           <ShieldCheck className="w-4 h-4 text-emerald-600" />
           <span>Server-Enforced Session & Rate-Limit Protected</span>
         </div>
       </div>
 
       {/* Footer Info */}
-      <div className="mt-8 text-center text-xs text-slate-400 space-y-1">
+      <div className="mt-8 text-center text-xs text-slate-500 space-y-1">
         <div>Tamilnadu Suppliers • Vellore, Tamil Nadu</div>
-        <div className="text-[11px] text-slate-400">
+        <div className="text-xs text-slate-500">
           Strict Role-Based Access: Super Admin • Admin • Billing
         </div>
       </div>

@@ -103,10 +103,10 @@ export default function AlertsPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4 text-xs">
+    <div className="max-w-[1600px] mx-auto space-y-4 text-xs">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
             <BellRing className="w-5 h-5 text-amber-600" />
             Delivery Alerts
           </h1>
@@ -142,7 +142,7 @@ export default function AlertsPage() {
       )}
 
       {loading ? (
-        <div className="py-12 text-center text-slate-400">
+        <div className="py-12 text-center text-slate-500">
           <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading alerts…
         </div>
       ) : alerts.length === 0 && !error ? (
@@ -153,7 +153,7 @@ export default function AlertsPage() {
         groups.map((g) => (
           <section key={g.label} className="space-y-2">
             <h2
-              className={`text-xs font-bold uppercase tracking-wider ${
+              className={`text-xs font-semibold ${
                 g.label === "Overdue" ? "text-rose-700" : g.label === "Today" ? "text-amber-700" : "text-slate-600"
               }`}
             >
@@ -171,13 +171,13 @@ export default function AlertsPage() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                          className={`px-1.5 py-0.5 rounded text-2xs font-semibold border ${
                             a.kind === "ORDER" ? "bg-indigo-50 text-indigo-700 border-indigo-200" : "bg-emerald-50 text-emerald-700 border-emerald-200"
                           }`}
                         >
                           {a.kind === "ORDER" ? "ORDER" : "BILL – NOT DISPATCHED"}
                         </span>
-                        <Link href={a.href} className="font-mono font-bold text-slate-900 hover:underline">
+                        <Link href={a.href} className="font-mono font-semibold text-slate-900 hover:underline">
                           {a.number}
                         </Link>
                       </div>
@@ -188,7 +188,7 @@ export default function AlertsPage() {
                       <div className="text-slate-600 flex items-center justify-end gap-1">
                         <Clock className="w-3 h-3" /> {a.deliveryTime ? formatTime(a.deliveryTime) : "No time set"}
                       </div>
-                      {a.dateFromRentalStart && <div className="text-[10px] text-slate-400">rental start date</div>}
+                      {a.dateFromRentalStart && <div className="text-2xs text-slate-500">rental start date</div>}
                     </div>
                   </div>
 
@@ -242,7 +242,7 @@ export default function AlertsPage() {
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Convert to Bill Entry</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Convert to Bill Entry</h2>
                 <p className="text-slate-500 mt-0.5">
                   Order <span className="font-mono font-semibold">{convertAlert.number}</span> for {convertAlert.customerName},{" "}
                   {formatINR(convertAlert.amount)}.
@@ -286,7 +286,7 @@ export default function AlertsPage() {
               <button
                 onClick={confirmConvert}
                 disabled={converting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-60"
               >
                 {converting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRightLeft className="w-3.5 h-3.5" />}
                 {converting ? "Creating bill…" : "Create Bill"}

@@ -128,7 +128,7 @@ export default function ProductsPage() {
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <Lock className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-bold text-amber-900">Access Denied: Product Master Access Restricted</h2>
+          <h2 className="text-xl font-semibold text-amber-900">Access Denied: Product Master Access Restricted</h2>
           <p className="text-sm text-amber-800 max-w-lg mx-auto">
             Your current account (<strong>{currentUser?.name || "User"}</strong>, role: {currentUser?.role || "GUEST"}) does not have the <strong>View Products</strong> permission.
           </p>
@@ -141,11 +141,11 @@ export default function ProductsPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-6 max-w-[1600px] mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <Package className="w-6 h-6 text-blue-600" />
             Centralized Product Master
           </h1>
@@ -170,7 +170,7 @@ export default function ProductsPage() {
       {/* Filter Bar */}
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row items-center gap-3 shadow-sm">
         <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
           <input
             type="text"
             placeholder="Search products by name, alias, or size specification..."
@@ -181,7 +181,7 @@ export default function ProductsPage() {
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Filter className="w-4 h-4 text-slate-400" />
+          <Filter className="w-4 h-4 text-slate-500" />
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
@@ -202,7 +202,7 @@ export default function ProductsPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                 <th className="py-3 px-4">Item Name / Alias</th>
                 <th className="py-3 px-3">Category</th>
                 <th className="py-3 px-3">Size / Unit</th>
@@ -226,25 +226,25 @@ export default function ProductsPage() {
                   <tr key={p.id} className="hover:bg-slate-50 transition">
                     <td className="py-2.5 px-4 font-medium text-slate-900">
                       <div>{p.name}</div>
-                      {p.alias && <div className="text-[10px] text-slate-500 font-mono">Alias: {p.alias}</div>}
+                      {p.alias && <div className="text-2xs text-slate-500 font-mono">Alias: {p.alias}</div>}
                     </td>
                     <td className="py-2.5 px-3">
-                      <span className="text-[10px] bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium">
+                      <span className="text-2xs bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium">
                         {p.categoryName || "General"}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-slate-600">
-                      {p.sizeSpec || "-"} <span className="text-[10px] text-slate-400">({p.unit})</span>
+                      {p.sizeSpec || "-"} <span className="text-2xs text-slate-500">({p.unit})</span>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600">
                       {p.defaultRentalRate > 0 ? (
                         formatINR(p.defaultRentalRate)
                       ) : (
-                        <span className="text-slate-400 text-[10px]">Unset</span>
+                        <span className="text-slate-500 text-2xs">Unset</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">{p.totalOwnedQuantity}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-600">{p.availableQuantity}</td>
+                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-900">{p.totalOwnedQuantity}</td>
+                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-emerald-600">{p.availableQuantity}</td>
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-amber-600">{p.rentedQuantity}</td>
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600">{p.damagedQuantity}</td>
                     <td className="py-2.5 px-4 text-right">
@@ -271,11 +271,11 @@ export default function ProductsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="bg-white border border-slate-200 rounded-xl p-6 max-w-lg w-full my-8 space-y-4 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-blue-600" />
                 Add Product to Shared Master
               </h3>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600">
+              <button onClick={() => setShowAddModal(false)} className="text-slate-500 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -375,7 +375,7 @@ export default function ProductsPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-sm"
+                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm"
                 >
                   {saving ? "Saving..." : "Create Product"}
                 </button>
@@ -390,11 +390,11 @@ export default function ProductsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="bg-white border border-slate-200 rounded-xl p-6 max-w-lg w-full my-8 space-y-4 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Edit2 className="w-5 h-5 text-blue-600" />
                 Edit Product: {editingProduct.name}
               </h3>
-              <button onClick={() => setEditingProduct(null)} className="text-slate-400 hover:text-slate-600">
+              <button onClick={() => setEditingProduct(null)} className="text-slate-500 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -439,23 +439,23 @@ export default function ProductsPage() {
 
               <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700">
                 <div>
-                  <label className="block text-slate-500 text-[10px] uppercase font-bold">Rented</label>
-                  <div className="font-mono text-amber-600 text-sm font-bold">{editingProduct.rentedQuantity}</div>
+                  <label className="block text-slate-500 text-2xs font-semibold">Rented</label>
+                  <div className="font-mono text-amber-600 text-sm font-semibold">{editingProduct.rentedQuantity}</div>
                 </div>
                 <div>
-                  <label className="block text-slate-500 text-[10px] uppercase font-bold">Damaged</label>
+                  <label className="block text-slate-500 text-2xs font-semibold">Damaged</label>
                   <input
                     type="number"
                     value={editingProduct.damagedQuantity}
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, damagedQuantity: parseInt(e.target.value) || 0 })
                     }
-                    className="w-full bg-white border border-slate-200 rounded px-2 py-1 text-rose-600 font-mono font-bold focus:outline-none"
+                    className="w-full bg-white border border-slate-200 rounded px-2 py-1 text-rose-600 font-mono font-semibold focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-500 text-[10px] uppercase font-bold">Available</label>
-                  <div className="font-mono text-emerald-600 text-sm font-bold">{editingProduct.availableQuantity}</div>
+                  <label className="block text-slate-500 text-2xs font-semibold">Available</label>
+                  <div className="font-mono text-emerald-600 text-sm font-semibold">{editingProduct.availableQuantity}</div>
                 </div>
               </div>
 
@@ -470,7 +470,7 @@ export default function ProductsPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-sm"
+                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm"
                 >
                   {saving ? "Saving..." : "Update Product"}
                 </button>

@@ -142,7 +142,7 @@ export default function StockEntryPage() {
 
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
 
-  if (authLoading) return <div className="py-12 text-center text-xs text-slate-400">Loading…</div>;
+  if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
 
   if (!canView) {
     return (
@@ -153,10 +153,10 @@ export default function StockEntryPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <ClipboardList className="w-6 h-6 text-blue-600" />
             Stock Entry
           </h1>
@@ -257,20 +257,20 @@ export default function StockEntryPage() {
             <div className={`p-3 rounded-lg border ${tooMany ? "bg-rose-50 border-rose-200 text-rose-800" : "bg-slate-50 border-slate-200 text-slate-700"}`}>
               <div className="flex flex-wrap gap-x-6 gap-y-1">
                 <span>
-                  Owned: <span className="font-bold font-mono">{product.totalOwnedQuantity}</span>
+                  Owned: <span className="font-semibold font-mono">{product.totalOwnedQuantity}</span>
                   {qty > 0 && !tooMany && (
                     <>
                       {" "}
-                      → <span className="font-bold font-mono">{Math.max(0, product.totalOwnedQuantity + sign * qty)}</span>
+                      → <span className="font-semibold font-mono">{Math.max(0, product.totalOwnedQuantity + sign * qty)}</span>
                     </>
                   )}
                 </span>
                 <span>
-                  In godown: <span className="font-bold font-mono">{product.availableQuantity}</span>
+                  In godown: <span className="font-semibold font-mono">{product.availableQuantity}</span>
                   {qty > 0 && !tooMany && (
                     <>
                       {" "}
-                      → <span className="font-bold font-mono">{Math.max(0, product.availableQuantity + sign * qty)}</span>
+                      → <span className="font-semibold font-mono">{Math.max(0, product.availableQuantity + sign * qty)}</span>
                     </>
                   )}
                 </span>
@@ -328,7 +328,7 @@ export default function StockEntryPage() {
           <option value="PURCHASE">Purchases</option>
         </select>
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
@@ -342,7 +342,7 @@ export default function StockEntryPage() {
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Date</th>
               <th className="py-3 px-3">Product</th>
               <th className="py-3 px-3">Type</th>
@@ -355,13 +355,13 @@ export default function StockEntryPage() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-400">
+                <td colSpan={7} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-400">
+                <td colSpan={7} className="py-8 text-center text-slate-500">
                   {entries.length === 0 ? "No stock entries yet." : "No entries match the filter."}
                 </td>
               </tr>
@@ -374,9 +374,9 @@ export default function StockEntryPage() {
                     <td className="py-3 px-3 text-slate-600 whitespace-nowrap">{formatDateTime(e.createdAt)}</td>
                     <td className="py-3 px-3 font-semibold text-slate-900">{e.productName}</td>
                     <td className="py-3 px-3">
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${badge.cls}`}>{badge.label}</span>
+                      <span className={`text-2xs px-2 py-0.5 rounded-full font-semibold border ${badge.cls}`}>{badge.label}</span>
                     </td>
-                    <td className={`py-3 px-3 text-right font-mono font-bold ${out ? "text-rose-700" : "text-emerald-700"}`}>
+                    <td className={`py-3 px-3 text-right font-mono font-semibold ${out ? "text-rose-700" : "text-emerald-700"}`}>
                       {out ? "−" : "+"}
                       {e.quantity}
                     </td>
@@ -398,7 +398,7 @@ export default function StockEntryPage() {
             )}
           </tbody>
         </table>
-        {entries.length >= 500 && <p className="p-2 text-[11px] text-slate-500 text-center">Showing the latest 500 entries. Choose a product to narrow the list.</p>}
+        {entries.length >= 500 && <p className="p-2 text-xs text-slate-500 text-center">Showing the latest 500 entries. Choose a product to narrow the list.</p>}
       </div>
     </div>
   );

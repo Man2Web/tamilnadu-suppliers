@@ -30,12 +30,12 @@ const formatTime = (t?: string | null) => {
 
 function DueBadge({ daysAway }: { daysAway: number }) {
   if (daysAway < 0)
-    return <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold">{-daysAway}d overdue</span>;
+    return <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-2xs font-semibold">{-daysAway}d overdue</span>;
   if (daysAway === 0)
-    return <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold">Today</span>;
+    return <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-2xs font-semibold">Today</span>;
   if (daysAway === 1)
-    return <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold">Tomorrow</span>;
-  return <span className="text-[10px] text-slate-500">in {daysAway} days</span>;
+    return <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-2xs font-semibold">Tomorrow</span>;
+  return <span className="text-2xs text-slate-500">in {daysAway} days</span>;
 }
 
 /**
@@ -125,10 +125,10 @@ export default function OrderListPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-4 text-xs">
+    <div className="max-w-[1600px] mx-auto space-y-4 text-xs">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
             <ClipboardList className="w-5 h-5 text-indigo-600" />
             Order List
           </h1>
@@ -146,7 +146,7 @@ export default function OrderListPage() {
 
       <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -165,7 +165,7 @@ export default function OrderListPage() {
 
       <div className="overflow-x-auto border border-slate-200 rounded-xl">
         <table className="w-full text-left">
-          <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+          <thead className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
             <tr>
               <th className="py-2.5 px-3">Delivery</th>
               <th className="py-2.5 px-3">Order No.</th>
@@ -180,13 +180,13 @@ export default function OrderListPage() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={8} className="py-10 text-center text-slate-400">
+                <td colSpan={8} className="py-10 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading orders…
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-10 text-center text-slate-400">
+                <td colSpan={8} className="py-10 text-center text-slate-500">
                   No open orders{search ? " match your search" : ""}.
                 </td>
               </tr>
@@ -199,11 +199,11 @@ export default function OrderListPage() {
                     </div>
                     <div className="mt-0.5 flex items-center gap-1">
                       <DueBadge daysAway={daysAway} />
-                      {!o.deliveryDate && <span className="text-[10px] text-slate-400">(rental start)</span>}
+                      {!o.deliveryDate && <span className="text-2xs text-slate-500">(rental start)</span>}
                     </div>
                   </td>
                   <td className="py-2 px-3">
-                    <Link href={`/quotations/${o.id}`} className="font-mono font-bold text-indigo-700 hover:underline">
+                    <Link href={`/quotations/${o.id}`} className="font-mono font-semibold text-indigo-700 hover:underline">
                       {o.quotationNumber}
                     </Link>
                   </td>
@@ -220,7 +220,7 @@ export default function OrderListPage() {
                   </td>
                   <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{formatINR(o.grandTotal)}</td>
                   <td className="py-2 px-3">
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-bold">
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-2xs font-semibold">
                       {o.status.replace(/_/g, " ")}
                     </span>
                   </td>
@@ -250,7 +250,7 @@ export default function OrderListPage() {
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Transfer to Bill Entry</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Transfer to Bill Entry</h2>
                 <p className="text-slate-500 mt-0.5">
                   Order <span className="font-mono font-semibold">{transferOrder.quotationNumber}</span> for {transferOrder.customerName},{" "}
                   {formatINR(transferOrder.grandTotal)}. A new bill is created with the same items, place of supply and delivery date.
@@ -297,7 +297,7 @@ export default function OrderListPage() {
               <button
                 onClick={confirmTransfer}
                 disabled={transferring}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-60"
               >
                 {transferring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRightLeft className="w-3.5 h-3.5" />}
                 {transferring ? "Creating bill…" : "Create Bill"}

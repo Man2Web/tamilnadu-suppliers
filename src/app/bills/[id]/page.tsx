@@ -405,7 +405,7 @@ export default function BillWorkspacePage({
 
   if (loading) {
     return (
-      <div className="max-w-7xl mx-auto p-8 text-center text-slate-500 font-medium">
+      <div className="max-w-[1600px] mx-auto p-8 text-center text-slate-500 font-medium">
         Loading Rental Bill workspace...
       </div>
     );
@@ -413,7 +413,7 @@ export default function BillWorkspacePage({
 
   if (error || !bill) {
     return (
-      <div className="max-w-7xl mx-auto p-8 space-y-4">
+      <div className="max-w-[1600px] mx-auto p-8 space-y-4">
         <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-sm">
           {error || "Bill not found"}
         </div>
@@ -503,34 +503,34 @@ export default function BillWorkspacePage({
     switch (status) {
       case "ACTIVE":
       case "ISSUED":
-        return <span className="px-2.5 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full font-bold text-xs">Issued</span>;
+        return <span className="px-2.5 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full font-semibold text-xs">Issued</span>;
       case "OUT_ON_RENT":
-        return <span className="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-full font-bold text-xs flex items-center gap-1"><Truck className="w-3.5 h-3.5" /> Out on Rent</span>;
+        return <span className="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-full font-semibold text-xs flex items-center gap-1"><Truck className="w-3.5 h-3.5" /> Out on Rent</span>;
       case "PARTIALLY_RETURNED":
-        return <span className="px-2.5 py-1 bg-orange-50 text-orange-700 border border-orange-200 rounded-full font-bold text-xs flex items-center gap-1"><RotateCcw className="w-3.5 h-3.5" /> Partially Returned</span>;
+        return <span className="px-2.5 py-1 bg-orange-50 text-orange-700 border border-orange-200 rounded-full font-semibold text-xs flex items-center gap-1"><RotateCcw className="w-3.5 h-3.5" /> Partially Returned</span>;
       case "RETURN_INSPECTION":
-        return <span className="px-2.5 py-1 bg-purple-50 text-purple-700 border border-purple-200 rounded-full font-bold text-xs flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Return Inspection</span>;
+        return <span className="px-2.5 py-1 bg-purple-50 text-purple-700 border border-purple-200 rounded-full font-semibold text-xs flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Return Inspection</span>;
       case "PENDING_SETTLEMENT":
-        return <span className="px-2.5 py-1 bg-yellow-50 text-yellow-800 border border-yellow-300 rounded-full font-bold text-xs flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Pending Settlement</span>;
+        return <span className="px-2.5 py-1 bg-yellow-50 text-yellow-800 border border-yellow-300 rounded-full font-semibold text-xs flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Pending Settlement</span>;
       case "CLOSED":
-        return <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-bold text-xs flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Closed</span>;
+        return <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-semibold text-xs flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Closed</span>;
       case "CANCELLED":
-        return <span className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-full font-bold text-xs">Cancelled</span>;
+        return <span className="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-full font-semibold text-xs">Cancelled</span>;
       default:
-        return <span className="px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-full font-bold text-xs">{status}</span>;
+        return <span className="px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-full font-semibold text-xs">{status}</span>;
     }
   };
 
   const getPaymentStatusBadge = (status?: string) => {
     switch (status) {
       case "FULLY_PAID":
-        return <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-bold text-xs flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Fully Paid</span>;
+        return <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-semibold text-xs flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Fully Paid</span>;
       case "OVERPAID":
-        return <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full font-bold text-xs flex items-center gap-1"><DollarSign className="w-3 h-3" /> Overpaid / Credit Due</span>;
+        return <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full font-semibold text-xs flex items-center gap-1"><DollarSign className="w-3 h-3" /> Overpaid / Credit Due</span>;
       case "PARTIALLY_PAID":
-        return <span className="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-full font-bold text-xs flex items-center gap-1"><Clock className="w-3 h-3" /> Partially Paid</span>;
+        return <span className="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-full font-semibold text-xs flex items-center gap-1"><Clock className="w-3 h-3" /> Partially Paid</span>;
       default:
-        return <span className="px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-full font-bold text-xs">Unpaid</span>;
+        return <span className="px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-full font-semibold text-xs">Unpaid</span>;
     }
   };
 
@@ -1103,7 +1103,7 @@ export default function BillWorkspacePage({
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-24">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-24">
       {/* 1. Header & Breadcrumb */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
@@ -1114,14 +1114,14 @@ export default function BillWorkspacePage({
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Rental Register
           </Link>
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <Receipt className="w-5 h-5 text-emerald-600" />
               Bill #{bill.billNumber}
             </h1>
             {getOperationalStatusBadge(bill.status)}
             {getPaymentStatusBadge(bill.paymentStatus)}
             {bill.isOverdue && (
-              <span className="px-2.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full font-bold text-[11px] flex items-center gap-1">
+              <span className="px-2.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full font-semibold text-xs flex items-center gap-1">
                 <AlertTriangle className="w-3 h-3 text-rose-600" /> Overdue ({bill.overdueDays}d)
               </span>
             )}
@@ -1191,7 +1191,7 @@ export default function BillWorkspacePage({
         <div role="status" className="p-4 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 flex items-start gap-3">
           <Ban className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <div className="text-sm font-bold text-rose-800">This bill is cancelled</div>
+            <div className="text-sm font-semibold text-rose-800">This bill is cancelled</div>
             <div>
               <span className="font-semibold">Reason:</span> {bill.cancelReason || "No reason recorded"}
             </div>
@@ -1214,7 +1214,7 @@ export default function BillWorkspacePage({
           onClick={() => !cancelling && setShowCancelDialog(false)}
         >
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-3 text-xs" onClick={(e) => e.stopPropagation()}>
-            <h2 id="cancel-bill-title" className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <h2 id="cancel-bill-title" className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Ban className="w-4 h-4 text-rose-600" /> Cancel bill {bill.billNumber}?
             </h2>
             <p className="text-slate-600">
@@ -1251,7 +1251,7 @@ export default function BillWorkspacePage({
                 type="button"
                 disabled={cancelling}
                 onClick={handleCancelBill}
-                className="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-60"
+                className="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-60"
               >
                 {cancelling ? "Cancelling…" : "Cancel this bill"}
               </button>
@@ -1280,7 +1280,7 @@ export default function BillWorkspacePage({
           </button>
           <button
             onClick={() => setShowWhatsAppInput(false)}
-            className="text-slate-400 hover:text-slate-600 text-xs ml-auto"
+            className="text-slate-500 hover:text-slate-600 text-xs ml-auto"
           >
             Cancel
           </button>
@@ -1294,7 +1294,7 @@ export default function BillWorkspacePage({
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{actionSuccess}</span>
           </div>
-          <button onClick={() => setActionSuccess(null)} className="text-emerald-600 font-bold hover:text-emerald-800">✕</button>
+          <button onClick={() => setActionSuccess(null)} className="text-emerald-600 font-semibold hover:text-emerald-800">✕</button>
         </div>
       )}
 
@@ -1304,14 +1304,14 @@ export default function BillWorkspacePage({
             <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
             <span>{actionError}</span>
           </div>
-          <button onClick={() => setActionError(null)} className="text-rose-600 font-bold hover:text-rose-800">✕</button>
+          <button onClick={() => setActionError(null)} className="text-rose-600 font-semibold hover:text-rose-800">✕</button>
         </div>
       )}
 
       {/* 2. Bill & Customer Information Card */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
             <Info className="w-4 h-4 text-blue-600" />
             Bill & Rental Information
           </h2>
@@ -1322,21 +1322,21 @@ export default function BillWorkspacePage({
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           <div className="p-3 bg-slate-50/70 rounded-lg border border-slate-100">
-            <div className="text-slate-400 font-medium">Customer Details</div>
-            <div className="text-sm font-bold text-slate-900 mt-1">{bill.customerName}</div>
+            <div className="text-slate-500 font-medium">Customer Details</div>
+            <div className="text-sm font-semibold text-slate-900 mt-1">{bill.customerName}</div>
             <div className="text-slate-500 mt-0.5">{bill.customerPhone}</div>
-            <div className="text-slate-400 text-[11px] mt-0.5 truncate">{bill.customerAddress}</div>
+            <div className="text-slate-500 text-xs mt-0.5 truncate">{bill.customerAddress}</div>
             {bill.customerGstin && (
-              <div className="text-[10px] text-slate-500 font-mono mt-1">GSTIN: {bill.customerGstin}</div>
+              <div className="text-2xs text-slate-500 font-mono mt-1">GSTIN: {bill.customerGstin}</div>
             )}
           </div>
 
           <div className="p-3 bg-blue-50/40 rounded-lg border border-blue-100 space-y-2">
-            <div className="text-slate-500 font-bold uppercase text-[10px] tracking-wider">
+            <div className="text-slate-500 font-semibold text-2xs">
               <span>Place of Supply</span>
             </div>
             <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Hall / venue / address</label>
+              <label className="text-2xs text-slate-500 block mb-0.5">Hall / venue / address</label>
               <input
                 type="text"
                 value={deliveryLocation}
@@ -1353,7 +1353,7 @@ export default function BillWorkspacePage({
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Event Name</label>
+                <label className="text-2xs text-slate-500 block mb-0.5">Event Name</label>
                 <input
                   type="text"
                   value={eventName}
@@ -1369,7 +1369,7 @@ export default function BillWorkspacePage({
                 />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Delivery Date</label>
+                <label className="text-2xs text-slate-500 block mb-0.5">Delivery Date</label>
                 <input
                   type="date"
                   value={deliveryDate}
@@ -1386,13 +1386,13 @@ export default function BillWorkspacePage({
           </div>
 
           <div className="p-3 bg-slate-50/70 rounded-lg border border-slate-100">
-            <div className="text-slate-400 font-medium">Rental Schedule</div>
+            <div className="text-slate-500 font-medium">Rental Schedule</div>
             <div className="mt-1 space-y-1">
               <div>Start Date: <strong className="font-mono text-slate-800">{bill.rentalStartDate}</strong></div>
               <div>Expected Return: <strong className="font-mono text-slate-800">{bill.expectedReturnDate}</strong></div>
               <div>Duration: <strong className="text-slate-800">{bill.rentalDays} days</strong></div>
               <div className="flex items-center gap-1 pt-1">
-                <span className="text-slate-600 text-[11px]">Actual Return:</span>
+                <span className="text-slate-600 text-xs">Actual Return:</span>
                 <input
                   type="date"
                   value={returnDate}
@@ -1409,7 +1409,7 @@ export default function BillWorkspacePage({
           </div>
 
           <div className="p-3 bg-slate-50/70 rounded-lg border border-slate-100">
-            <div className="text-slate-400 font-medium">Operational Progress</div>
+            <div className="text-slate-500 font-medium">Operational Progress</div>
             <div className="mt-1 space-y-1">
               <div className="flex justify-between">
                 <span>Dispatched:</span>
@@ -1420,7 +1420,7 @@ export default function BillWorkspacePage({
                 <strong className="font-mono text-emerald-700">{totalAccounted} units</strong>
               </div>
               {bill.isOverdue && (
-                <div className="pt-1 text-[11px] text-rose-700 font-semibold">
+                <div className="pt-1 text-xs text-rose-700 font-semibold">
                   <span>Overdue by {bill.overdueDays} days</span>
                 </div>
               )}
@@ -1431,17 +1431,17 @@ export default function BillWorkspacePage({
         {(bill.placeOfSupply || bill.supplyState || bill.deliveryDate || bill.deliveryTime) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-3 border-t border-slate-100">
             <div>
-              <div className="text-slate-400 font-medium flex items-center gap-1">
+              <div className="text-slate-500 font-medium flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5" /> Place of Supply
               </div>
               <div className="font-semibold text-slate-900 mt-0.5">{deliveryLocation || bill.placeOfSupply || "—"}</div>
             </div>
             <div>
-              <div className="text-slate-400 font-medium">Supply State (for GST)</div>
+              <div className="text-slate-500 font-medium">Supply State (for GST)</div>
               <div className="font-semibold text-slate-900 mt-0.5">{bill.supplyState || "Same state as company"}</div>
             </div>
             <div>
-              <div className="text-slate-400 font-medium flex items-center gap-1">
+              <div className="text-slate-500 font-medium flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" /> Delivery Date &amp; Time
               </div>
               <div className="font-semibold text-slate-900 mt-0.5 font-mono">
@@ -1457,7 +1457,7 @@ export default function BillWorkspacePage({
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Layers className="w-4 h-4 text-blue-600" />
               Rental Items & Document Notes
             </h2>
@@ -1474,7 +1474,7 @@ export default function BillWorkspacePage({
                 type="button"
                 onClick={handleRecordReturn}
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-50"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" /> {submitting ? "Recording..." : "Record Return"}
               </button>
@@ -1504,7 +1504,7 @@ export default function BillWorkspacePage({
                 <button
                   type="button"
                   onClick={handleAddBillNote}
-                  className="inline-flex items-center gap-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-2.5 py-1 rounded-lg border border-slate-300 transition"
+                  className="inline-flex items-center gap-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-2.5 py-1 rounded-lg border border-slate-300 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>+ Add Note</span>
@@ -1512,7 +1512,7 @@ export default function BillWorkspacePage({
                 <button
                   type="button"
                   onClick={handleAddBillProduct}
-                  className="inline-flex items-center gap-1 text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold px-2.5 py-1 rounded-lg shadow-xs transition"
+                  className="inline-flex items-center gap-1 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-2.5 py-1 rounded-lg shadow-xs transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>+ Add Item / Product</span>
@@ -1521,7 +1521,7 @@ export default function BillWorkspacePage({
             )}
 
             {hasPendingDecisions && (
-              <span className="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-full font-bold flex items-center gap-1.5">
+              <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-full font-semibold flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Pending Decisions Block Closure
               </span>
             )}
@@ -1531,7 +1531,7 @@ export default function BillWorkspacePage({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                 <th className="py-2.5 px-3 min-w-[190px]">Product / Document Line</th>
                 <th className="py-2.5 px-2 text-center w-16">Dispatched</th>
                 <th className="py-2.5 px-2 text-center bg-emerald-50/50 text-emerald-800 w-24">Returned Good</th>
@@ -1567,7 +1567,7 @@ export default function BillWorkspacePage({
                     <tr key={item.id} className="bg-amber-50/40 hover:bg-amber-50/70 transition border-y border-amber-200/50">
                       <td colSpan={9} className="py-2.5 px-3">
                         <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded shrink-0">
+                          <span className="text-2xs font-semibold bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded shrink-0">
                             Note #{idx + 1}
                           </span>
                           {!isLocked ? (
@@ -1591,7 +1591,7 @@ export default function BillWorkspacePage({
                           <button
                             type="button"
                             onClick={() => handleRemoveBillLine(item.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 rounded transition"
+                            className="p-1 text-slate-500 hover:text-rose-600 rounded transition"
                             title="Remove Note"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1611,12 +1611,12 @@ export default function BillWorkspacePage({
                       <div className="font-semibold text-slate-900">{item.itemName}</div>
                       <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                         {item.sizeSpec && (
-                          <span className="text-[10px] text-slate-500 font-mono bg-slate-100 px-1.5 py-0.5 rounded">
+                          <span className="text-2xs text-slate-500 font-mono bg-slate-100 px-1.5 py-0.5 rounded">
                             {item.sizeSpec}
                           </span>
                         )}
                         {itemLoc && (
-                          <span className="text-[10px] text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded font-medium">
+                          <span className="text-2xs text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded font-medium">
                             📍 {itemLoc}
                           </span>
                         )}
@@ -1624,7 +1624,7 @@ export default function BillWorkspacePage({
                     </td>
 
                     {/* Dispatched Quantity */}
-                    <td className="py-2.5 px-2 text-center font-mono text-slate-700 font-bold">
+                    <td className="py-2.5 px-2 text-center font-mono text-slate-700 font-semibold">
                       {item.quantity}
                     </td>
 
@@ -1637,7 +1637,7 @@ export default function BillWorkspacePage({
                         aria-label="Returned Good Quantity"
                         value={state.returnedGood}
                         title={`Returned Good = Dispatched (${item.quantity}) − Damaged (${state.damaged}) − Missing (${state.missing}) = ${state.returnedGood}`}
-                        className="w-16 text-center bg-emerald-50 border border-emerald-300 rounded px-1 py-1 text-xs font-mono font-bold text-emerald-800 cursor-not-allowed select-none shadow-xs"
+                        className="w-16 text-center bg-emerald-50 border border-emerald-300 rounded px-1 py-1 text-xs font-mono font-semibold text-emerald-800 cursor-not-allowed select-none shadow-xs"
                       />
                     </td>
 
@@ -1664,7 +1664,7 @@ export default function BillWorkspacePage({
                           updateRowState(item.id, updates, false);
                         }}
                         onBlur={() => triggerAutoSave(true)}
-                        className="w-16 text-center bg-white border border-rose-300 rounded px-1 py-1 text-xs font-mono font-bold text-rose-700 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                        className="w-16 text-center bg-white border border-rose-300 rounded px-1 py-1 text-xs font-mono font-semibold text-rose-700 focus:outline-none focus:ring-1 focus:ring-rose-500"
                       />
                     </td>
 
@@ -1691,7 +1691,7 @@ export default function BillWorkspacePage({
                           updateRowState(item.id, updates, false);
                         }}
                         onBlur={() => triggerAutoSave(true)}
-                        className="w-16 text-center bg-white border border-purple-300 rounded px-1 py-1 text-xs font-mono font-bold text-purple-700 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        className="w-16 text-center bg-white border border-purple-300 rounded px-1 py-1 text-xs font-mono font-semibold text-purple-700 focus:outline-none focus:ring-1 focus:ring-purple-500"
                       />
                     </td>
 
@@ -1711,7 +1711,7 @@ export default function BillWorkspacePage({
                               const dec = e.target.value as IncidentChargeStatus;
                               updateRowState(item.id, { damageChargeDecision: dec }, true);
                             }}
-                            className={`w-full text-[11px] font-bold rounded px-2 py-1 border ${
+                            className={`w-full text-xs font-semibold rounded px-2 py-1 border ${
                               state.damageChargeDecision === "ADD_CHARGE"
                                 ? "bg-rose-100 text-rose-900 border-rose-300"
                                 : state.damageChargeDecision === "PENDING_DECISION"
@@ -1726,7 +1726,7 @@ export default function BillWorkspacePage({
 
                           {state.damageChargeDecision === "ADD_CHARGE" && (
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] text-slate-500 font-semibold">₹</span>
+                              <span className="text-2xs text-slate-500 font-semibold">₹</span>
                               <input
                                 type="number"
                                 min="0"
@@ -1742,24 +1742,24 @@ export default function BillWorkspacePage({
                                   )
                                 }
                                 onBlur={() => triggerAutoSave(true)}
-                                className="w-full text-[11px] font-mono font-bold bg-white border border-rose-300 rounded px-2 py-0.5 text-rose-800 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                                className="w-full text-xs font-mono font-semibold bg-white border border-rose-300 rounded px-2 py-0.5 text-rose-800 focus:outline-none focus:ring-1 focus:ring-rose-500"
                               />
                             </div>
                           )}
 
                           {state.damageChargeDecision === "PENDING_DECISION" && (
-                            <span className="text-[10px] text-amber-700 block italic font-semibold">
+                            <span className="text-2xs text-amber-700 block font-semibold">
                               * Unapproved — blocks closure until decided
                             </span>
                           )}
                           {state.damageChargeDecision === "NO_CHARGE" && (
-                            <span className="text-[10px] text-emerald-700 block italic font-semibold">
+                            <span className="text-2xs text-emerald-700 block font-semibold">
                               ✓ Waived (₹0 charge)
                             </span>
                           )}
                         </div>
                       ) : (
-                        <span className="text-[11px] text-slate-400 italic">No damaged items</span>
+                        <span className="text-xs text-slate-500">No damaged items</span>
                       )}
                     </td>
 
@@ -1774,7 +1774,7 @@ export default function BillWorkspacePage({
                               const dec = e.target.value as IncidentChargeStatus;
                               updateRowState(item.id, { missingChargeDecision: dec }, true);
                             }}
-                            className={`w-full text-[11px] font-bold rounded px-2 py-1 border ${
+                            className={`w-full text-xs font-semibold rounded px-2 py-1 border ${
                               state.missingChargeDecision === "ADD_CHARGE"
                                 ? "bg-purple-100 text-purple-900 border-purple-300"
                                 : state.missingChargeDecision === "PENDING_DECISION"
@@ -1789,7 +1789,7 @@ export default function BillWorkspacePage({
 
                           {state.missingChargeDecision === "ADD_CHARGE" && (
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] text-slate-500 font-semibold">₹</span>
+                              <span className="text-2xs text-slate-500 font-semibold">₹</span>
                               <input
                                 type="number"
                                 min="0"
@@ -1805,31 +1805,31 @@ export default function BillWorkspacePage({
                                   )
                                 }
                                 onBlur={() => triggerAutoSave(true)}
-                                className="w-full text-[11px] font-mono font-bold bg-white border border-purple-300 rounded px-2 py-0.5 text-purple-800 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                                className="w-full text-xs font-mono font-semibold bg-white border border-purple-300 rounded px-2 py-0.5 text-purple-800 focus:outline-none focus:ring-1 focus:ring-purple-500"
                               />
                             </div>
                           )}
 
                           {state.missingChargeDecision === "PENDING_DECISION" && (
-                            <span className="text-[10px] text-amber-700 block italic font-semibold">
+                            <span className="text-2xs text-amber-700 block font-semibold">
                               * Unapproved — blocks closure until decided
                             </span>
                           )}
                           {state.missingChargeDecision === "NO_CHARGE" && (
-                            <span className="text-[10px] text-emerald-700 block italic font-semibold">
+                            <span className="text-2xs text-emerald-700 block font-semibold">
                               ✓ Waived (₹0 charge)
                             </span>
                           )}
                         </div>
                       ) : (
-                        <span className="text-[11px] text-slate-400 italic">No missing items</span>
+                        <span className="text-xs text-slate-500">No missing items</span>
                       )}
                     </td>
 
                     {/* Pickup Location & Notes */}
                     <td className="py-2.5 px-3 space-y-1.5">
                       <div className="flex items-center gap-1">
-                        <span className="text-[10px] text-slate-400 shrink-0">Pickup:</span>
+                        <span className="text-2xs text-slate-500 shrink-0">Pickup:</span>
                         <input
                           type="text"
                           placeholder="e.g. Auditorium Stage"
@@ -1837,7 +1837,7 @@ export default function BillWorkspacePage({
                           disabled={isLocked}
                           onChange={(e) => updateRowState(item.id, { pickupLocation: e.target.value }, false)}
                           onBlur={() => triggerAutoSave(true)}
-                          className="w-full text-[11px] bg-white border border-slate-200 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
                         />
                       </div>
                       <input
@@ -1847,7 +1847,7 @@ export default function BillWorkspacePage({
                         disabled={isLocked}
                         onChange={(e) => updateRowState(item.id, { notes: e.target.value, damageNotes: e.target.value, missingNotes: e.target.value }, false)}
                         onBlur={() => triggerAutoSave(true)}
-                        className="w-full text-[11px] bg-white border border-slate-200 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
                       />
                     </td>
 
@@ -1856,7 +1856,7 @@ export default function BillWorkspacePage({
                         <button
                           type="button"
                           onClick={() => handleRemoveBillLine(item.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 rounded transition"
+                          className="p-1 text-slate-500 hover:text-rose-600 rounded transition"
                           title="Remove Line"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1875,28 +1875,28 @@ export default function BillWorkspacePage({
       {(bill.additionalRentalDays || 0) > 0 || (bill.additionalRentalCharges || 0) > 0 || bill.isOverdue ? (
         <div className="bg-white rounded-xl border border-indigo-100 p-4 space-y-2 shadow-xs">
           <div className="flex items-center justify-between text-xs">
-            <div className="font-bold text-indigo-900 flex items-center gap-2">
+            <div className="font-semibold text-indigo-900 flex items-center gap-2">
               <Clock className="w-4 h-4 text-indigo-600" />
               Additional Rental Days & Charges Summary
             </div>
-            <div className="font-mono font-bold text-indigo-700">
+            <div className="font-mono font-semibold text-indigo-700">
               +{formatINR(bill.additionalRentalCharges || 0)}
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-600 pt-1">
             <div className="p-2.5 bg-indigo-50/40 rounded-lg border border-indigo-100">
-              <span className="text-slate-400 block text-[11px]">Additional Chargeable Days</span>
-              <span className="font-mono font-bold text-slate-800 text-sm">{bill.additionalRentalDays || 0} days</span>
+              <span className="text-slate-500 block text-xs">Additional Chargeable Days</span>
+              <span className="font-mono font-semibold text-slate-800 text-sm">{bill.additionalRentalDays || 0} days</span>
             </div>
             <div className="p-2.5 bg-indigo-50/40 rounded-lg border border-indigo-100">
-              <span className="text-slate-400 block text-[11px]">Overdue Tracking</span>
-              <span className="font-mono font-bold text-slate-800 text-sm">
+              <span className="text-slate-500 block text-xs">Overdue Tracking</span>
+              <span className="font-mono font-semibold text-slate-800 text-sm">
                 {bill.isOverdue ? `${bill.overdueDays} days overdue` : "On schedule"}
               </span>
             </div>
             <div className="p-2.5 bg-indigo-50/40 rounded-lg border border-indigo-100">
-              <span className="text-slate-400 block text-[11px]">Total Extra Rental Amount</span>
-              <span className="font-mono font-bold text-indigo-700 text-sm">{formatINR(bill.additionalRentalCharges || 0)}</span>
+              <span className="text-slate-500 block text-xs">Total Extra Rental Amount</span>
+              <span className="font-mono font-semibold text-indigo-700 text-sm">{formatINR(bill.additionalRentalCharges || 0)}</span>
             </div>
           </div>
           {bill.isOverdue && (
@@ -1922,7 +1922,7 @@ export default function BillWorkspacePage({
       <div id="payments" className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4 scroll-mt-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-emerald-600" />
               Payment History & Security Deposit Summary
             </h2>
@@ -1945,9 +1945,9 @@ export default function BillWorkspacePage({
         {/* Inline Record Payment Form */}
         {showPaymentPanel && (
           <div className="p-4 bg-emerald-50/40 border border-emerald-200 rounded-xl space-y-3">
-            <div className="font-bold text-xs text-emerald-900 flex items-center justify-between">
+            <div className="font-semibold text-xs text-emerald-900 flex items-center justify-between">
               <span>Record New Payment Against Bill #{bill.billNumber}</span>
-              <span className="text-[11px] font-normal text-emerald-700">Immediate server recalculation without popups</span>
+              <span className="text-xs font-normal text-emerald-700">Immediate server recalculation without popups</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
@@ -1960,7 +1960,7 @@ export default function BillWorkspacePage({
                   value={paymentAmount || ""}
                   onChange={(e) => setPaymentAmount(Number(e.target.value) || 0)}
                   placeholder="0.00"
-                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
 
@@ -2024,7 +2024,7 @@ export default function BillWorkspacePage({
               <button
                 onClick={handleRecordPayment}
                 disabled={submitting}
-                className="px-4 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded shadow-xs transition"
+                className="px-4 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded shadow-xs transition"
               >
                 Submit Payment
               </button>
@@ -2055,11 +2055,11 @@ export default function BillWorkspacePage({
                     </td>
                     <td className="py-2 px-3 font-semibold text-slate-700">{p.type}</td>
                     <td className="py-2 px-3 text-slate-600">{p.paymentMethod}</td>
-                    <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                    <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">
                       {formatINR(p.amount)}
                     </td>
                     <td className="py-2 px-3">
-                      <span className="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded font-bold">
+                      <span className="text-2xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded font-semibold">
                         {p.status || "CONFIRMED"}
                       </span>
                     </td>
@@ -2067,7 +2067,7 @@ export default function BillWorkspacePage({
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-4 text-center text-slate-400 italic">
+                  <td colSpan={6} className="py-4 text-center text-slate-500">
                     No individual payment records logged yet.
                   </td>
                 </tr>
@@ -2080,52 +2080,52 @@ export default function BillWorkspacePage({
       {/* 6. Live Financial Settlement Bar */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
             <DollarSign className="w-4 h-4 text-indigo-600" />
             Live Financial Settlement
           </h2>
           <span className="text-xs text-slate-500 font-mono">
-            Final Payable Grand Total: <strong className="text-slate-900 font-bold">{formatINR(bill.grandTotal)}</strong>
+            Final Payable Grand Total: <strong className="text-slate-900 font-semibold">{formatINR(bill.grandTotal)}</strong>
           </span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="text-[11px] text-slate-500 font-bold uppercase">Rental Subtotal</div>
-            <div className="text-sm font-bold text-slate-900 mt-1">{formatINR(bill.subtotal)}</div>
-            <div className="text-[10px] text-slate-400 mt-0.5">{bill.rentalDays} days baseline</div>
+            <div className="text-xs text-slate-500 font-semibold">Rental Subtotal</div>
+            <div className="text-sm font-semibold text-slate-900 mt-1">{formatINR(bill.subtotal)}</div>
+            <div className="text-2xs text-slate-500 mt-0.5">{bill.rentalDays} days baseline</div>
           </div>
 
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="text-[11px] text-slate-500 font-bold uppercase">Incident Charges</div>
-            <div className="text-sm font-bold text-rose-700 mt-1">
+            <div className="text-xs text-slate-500 font-semibold">Incident Charges</div>
+            <div className="text-sm font-semibold text-rose-700 mt-1">
               +{formatINR(((bill.approvedDamageCharges || 0) + (bill.approvedMissingCharges || 0)) || (liveDamageCharges + liveMissingCharges))}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">Approved damages & missing</div>
+            <div className="text-2xs text-slate-500 mt-0.5">Approved damages & missing</div>
           </div>
 
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="text-[11px] text-slate-500 font-bold uppercase">Logistics & Extra</div>
-            <div className="text-sm font-bold text-slate-900 mt-1">
+            <div className="text-xs text-slate-500 font-semibold">Logistics & Extra</div>
+            <div className="text-sm font-semibold text-slate-900 mt-1">
               +{formatINR((bill.transportCharges || 0) + (bill.loadingCharges || 0) + (bill.laborCharges || 0))}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">Transport, load & labor</div>
+            <div className="text-2xs text-slate-500 mt-0.5">Transport, load & labor</div>
           </div>
 
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="text-[11px] text-slate-500 font-bold uppercase">Advance Paid</div>
-            <div className="text-sm font-black text-emerald-700 mt-1">
+            <div className="text-xs text-slate-500 font-semibold">Advance Paid</div>
+            <div className="text-sm font-semibold text-emerald-700 mt-1">
               {formatINR(bill.advancePaid || 0)}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">Initial advance deducted</div>
+            <div className="text-2xs text-slate-500 mt-0.5">Initial advance deducted</div>
           </div>
 
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="text-[11px] text-slate-500 font-bold uppercase">Total Paid</div>
-            <div className="text-sm font-black text-slate-900 mt-1">
+            <div className="text-xs text-slate-500 font-semibold">Total Paid</div>
+            <div className="text-sm font-semibold text-slate-900 mt-1">
               {formatINR((bill.amountPaid || 0) + (bill.advancePaid || 0) + (bill.depositAdjustment || 0))}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">Allocated to rent</div>
+            <div className="text-2xs text-slate-500 mt-0.5">Allocated to rent</div>
           </div>
 
           {/* NET BALANCE DUE */}
@@ -2134,17 +2134,17 @@ export default function BillWorkspacePage({
               ? "bg-emerald-50 border-emerald-300"
               : "bg-rose-50 border-rose-300"
           }`}>
-            <div className={`text-[11px] font-bold uppercase ${
+            <div className={`text-xs font-semibold ${
               bill.balanceDue === 0 ? "text-emerald-800" : "text-rose-700"
             }`}>
               Net Balance Due
             </div>
-            <div className={`text-base font-black mt-1 ${
+            <div className={`text-base font-semibold mt-1 ${
               bill.balanceDue === 0 ? "text-emerald-700" : "text-rose-700"
             }`}>
               {formatINR(bill.balanceDue)}
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">
+            <div className="text-2xs text-slate-500 mt-0.5">
               {bill.balanceDue === 0 ? "Fully paid" : "Pending collection"}
             </div>
           </div>
@@ -2157,7 +2157,7 @@ export default function BillWorkspacePage({
               <CheckCircle2 className="w-4 h-4 text-indigo-600" />
               <span>Customer has overpaid this bill. Refund or apply credit to future invoices:</span>
             </div>
-            <div className="font-mono font-bold text-sm text-indigo-700">
+            <div className="font-mono font-semibold text-sm text-indigo-700">
               Customer Credit: {formatINR(bill.customerCredit || 0)}
             </div>
           </div>
@@ -2169,7 +2169,7 @@ export default function BillWorkspacePage({
         <div className="bg-white rounded-xl border-2 border-blue-400 shadow-md p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                 <FileText className="w-4 h-4 text-blue-600" />
                 Amend Open Rental Bill
               </h3>
@@ -2179,7 +2179,7 @@ export default function BillWorkspacePage({
             </div>
             <button
               onClick={() => setShowAmendPanel(false)}
-              className="text-slate-400 hover:text-slate-600 text-xs font-bold"
+              className="text-slate-500 hover:text-slate-600 text-xs font-semibold"
             >
               Close
             </button>
@@ -2253,7 +2253,7 @@ export default function BillWorkspacePage({
             <button
               onClick={handleAmendBill}
               disabled={submitting}
-              className="px-4 py-1.5 text-xs bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg shadow-sm transition"
+              className="px-4 py-1.5 text-xs bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg shadow-sm transition"
             >
               Save Amendment
             </button>
@@ -2265,7 +2265,7 @@ export default function BillWorkspacePage({
       {!isCancelled && (
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
             <FileCheck className="w-4 h-4 text-emerald-600" />
             Rental Bill Closure Readiness Checklist
           </h3>
@@ -2283,13 +2283,13 @@ export default function BillWorkspacePage({
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             )}
             <div>
-              <div className="font-bold text-slate-900">1. Product Returns Tracked</div>
+              <div className="font-semibold text-slate-900">1. Product Returns Tracked</div>
               <div className="text-slate-600 mt-0.5">
                 {isUndispatched
                   ? "Not dispatched yet. Dispatch the items first; returns are recorded after dispatch."
                   : `${totalAccounted} of ${totalDispatched} units accounted for.`}
               </div>
-              <div className="text-[11px] font-mono mt-0.5 text-slate-500">
+              <div className="text-xs font-mono mt-0.5 text-slate-500">
                 Returned Good: {liveGood} | Damaged: {liveDamaged} | Missing: {liveMissing}
               </div>
             </div>
@@ -2305,11 +2305,11 @@ export default function BillWorkspacePage({
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             )}
             <div>
-              <div className="font-bold text-slate-900">2. Incident Decisions Resolved</div>
+              <div className="font-semibold text-slate-900">2. Incident Decisions Resolved</div>
               <div className="text-slate-600 mt-0.5">
                 {!hasPendingDecisions ? "No pending damage/missing items" : "Decision pending on items"}
               </div>
-              <div className="text-[11px] font-mono mt-0.5 text-slate-500">
+              <div className="text-xs font-mono mt-0.5 text-slate-500">
                 {!hasPendingDecisions ? "All charges finalized or waived" : "Must select Charge Customer or No Charge"}
               </div>
             </div>
@@ -2327,11 +2327,11 @@ export default function BillWorkspacePage({
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             )}
             <div>
-              <div className="font-bold text-slate-900">3. Financial Settlement</div>
+              <div className="font-semibold text-slate-900">3. Financial Settlement</div>
               <div className="text-slate-600 mt-0.5">
-                Net Balance Due: <span className="font-mono font-bold text-slate-900">{formatINR(bill.balanceDue)}</span>
+                Net Balance Due: <span className="font-mono font-semibold text-slate-900">{formatINR(bill.balanceDue)}</span>
               </div>
-              <div className="text-[11px] font-mono mt-0.5 text-slate-500">
+              <div className="text-xs font-mono mt-0.5 text-slate-500">
                 {bill.balanceDue === 0
                   ? "Fully Paid (Settled)"
                   : closePaymentInFull
@@ -2347,14 +2347,14 @@ export default function BillWorkspacePage({
             {bill.balanceDue > 0 ? (
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <div className="flex items-center justify-between text-xs">
-                  <div className="font-bold text-slate-800 flex items-center gap-2">
+                  <div className="font-semibold text-slate-800 flex items-center gap-2">
                     <DollarSign className="w-4 h-4 text-emerald-600" />
                     <span>Cash / Final Payment Confirmation:</span>
-                    <span className="font-mono text-rose-700 font-black text-sm">
+                    <span className="font-mono text-rose-700 font-semibold text-sm">
                       Net Balance Due: {formatINR(bill.balanceDue)}
                     </span>
                   </div>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-xs text-slate-500">
                     Must receive full payment or record transaction to close
                   </span>
                 </div>
@@ -2381,7 +2381,7 @@ export default function BillWorkspacePage({
                       min="0"
                       value={closeAmountReceived || ""}
                       onChange={(e) => setCloseAmountReceived(Number(e.target.value) || 0)}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono font-semibold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     />
                   </div>
 
@@ -2443,13 +2443,13 @@ export default function BillWorkspacePage({
           {!isLocked ? (
             <button
               onClick={() => setShowAmendPanel(!showAmendPanel)}
-              className="inline-flex items-center gap-1.5 text-xs bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2.5 rounded-xl shadow-xs transition"
+              className="inline-flex items-center gap-1.5 text-xs bg-blue-600 hover:bg-blue-500 text-white font-semibold px-4 py-2.5 rounded-xl shadow-xs transition"
             >
               <FileText className="w-4 h-4" />
               <span>Amend Open Rental Bill</span>
             </button>
           ) : (
-            <span className="text-xs text-slate-400 italic px-2 py-1">
+            <span className="text-xs text-slate-500 px-2 py-1">
               {isCancelled ? "* Cancelled bills cannot be amended" : "* Closed bills cannot be amended"}
             </span>
           )}
@@ -2459,7 +2459,7 @@ export default function BillWorkspacePage({
             <button
               onClick={handleCloseBill}
               disabled={submitting}
-              className="inline-flex items-center gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-5 py-2.5 rounded-xl shadow-xs transition"
+              className="inline-flex items-center gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-5 py-2.5 rounded-xl shadow-xs transition"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Close Rental Bill</span>
@@ -2468,7 +2468,7 @@ export default function BillWorkspacePage({
 
           {bill.status === "CLOSED" && (
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs bg-emerald-50 text-emerald-700 font-bold px-4 py-2 rounded-xl border border-emerald-200">
+              <span className="inline-flex items-center gap-1.5 text-xs bg-emerald-50 text-emerald-700 font-semibold px-4 py-2 rounded-xl border border-emerald-200">
                 <Lock className="w-4 h-4 text-emerald-600" />
                 Bill Closed & Finalized
               </span>
@@ -2477,7 +2477,7 @@ export default function BillWorkspacePage({
                   type="button"
                   onClick={handleReopenBill}
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 text-xs bg-amber-600 hover:bg-amber-500 text-white font-bold px-4 py-2 rounded-xl shadow-xs transition"
+                  className="inline-flex items-center gap-1.5 text-xs bg-amber-600 hover:bg-amber-500 text-white font-semibold px-4 py-2 rounded-xl shadow-xs transition"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Reopen Rental Bill</span>
@@ -2501,7 +2501,7 @@ export default function BillWorkspacePage({
       {/* E-way bills raised against this bill */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+          <div className="font-semibold text-slate-800 flex items-center gap-2">
             <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
             E-way Bills
             <span className="font-normal text-slate-500 normal-case tracking-normal">({ewayBills.length})</span>
@@ -2518,11 +2518,11 @@ export default function BillWorkspacePage({
         {ewayError ? (
           <div className="text-slate-500">{ewayError}</div>
         ) : ewayBills.length === 0 ? (
-          <div className="py-3 text-slate-400">No e-way bill recorded for this bill.</div>
+          <div className="py-3 text-slate-500">No e-way bill recorded for this bill.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+              <thead className="text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2 pr-3">E-way Bill No.</th>
                   <th className="py-2 pr-3">Date</th>
@@ -2570,7 +2570,7 @@ export default function BillWorkspacePage({
           <button
             type="button"
             onClick={() => setAutoSaveError(null)}
-            className="ml-2 text-slate-400 hover:text-white text-xs font-bold px-1"
+            className="ml-2 text-slate-500 hover:text-white text-xs font-semibold px-1"
             title="Dismiss"
           >
             ✕

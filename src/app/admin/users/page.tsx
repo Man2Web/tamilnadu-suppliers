@@ -192,7 +192,7 @@ export default function AccountManagementPage() {
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <Lock className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-bold text-amber-900">Access Denied: Super Admin Authority Required</h2>
+          <h2 className="text-xl font-semibold text-amber-900">Access Denied: Super Admin Authority Required</h2>
           <p className="text-sm text-amber-800 max-w-lg mx-auto">
             Account and permission management is strictly reserved for the <strong>Super Administrator</strong>.
             Ordinary Admin or Billing accounts cannot create accounts or grant themselves elevated privileges.
@@ -207,7 +207,7 @@ export default function AccountManagementPage() {
   const billingCount = users.filter((u) => u.role === "BILLING").length;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto bg-white pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       {/* Alert Notification */}
       {alert && (
         <div
@@ -225,7 +225,7 @@ export default function AccountManagementPage() {
             )}
             <span>{alert.text}</span>
           </div>
-          <button onClick={() => setAlert(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">
+          <button onClick={() => setAlert(null)} className="text-slate-500 hover:text-slate-600 font-semibold ml-4">
             ✕
           </button>
         </div>
@@ -239,7 +239,7 @@ export default function AccountManagementPage() {
               <UserCog className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight">
                 Account & Permission Management
               </h1>
               <p className="text-xs text-slate-500 font-medium">
@@ -275,27 +275,27 @@ export default function AccountManagementPage() {
       {/* Overview Metric Badges */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Accounts</div>
-          <div className="text-2xl font-black text-slate-900 mt-1">{users.length}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Configured users</div>
+          <div className="text-xs font-semibold text-slate-500">Total Accounts</div>
+          <div className="text-2xl font-semibold text-slate-900 mt-1">{users.length}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Configured users</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Active Status</div>
-          <div className="text-2xl font-black text-emerald-600 mt-1">{activeCount}</div>
-          <div className="text-[11px] text-emerald-700 font-medium mt-0.5">Ready to login</div>
+          <div className="text-xs font-semibold text-slate-500">Active Status</div>
+          <div className="text-2xl font-semibold text-emerald-600 mt-1">{activeCount}</div>
+          <div className="text-xs text-emerald-700 font-medium mt-0.5">Ready to login</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Admin Accounts</div>
-          <div className="text-2xl font-black text-blue-600 mt-1">{adminCount}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Super Admin & Admin</div>
+          <div className="text-xs font-semibold text-slate-500">Admin Accounts</div>
+          <div className="text-2xl font-semibold text-blue-600 mt-1">{adminCount}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Super Admin & Admin</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Billing Accounts</div>
-          <div className="text-2xl font-black text-indigo-600 mt-1">{billingCount}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Counter & Billing staff</div>
+          <div className="text-xs font-semibold text-slate-500">Billing Accounts</div>
+          <div className="text-2xl font-semibold text-indigo-600 mt-1">{billingCount}</div>
+          <div className="text-xs text-slate-500 mt-0.5">Counter & Billing staff</div>
         </div>
       </div>
 
@@ -305,7 +305,7 @@ export default function AccountManagementPage() {
         <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+              <h3 className="font-semibold text-slate-900 text-sm sm:text-base">
                 {tabFilter === "EMPLOYEES"
                   ? "Configured Employee Accounts"
                   : tabFilter === "SUPER_ADMIN"
@@ -333,7 +333,7 @@ export default function AccountManagementPage() {
                 onClick={() => setTabFilter("EMPLOYEES")}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   tabFilter === "EMPLOYEES"
-                    ? "bg-white text-blue-600 shadow-2xs font-bold"
+                    ? "bg-white text-blue-600 shadow-2xs font-semibold"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -344,7 +344,7 @@ export default function AccountManagementPage() {
                 onClick={() => setTabFilter("ALL")}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   tabFilter === "ALL"
-                    ? "bg-white text-blue-600 shadow-2xs font-bold"
+                    ? "bg-white text-blue-600 shadow-2xs font-semibold"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -355,7 +355,7 @@ export default function AccountManagementPage() {
                 onClick={() => setTabFilter("SUPER_ADMIN")}
                 className={`px-3 py-1.5 rounded-lg transition ${
                   tabFilter === "SUPER_ADMIN"
-                    ? "bg-white text-purple-600 shadow-2xs font-bold"
+                    ? "bg-white text-purple-600 shadow-2xs font-semibold"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -365,7 +365,7 @@ export default function AccountManagementPage() {
 
             {/* Search Input */}
             <div className="relative min-w-[200px] sm:w-64">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Search name, email, username..."
@@ -377,7 +377,7 @@ export default function AccountManagementPage() {
                 <button
                   type="button"
                   onClick={() => setSearchTerm("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600 text-xs font-semibold"
                 >
                   ✕
                 </button>
@@ -388,7 +388,7 @@ export default function AccountManagementPage() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50/80 text-slate-600 border-b border-slate-200 uppercase font-bold text-[10px] tracking-wider">
+            <thead className="bg-slate-50/80 text-slate-600 border-b border-slate-200 font-semibold text-2xs">
               <tr>
                 <th className="px-5 py-3">Name</th>
                 <th className="px-4 py-3">Username</th>
@@ -415,10 +415,10 @@ export default function AccountManagementPage() {
                 <tr>
                   <td colSpan={9} className="py-12 text-center">
                     <div className="flex flex-col items-center justify-center space-y-3">
-                      <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center text-slate-400">
+                      <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center text-slate-500">
                         <UserCog className="w-6 h-6" />
                       </div>
-                      <div className="text-sm font-bold text-slate-700">No accounts found</div>
+                      <div className="text-sm font-semibold text-slate-700">No accounts found</div>
                       <p className="text-xs text-slate-500 max-w-sm">
                         {searchTerm
                           ? `No accounts match "${searchTerm}".`
@@ -451,7 +451,7 @@ export default function AccountManagementPage() {
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-2.5">
                           <div
-                            className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                            className={`w-8 h-8 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${
                               isSuperAdminUser
                                 ? "bg-purple-100 text-purple-700"
                                 : user.role === "ADMIN"
@@ -461,7 +461,7 @@ export default function AccountManagementPage() {
                           >
                             {avatarText}
                           </div>
-                          <div className="font-bold text-slate-900 text-sm">{user.name}</div>
+                          <div className="font-semibold text-slate-900 text-sm">{user.name}</div>
                         </div>
                       </td>
 
@@ -478,7 +478,7 @@ export default function AccountManagementPage() {
                     {/* Role badge */}
                     <td className="px-4 py-4">
                       <span
-                        className={`inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                        className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold ${
                           isSuperAdminUser
                             ? "bg-purple-50 text-purple-700 border border-purple-200"
                             : user.role === "ADMIN"
@@ -496,7 +496,7 @@ export default function AccountManagementPage() {
                         type="button"
                         onClick={() => handleToggleStatus(user)}
                         title={`Click to ${user.status === "ACTIVE" ? "deactivate" : "activate"}`}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
                           user.status === "ACTIVE"
                             ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
                             : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
@@ -527,7 +527,7 @@ export default function AccountManagementPage() {
                                   [user.id]: !prev[user.id],
                                 }))
                               }
-                              className="text-[10px] text-blue-600 hover:underline font-semibold"
+                              className="text-2xs text-blue-600 hover:underline font-semibold"
                             >
                               {isExpanded ? "Hide" : "View"}
                             </button>
@@ -540,7 +540,7 @@ export default function AccountManagementPage() {
                             {user.permissions?.map((p) => (
                               <span
                                 key={p}
-                                className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-mono border border-slate-200"
+                                className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-2xs font-mono border border-slate-200"
                               >
                                 {p}
                               </span>
@@ -551,12 +551,12 @@ export default function AccountManagementPage() {
                     </td>
 
                     {/* Created Date */}
-                    <td className="px-4 py-4 text-slate-500 text-[11px] whitespace-nowrap">
+                    <td className="px-4 py-4 text-slate-500 text-xs whitespace-nowrap">
                       {createdDateStr}
                     </td>
 
                     {/* Last Updated Date */}
-                    <td className="px-4 py-4 text-slate-500 text-[11px] whitespace-nowrap">
+                    <td className="px-4 py-4 text-slate-500 text-xs whitespace-nowrap">
                       {updatedDateStr}
                     </td>
 
@@ -642,14 +642,14 @@ export default function AccountManagementPage() {
                   <UserCog className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">{viewDetailsUser.name}</h3>
+                  <h3 className="text-base font-semibold text-slate-900">{viewDetailsUser.name}</h3>
                   <p className="text-xs text-slate-500 font-mono">{viewDetailsUser.email}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setViewDetailsUser(null)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-500 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -658,35 +658,35 @@ export default function AccountManagementPage() {
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <div>
-                  <span className="text-slate-400 font-semibold block text-[10px] uppercase">Username</span>
+                  <span className="text-slate-500 font-semibold block text-2xs">Username</span>
                   <span className="font-mono font-semibold text-slate-900">{viewDetailsUser.username || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 font-semibold block text-[10px] uppercase">Phone</span>
+                  <span className="text-slate-500 font-semibold block text-2xs">Phone</span>
                   <span className="font-semibold text-slate-900">{viewDetailsUser.phone || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 font-semibold block text-[10px] uppercase">Role</span>
-                  <span className="font-bold text-blue-700">{viewDetailsUser.role}</span>
+                  <span className="text-slate-500 font-semibold block text-2xs">Role</span>
+                  <span className="font-semibold text-blue-700">{viewDetailsUser.role}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 font-semibold block text-[10px] uppercase">Account Status</span>
-                  <span className={viewDetailsUser.status === "ACTIVE" ? "text-emerald-700 font-bold" : "text-rose-700 font-bold"}>
+                  <span className="text-slate-500 font-semibold block text-2xs">Account Status</span>
+                  <span className={viewDetailsUser.status === "ACTIVE" ? "text-emerald-700 font-semibold" : "text-rose-700 font-semibold"}>
                     {viewDetailsUser.status}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 font-semibold block text-[10px] uppercase">Created Date</span>
+                  <span className="text-slate-500 font-semibold block text-2xs">Created Date</span>
                   <span className="text-slate-700">{viewDetailsUser.createdAt ? new Date(viewDetailsUser.createdAt).toLocaleString() : "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 font-semibold block text-[10px] uppercase">Last Updated</span>
+                  <span className="text-slate-500 font-semibold block text-2xs">Last Updated</span>
                   <span className="text-slate-700">{viewDetailsUser.updatedAt ? new Date(viewDetailsUser.updatedAt).toLocaleString() : "—"}</span>
                 </div>
               </div>
 
               <div>
-                <span className="text-slate-700 font-bold block mb-1">
+                <span className="text-slate-700 font-semibold block mb-1">
                   Granted Permissions ({viewDetailsUser.role === "SUPER_ADMIN" ? "All Full Access" : (viewDetailsUser.permissions || []).length}):
                 </span>
                 <div className="flex flex-wrap gap-1 max-h-36 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-lg">
@@ -694,7 +694,7 @@ export default function AccountManagementPage() {
                     <span className="text-xs text-purple-700 font-semibold">Unrestricted Super Administrator access</span>
                   ) : (
                     (viewDetailsUser.permissions || []).map((p) => (
-                      <span key={p} className="px-2 py-0.5 rounded bg-white text-slate-800 text-[10px] font-mono border border-slate-200">
+                      <span key={p} className="px-2 py-0.5 rounded bg-white text-slate-800 text-2xs font-mono border border-slate-200">
                         {p}
                       </span>
                     ))
@@ -732,14 +732,14 @@ export default function AccountManagementPage() {
                   <KeyRound className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Change or Reset Password</h3>
+                  <h3 className="text-base font-semibold text-slate-900">Change or Reset Password</h3>
                   <p className="text-xs text-slate-500">For user: {resetModalUser.name}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setResetModalUser(null)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-500 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -751,7 +751,7 @@ export default function AccountManagementPage() {
                 <button
                   type="button"
                   onClick={() => setNewResetPassword(generateStrongPassword())}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
                 >
                   <Wand2 className="w-3 h-3" /> Generate Password
                 </button>
@@ -768,13 +768,13 @@ export default function AccountManagementPage() {
                 <button
                   type="button"
                   onClick={() => setShowResetPassword(!showResetPassword)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600"
                 >
                   {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
 
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 Passwords are never stored in plaintext and cannot be viewed once saved.
               </p>
             </div>
@@ -791,7 +791,7 @@ export default function AccountManagementPage() {
                 type="button"
                 disabled={loading}
                 onClick={handleConfirmPasswordReset}
-                className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-xs transition"
+                className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
               >
                 {loading ? "Updating..." : "Confirm Password Update"}
               </button>

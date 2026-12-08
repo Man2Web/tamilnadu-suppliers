@@ -127,7 +127,7 @@ export default function AttachmentsPanel({ entityType, entityId, entityLabel, ca
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <div className="font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+        <div className="font-semibold text-slate-800 flex items-center gap-2">
           <Paperclip className="w-4 h-4 text-indigo-600" />
           {title}
           <span className="font-normal text-slate-500 normal-case tracking-normal">({items.length})</span>
@@ -174,14 +174,14 @@ export default function AttachmentsPanel({ entityType, entityId, entityLabel, ca
           </button>
         </div>
       )}
-      {canEdit && <p className="text-[11px] text-slate-500">Photos and PDF files, up to 5 MB each. Large photos are shrunk automatically.</p>}
+      {canEdit && <p className="text-xs text-slate-500">Photos and PDF files, up to 5 MB each. Large photos are shrunk automatically.</p>}
 
       {loading ? (
-        <div className="py-6 text-center text-slate-400 flex items-center justify-center gap-2">
+        <div className="py-6 text-center text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading files…
         </div>
       ) : items.length === 0 ? (
-        <div className="py-6 text-center text-slate-400">No files attached yet.</div>
+        <div className="py-6 text-center text-slate-500">No files attached yet.</div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {items.map((att) => {
@@ -198,14 +198,14 @@ export default function AttachmentsPanel({ entityType, entityId, entityLabel, ca
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={`/api/attachments/${att.id}`} alt={att.caption || att.fileName} className="h-full w-full object-cover" loading="lazy" />
                   ) : (
-                    <FileText className="w-10 h-10 text-slate-400" />
+                    <FileText className="w-10 h-10 text-slate-500" />
                   )}
                 </button>
                 <div className="p-2 space-y-0.5">
                   <div className="font-semibold text-slate-800 truncate" title={att.fileName}>
                     {att.caption || att.fileName}
                   </div>
-                  <div className="text-[10px] text-slate-500 truncate">
+                  <div className="text-2xs text-slate-500 truncate">
                     {formatSize(att.sizeBytes)} · {new Date(att.createdAt).toLocaleDateString("en-IN")}
                     {att.uploadedBy ? ` · ${att.uploadedBy}` : ""}
                   </div>

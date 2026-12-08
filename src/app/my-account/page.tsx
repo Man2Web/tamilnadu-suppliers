@@ -92,7 +92,7 @@ export default function MyAccountPage() {
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <User className="w-6 h-6 text-blue-600" />
               My Account & Profile
             </h1>
@@ -130,7 +130,7 @@ export default function MyAccountPage() {
         <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5">
           <div className="flex items-center gap-4 pb-4 border-b border-slate-200">
             <div
-              className={`w-14 h-14 rounded-full flex items-center justify-center font-bold text-lg shrink-0 shadow-inner ${
+              className={`w-14 h-14 rounded-full flex items-center justify-center font-semibold text-lg shrink-0 shadow-inner ${
                 currentUser.role === "SUPER_ADMIN"
                   ? "bg-purple-100 text-purple-700"
                   : currentUser.role === "ADMIN"
@@ -142,9 +142,9 @@ export default function MyAccountPage() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg font-bold text-slate-900">{currentUser.name}</h2>
+                <h2 className="text-lg font-semibold text-slate-900">{currentUser.name}</h2>
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                     currentUser.role === "SUPER_ADMIN"
                       ? "bg-purple-50 text-purple-700 border border-purple-200"
                       : currentUser.role === "ADMIN"
@@ -158,7 +158,7 @@ export default function MyAccountPage() {
                     ? "Administrator"
                     : "Billing Operator"}
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   Active
                 </span>
               </div>
@@ -216,7 +216,7 @@ export default function MyAccountPage() {
             <button
               type="submit"
               disabled={saving}
-              className="flex items-center gap-1.5 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition"
+              className="flex items-center gap-1.5 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
             >
               <Save className="w-4 h-4" />
               <span>{saving ? "Saving Changes..." : "Save Profile Details"}</span>
@@ -227,11 +227,11 @@ export default function MyAccountPage() {
         {/* Permissions Overview */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3">
           <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+            <h3 className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
               <Layers className="w-4 h-4 text-blue-600" />
               Assigned Permissions & Capabilities
             </h3>
-            <span className="text-[11px] font-semibold text-slate-500">
+            <span className="text-xs font-semibold text-slate-500">
               {currentUser.role === "SUPER_ADMIN"
                 ? "Full Administrator Rights"
                 : `${(currentUser.permissions || []).length} Modules Granted`}
@@ -247,7 +247,7 @@ export default function MyAccountPage() {
               {(currentUser.permissions || []).map((p) => (
                 <span
                   key={p}
-                  className="px-2 py-1 rounded bg-white text-slate-800 text-[11px] font-mono border border-slate-200"
+                  className="px-2 py-1 rounded bg-white text-slate-800 text-xs font-mono border border-slate-200"
                 >
                   {p}
                 </span>

@@ -24,7 +24,7 @@ const emptyForm = {
 
 export default function VendorsPage() {
   return (
-    <Suspense fallback={<div className="py-10 text-center text-xs text-slate-400">Loading vendors…</div>}>
+    <Suspense fallback={<div className="py-10 text-center text-xs text-slate-500">Loading vendors…</div>}>
       <VendorsFromUrl />
     </Suspense>
   );
@@ -159,7 +159,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
 
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
 
-  if (authLoading) return <div className="py-12 text-center text-xs text-slate-400">Loading…</div>;
+  if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
 
   if (!canView) {
     return (
@@ -170,10 +170,10 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <Truck className="w-6 h-6 text-blue-600" />
             Vendors
           </h1>
@@ -211,7 +211,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
       {showForm && canManage && (
         <form onSubmit={save} className="bg-white border border-blue-200 rounded-xl p-4 shadow-xs space-y-3 text-xs">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">{form.id ? `Edit ${form.name}` : "Add vendor"}</h2>
+            <h2 className="text-sm font-semibold text-slate-900">{form.id ? `Edit ${form.name}` : "Add vendor"}</h2>
             <button type="button" onClick={() => setShowForm(false)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
               <X className="w-4 h-4" />
             </button>
@@ -232,7 +232,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono uppercase"
               />
               {gstinCheck && (
-                <span className={`flex items-center gap-1 text-[11px] ${gstinCheck.isValid ? "text-emerald-700" : "text-rose-700"}`}>
+                <span className={`flex items-center gap-1 text-xs ${gstinCheck.isValid ? "text-emerald-700" : "text-rose-700"}`}>
                   {gstinCheck.isValid ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
                   {gstinCheck.isValid ? `Valid format · ${gstinCheck.stateName}` : gstinCheck.problem}
                 </span>
@@ -277,7 +277,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center gap-3 shadow-xs">
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
@@ -297,7 +297,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Vendor</th>
               <th className="py-3 px-3">Contact</th>
               <th className="py-3 px-3">GSTIN</th>
@@ -309,13 +309,13 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-400">
+                <td colSpan={6} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-400">
+                <td colSpan={6} className="py-8 text-center text-slate-500">
                   {vendors.length === 0 ? "No vendors yet." : "No vendors match the search."}
                 </td>
               </tr>
@@ -327,7 +327,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
                     <td className="py-3 px-3">
                       <div className="font-semibold text-slate-900">{v.name}</div>
                       {!v.isActive && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-600 border border-slate-200">Inactive</span>
+                        <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-600 border border-slate-200">Inactive</span>
                       )}
                     </td>
                     <td className="py-3 px-3 text-slate-700">
@@ -347,7 +347,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
                           {check && !check.isValid && <XCircle className="w-3 h-3 text-rose-600" aria-label={check.problem} />}
                         </span>
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-500">—</span>
                       )}
                     </td>
                     <td className="py-3 px-3 text-slate-700">{v.supplies || "—"}</td>

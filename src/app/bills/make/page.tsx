@@ -36,7 +36,7 @@ const BILL_STATUS: Record<string, { label: string; cls: string }> = {
 
 function StatusBadge({ status }: { status: string }) {
   const s = BILL_STATUS[status] || { label: status, cls: "bg-slate-100 text-slate-700 border-slate-200" };
-  return <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${s.cls}`}>{s.label}</span>;
+  return <span className={`text-2xs px-2 py-0.5 rounded-full font-semibold border ${s.cls}`}>{s.label}</span>;
 }
 
 /** "07:30" -> "7:30 AM" */
@@ -202,9 +202,9 @@ function MakeBill() {
   const canRecordPayment = isSuperAdmin || hasPermission("payments:record");
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <Receipt className="w-5 h-5 text-indigo-600" />
           Make Bill
         </h1>
@@ -213,12 +213,12 @@ function MakeBill() {
 
       {/* Bill number entry */}
       <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-xs space-y-3">
-        <label htmlFor="bill-entry-no" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+        <label htmlFor="bill-entry-no" className="block text-xs font-semibold text-slate-700">
           Bill Entry No.
         </label>
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
-            <Search className="w-5 h-5 text-slate-400 absolute left-3 top-3.5" />
+            <Search className="w-5 h-5 text-slate-500 absolute left-3 top-3.5" />
             <input
               id="bill-entry-no"
               type="text"
@@ -257,9 +257,9 @@ function MakeBill() {
                       }`}
                     >
                       <span className="min-w-0">
-                        <span className="font-mono font-bold text-slate-900">{b.billNumber}</span>
+                        <span className="font-mono font-semibold text-slate-900">{b.billNumber}</span>
                         <span className="text-slate-500"> · {b.customerName}</span>
-                        {b.customerPhone && <span className="text-slate-400"> · {b.customerPhone}</span>}
+                        {b.customerPhone && <span className="text-slate-500"> · {b.customerPhone}</span>}
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         <span className="text-slate-500 font-mono">{b.billDate}</span>
@@ -275,7 +275,7 @@ function MakeBill() {
             type="button"
             onClick={searchNow}
             disabled={listLoading}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm disabled:opacity-60"
           >
             {listLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
             Show Bill
@@ -346,10 +346,10 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
       <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-lg font-bold font-mono text-slate-900">{bill.billNumber}</h2>
+            <h2 className="text-lg font-semibold font-mono text-slate-900">{bill.billNumber}</h2>
             <StatusBadge status={bill.status} />
             {bill.isOverdue && !isCancelled && (
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-rose-50 text-rose-700 border-rose-200">
+              <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-rose-50 text-rose-700 border-rose-200">
                 Overdue
               </span>
             )}
@@ -389,7 +389,7 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
         <div className="mx-4 mt-4 p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-900 flex items-start gap-2">
           <Ban className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
           <div>
-            <div className="font-bold">This bill is cancelled.</div>
+            <div className="font-semibold">This bill is cancelled.</div>
             <div>
               Reason: {bill.cancelReason || "not recorded"}
               {bill.cancelledBy ? ` · by ${bill.cancelledBy}` : ""}
@@ -402,29 +402,29 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
       {/* Details */}
       <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-slate-400 font-medium flex items-center gap-1">
+          <div className="text-slate-500 font-medium flex items-center gap-1">
             <User className="w-3.5 h-3.5" /> Customer
           </div>
-          <div className="text-sm font-bold text-slate-900 mt-1">{bill.customerName}</div>
+          <div className="text-sm font-semibold text-slate-900 mt-1">{bill.customerName}</div>
           {bill.customerPhone && <div className="text-slate-600 font-mono">{bill.customerPhone}</div>}
-          {bill.customerAddress && <div className="text-slate-400 text-[11px] mt-0.5">{bill.customerAddress}</div>}
+          {bill.customerAddress && <div className="text-slate-500 text-xs mt-0.5">{bill.customerAddress}</div>}
         </div>
         <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-slate-400 font-medium flex items-center gap-1">
+          <div className="text-slate-500 font-medium flex items-center gap-1">
             <MapPin className="w-3.5 h-3.5" /> Place of Supply
           </div>
           <div className="font-semibold text-slate-900 mt-1">{bill.placeOfSupply || "—"}</div>
           <div className="text-slate-500 mt-0.5">State: {bill.supplyState || "Same state as company"}</div>
         </div>
         <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-slate-400 font-medium flex items-center gap-1">
+          <div className="text-slate-500 font-medium flex items-center gap-1">
             <Calendar className="w-3.5 h-3.5" /> Delivery
           </div>
           <div className="font-semibold text-slate-900 mt-1 font-mono">{bill.deliveryDate || "—"}</div>
           {bill.deliveryTime && <div className="text-slate-600">at {formatTime12(bill.deliveryTime)}</div>}
         </div>
         <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-slate-400 font-medium">Rental period</div>
+          <div className="text-slate-500 font-medium">Rental period</div>
           <div className="font-mono text-slate-900 mt-1">
             {bill.rentalStartDate || "—"} → {bill.rentalEndDate || bill.expectedReturnDate || "—"}
           </div>
@@ -437,10 +437,10 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
 
       {/* Items */}
       <div className="px-4 pb-4">
-        {notSentYet && !isCancelled && <div className="text-[11px] text-slate-500 mb-1.5">Goods have not been sent out yet.</div>}
+        {notSentYet && !isCancelled && <div className="text-xs text-slate-500 mb-1.5">Goods have not been sent out yet.</div>}
         <div className="overflow-x-auto border border-slate-200 rounded-lg">
           <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
+            <thead className="bg-slate-50 text-2xs text-slate-500">
               <tr>
                 <th className="py-2 px-3">Item</th>
                 <th className="py-2 px-3 text-right">Qty</th>
@@ -457,7 +457,7 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
             <tbody className="divide-y divide-slate-100">
               {lines.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="py-4 text-center text-slate-400">
+                  <td colSpan={10} className="py-4 text-center text-slate-500">
                     No items on this bill.
                   </td>
                 </tr>
@@ -468,7 +468,7 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
                   <tr key={l.id}>
                     <td className="py-2 px-3 font-semibold text-slate-800">
                       {l.itemName}
-                      {l.sizeSpec ? <span className="text-slate-400 font-normal"> ({l.sizeSpec})</span> : null}
+                      {l.sizeSpec ? <span className="text-slate-500 font-normal"> ({l.sizeSpec})</span> : null}
                     </td>
                     <td className="py-2 px-3 text-right font-mono">{l.quantity}</td>
                     <td className="py-2 px-3 text-right font-mono">{l.days ?? "—"}</td>
@@ -476,9 +476,9 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
                     <td className="py-2 px-3 text-right font-mono">{formatINR(Number(l.amount || 0))}</td>
                     <td className="py-2 px-3 text-right font-mono">{q.sent}</td>
                     <td className="py-2 px-3 text-right font-mono text-emerald-700">{q.good}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${q.damaged ? "text-amber-700 font-bold" : ""}`}>{q.damaged}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${q.missing ? "text-rose-700 font-bold" : ""}`}>{q.missing}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${q.out ? "text-indigo-700 font-bold" : ""}`}>{q.out}</td>
+                    <td className={`py-2 px-3 text-right font-mono ${q.damaged ? "text-amber-700 font-semibold" : ""}`}>{q.damaged}</td>
+                    <td className={`py-2 px-3 text-right font-mono ${q.missing ? "text-rose-700 font-semibold" : ""}`}>{q.missing}</td>
+                    <td className={`py-2 px-3 text-right font-mono ${q.out ? "text-indigo-700 font-semibold" : ""}`}>{q.out}</td>
                   </tr>
                 );
               })}
@@ -498,7 +498,7 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
             <dt className="text-slate-500">GST</dt>
             <dd className="font-mono">{formatINR(Number(bill.totalTax ?? 0))}</dd>
           </div>
-          <div className="flex justify-between text-sm font-bold border-t border-slate-200 pt-1">
+          <div className="flex justify-between text-sm font-semibold border-t border-slate-200 pt-1">
             <dt>Grand total</dt>
             <dd className="font-mono">{formatINR(Number(bill.grandTotal ?? 0))}</dd>
           </div>
@@ -506,7 +506,7 @@ function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment:
             <dt className="text-slate-500">Paid</dt>
             <dd className="font-mono text-emerald-700">{formatINR(paid)}</dd>
           </div>
-          <div className={`flex justify-between text-sm font-bold ${balance > 0 ? "text-rose-700" : "text-emerald-700"}`}>
+          <div className={`flex justify-between text-sm font-semibold ${balance > 0 ? "text-rose-700" : "text-emerald-700"}`}>
             <dt>Balance</dt>
             <dd className="font-mono">{formatINR(balance)}</dd>
           </div>

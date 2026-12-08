@@ -50,7 +50,7 @@ const addDays = (date: string, days: number) => {
 
 export default function EwayBillsPage() {
   return (
-    <Suspense fallback={<div className="py-10 text-center text-xs text-slate-400">Loading e-way bills…</div>}>
+    <Suspense fallback={<div className="py-10 text-center text-xs text-slate-500">Loading e-way bills…</div>}>
       <EwayFromUrl />
     </Suspense>
   );
@@ -258,7 +258,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
 
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
 
-  if (authLoading) return <div className="py-12 text-center text-xs text-slate-400">Loading…</div>;
+  if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
 
   if (!canView) {
     return (
@@ -271,10 +271,10 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
   const filteredBill = billFilter ? billById.get(billFilter) : undefined;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <FileCheck2 className="w-6 h-6 text-blue-600" />
             E-way Bill Entry
           </h1>
@@ -309,7 +309,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
       {showForm && canManage && (
         <form onSubmit={save} className="bg-white border border-blue-200 rounded-xl p-4 shadow-xs space-y-3 text-xs">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">{form.id ? `Edit e-way bill ${formatEwb(form.ewayBillNumber)}` : "Add e-way bill"}</h2>
+            <h2 className="text-sm font-semibold text-slate-900">{form.id ? `Edit e-way bill ${formatEwb(form.ewayBillNumber)}` : "Add e-way bill"}</h2>
             <button type="button" onClick={() => setShowForm(false)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
               <X className="w-4 h-4" />
             </button>
@@ -380,7 +380,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
               />
             </label>
           </div>
-          <p className="text-[11px] text-slate-500">After saving, use Files on the e-way bill to attach a photo or PDF of it.</p>
+          <p className="text-xs text-slate-500">After saving, use Files on the e-way bill to attach a photo or PDF of it.</p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShowForm(false)} className="text-xs font-semibold px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
               Cancel
@@ -394,7 +394,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col md:flex-row md:items-center gap-3 shadow-xs">
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
@@ -426,7 +426,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">E-way bill no.</th>
               <th className="py-3 px-3">Date</th>
               <th className="py-3 px-3">Valid until</th>
@@ -440,13 +440,13 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-slate-400">
+                <td colSpan={8} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-slate-400">
+                <td colSpan={8} className="py-8 text-center text-slate-500">
                   {items.length === 0 ? "No e-way bills entered yet." : "No e-way bills match the filter."}
                 </td>
               </tr>
@@ -455,14 +455,14 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
                 const expired = isExpired(e);
                 return (
                   <tr key={e.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">{formatEwb(e.ewayBillNumber)}</td>
+                    <td className="py-3 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">{formatEwb(e.ewayBillNumber)}</td>
                     <td className="py-3 px-3 text-slate-700 whitespace-nowrap">{formatDate(e.ewayDate)}</td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       {e.validUntil ? (
                         <>
                           <span className="text-slate-700">{formatDate(e.validUntil)}</span>{" "}
                           <span
-                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                            className={`text-2xs px-2 py-0.5 rounded-full font-semibold border ${
                               expired ? "bg-rose-50 text-rose-700 border-rose-200" : "bg-emerald-50 text-emerald-700 border-emerald-200"
                             }`}
                           >
@@ -470,7 +470,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
                           </span>
                         </>
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-500">—</span>
                       )}
                     </td>
                     <td className="py-3 px-3">
@@ -519,7 +519,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
         <div role="dialog" aria-modal="true" aria-label={`Files of e-way bill ${filesFor.ewayBillNumber}`} className="fixed inset-0 z-50 bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto" onClick={() => setFilesFor(null)}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl my-8 p-5 space-y-3" onClick={(ev) => ev.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-semibold text-slate-900">
                 E-way bill <span className="font-mono">{formatEwb(filesFor.ewayBillNumber)}</span>
                 {filesFor.billNumber ? <span className="font-normal text-slate-500"> · {filesFor.billNumber}</span> : null}
               </h2>

@@ -88,12 +88,12 @@ export default function PendingBillsPage() {
     return [...map.values()].sort((a, b) => b.balance - a.balance);
   }, [filtered]);
 
-  const ageClass = (days: number) => (days > 60 ? "text-rose-700 font-bold" : days > 30 ? "text-amber-700 font-bold" : "text-slate-700");
+  const ageClass = (days: number) => (days > 60 ? "text-rose-700 font-semibold" : days > 30 ? "text-amber-700 font-semibold" : "text-slate-700");
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <IndianRupee className="w-5 h-5 text-rose-600" />
           Amount Pending Bills
         </h1>
@@ -102,7 +102,7 @@ export default function PendingBillsPage() {
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center gap-3 shadow-xs">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -120,19 +120,19 @@ export default function PendingBillsPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500 font-semibold">Bills</div>
-          <div className="text-lg font-bold text-slate-900 font-mono">{filtered.length}</div>
+          <div className="text-lg font-semibold text-slate-900 font-mono">{filtered.length}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500 font-semibold">Bill value</div>
-          <div className="text-lg font-bold text-slate-900 font-mono">{formatINR(totals.grand)}</div>
+          <div className="text-lg font-semibold text-slate-900 font-mono">{formatINR(totals.grand)}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500 font-semibold">Received</div>
-          <div className="text-lg font-bold text-emerald-700 font-mono">{formatINR(totals.paid)}</div>
+          <div className="text-lg font-semibold text-emerald-700 font-mono">{formatINR(totals.paid)}</div>
         </div>
         <div className="bg-white border border-rose-200 rounded-xl p-3 bg-rose-50/40">
           <div className="text-rose-700 font-semibold">To collect</div>
-          <div className="text-lg font-bold text-rose-700 font-mono">{formatINR(totals.balance)}</div>
+          <div className="text-lg font-semibold text-rose-700 font-mono">{formatINR(totals.balance)}</div>
         </div>
       </div>
 
@@ -144,13 +144,13 @@ export default function PendingBillsPage() {
             <Loader2 className="w-4 h-4 animate-spin" /> Loading…
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-xs">
+          <div className="p-8 text-center text-slate-500 text-xs">
             {bills.length === 0 ? "No money pending on any bill." : "No pending bills match your search."}
           </div>
         ) : byCustomer ? (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+              <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Customer</th>
                   <th className="py-2.5 px-3">Phone</th>
@@ -170,7 +170,7 @@ export default function PendingBillsPage() {
                         <div className="font-semibold text-slate-800">{g.name}</div>
                         <div className="flex flex-wrap gap-1 mt-1">
                           {g.bills.map((b) => (
-                            <Link key={b.id} href={`/bills/${b.id}`} className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-slate-200 text-indigo-700 hover:bg-indigo-50">
+                            <Link key={b.id} href={`/bills/${b.id}`} className="font-mono text-2xs px-1.5 py-0.5 rounded border border-slate-200 text-indigo-700 hover:bg-indigo-50">
                               {b.billNumber}
                             </Link>
                           ))}
@@ -183,7 +183,7 @@ export default function PendingBillsPage() {
                       </td>
                       <td className="py-2 px-3 text-right font-mono">{formatINR(g.grand)}</td>
                       <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(g.paid)}</td>
-                      <td className="py-2 px-3 text-right font-mono text-rose-700 font-bold">{formatINR(g.balance)}</td>
+                      <td className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{formatINR(g.balance)}</td>
                     </tr>
                   );
                 })}
@@ -193,7 +193,7 @@ export default function PendingBillsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+              <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
                   <th className="py-2.5 px-3">Customer</th>
@@ -222,7 +222,7 @@ export default function PendingBillsPage() {
                       <td className={`py-2 px-3 text-right font-mono ${ageClass(days)}`}>{days}</td>
                       <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
                       <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0))}</td>
-                      <td className="py-2 px-3 text-right font-mono text-rose-700 font-bold">{formatINR(Number(b.balanceDue || 0))}</td>
+                      <td className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{formatINR(Number(b.balanceDue || 0))}</td>
                       <td className="py-2 px-3 text-right whitespace-nowrap">
                         {canRecordPayment && (
                           <Link

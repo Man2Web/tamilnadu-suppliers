@@ -94,9 +94,9 @@ export default function BillAttachmentsPage() {
   const totalFiles = attachments?.length || 0;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <Paperclip className="w-5 h-5 text-indigo-600" />
           Bill Attachments
         </h1>
@@ -105,7 +105,7 @@ export default function BillAttachmentsPage() {
 
       {canUpload && (
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3 text-xs">
-          <div className="font-bold text-slate-800">Add files to a bill</div>
+          <div className="font-semibold text-slate-800">Add files to a bill</div>
           <div className="max-w-xl">
             <SearchableSelect
               options={billOptions}
@@ -134,7 +134,7 @@ export default function BillAttachmentsPage() {
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex items-center gap-3 shadow-xs">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -157,7 +157,7 @@ export default function BillAttachmentsPage() {
           <Loader2 className="w-4 h-4 animate-spin" /> Loading…
         </div>
       ) : groups.length === 0 ? (
-        <div className="p-8 bg-white border border-slate-200 rounded-xl text-center text-slate-400 text-xs">
+        <div className="p-8 bg-white border border-slate-200 rounded-xl text-center text-slate-500 text-xs">
           {totalFiles === 0 ? "No files have been attached to any bill yet." : "Nothing matches your search."}
         </div>
       ) : (
@@ -166,11 +166,11 @@ export default function BillAttachmentsPage() {
             <div key={g.billId} className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3 text-xs">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div>
-                  <Link href={`/bills/${g.billId}`} className="font-mono font-bold text-indigo-700 hover:underline text-sm">
+                  <Link href={`/bills/${g.billId}`} className="font-mono font-semibold text-indigo-700 hover:underline text-sm">
                     {g.label}
                   </Link>
                   {g.bill && <span className="text-slate-500"> · {g.bill.customerName} · {g.bill.billDate}</span>}
-                  {g.bill?.status === "CANCELLED" && <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full font-bold border bg-rose-50 text-rose-700 border-rose-200">Cancelled</span>}
+                  {g.bill?.status === "CANCELLED" && <span className="ml-2 text-2xs px-2 py-0.5 rounded-full font-semibold border bg-rose-50 text-rose-700 border-rose-200">Cancelled</span>}
                 </div>
                 <Link href={`/bills/${g.billId}`} className="inline-flex items-center gap-1 text-indigo-700 font-semibold hover:underline">
                   Open bill <ExternalLink className="w-3.5 h-3.5" />
@@ -192,10 +192,10 @@ export default function BillAttachmentsPage() {
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={`/api/attachments/${a.id}`} alt={a.caption || a.fileName} className="h-full w-full object-cover" loading="lazy" />
                         ) : (
-                          <FileText className="w-8 h-8 text-slate-400" />
+                          <FileText className="w-8 h-8 text-slate-500" />
                         )}
                       </div>
-                      <div className="px-1.5 py-1 text-[10px] text-slate-700 truncate">{a.caption || a.fileName}</div>
+                      <div className="px-1.5 py-1 text-2xs text-slate-700 truncate">{a.caption || a.fileName}</div>
                     </button>
                   );
                 })}

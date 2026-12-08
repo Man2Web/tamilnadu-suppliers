@@ -168,7 +168,7 @@ export default function CustomerRatesPage() {
 
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
 
-  if (authLoading) return <div className="py-12 text-center text-xs text-slate-400">Loading…</div>;
+  if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
 
   if (!canView) {
     return (
@@ -179,10 +179,10 @@ export default function CustomerRatesPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <BadgeIndianRupee className="w-6 h-6 text-blue-600" />
             Regular Customer Rates
           </h1>
@@ -218,7 +218,7 @@ export default function CustomerRatesPage() {
       {showForm && canManage && (
         <form onSubmit={save} className="bg-white border border-blue-200 rounded-xl p-4 shadow-xs space-y-3 text-xs">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">{form.id ? "Change rate" : "Add rate"}</h2>
+            <h2 className="text-sm font-semibold text-slate-900">{form.id ? "Change rate" : "Add rate"}</h2>
             <button type="button" onClick={() => setShowForm(false)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
               <X className="w-4 h-4" />
             </button>
@@ -253,7 +253,7 @@ export default function CustomerRatesPage() {
                 required
               />
               {form.productId && (
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Standard rate {formatINR(standardRate(productById.get(form.productId)))} {UNIT_LABEL[productById.get(form.productId)?.rentalRateUnit || ""] || ""}
                 </p>
               )}
@@ -282,7 +282,7 @@ export default function CustomerRatesPage() {
             </label>
           </div>
           {existingForPair && (
-            <p className="text-[11px] text-amber-700">
+            <p className="text-xs text-amber-700">
               This customer already has {formatINR(existingForPair.rate)} for this product. Saving will replace it.
             </p>
           )}
@@ -310,7 +310,7 @@ export default function CustomerRatesPage() {
           />
         </div>
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
@@ -324,7 +324,7 @@ export default function CustomerRatesPage() {
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Customer</th>
               <th className="py-3 px-3">Product</th>
               <th className="py-3 px-3 text-right">Standard rate</th>
@@ -338,13 +338,13 @@ export default function CustomerRatesPage() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-slate-400">
+                <td colSpan={8} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-slate-400">
+                <td colSpan={8} className="py-8 text-center text-slate-500">
                   {rates.length === 0 ? "No special rates yet." : "No rates match the filter."}
                 </td>
               </tr>
@@ -360,8 +360,8 @@ export default function CustomerRatesPage() {
                     <td className="py-3 px-3 text-right text-slate-500">
                       {product ? `${formatINR(std)} ${UNIT_LABEL[product.rentalRateUnit] || ""}` : "—"}
                     </td>
-                    <td className="py-3 px-3 text-right font-bold text-slate-900">{formatINR(r.rate)}</td>
-                    <td className={`py-3 px-3 text-right font-semibold ${!product ? "text-slate-400" : diff < 0 ? "text-emerald-700" : diff > 0 ? "text-amber-700" : "text-slate-500"}`}>
+                    <td className="py-3 px-3 text-right font-semibold text-slate-900">{formatINR(r.rate)}</td>
+                    <td className={`py-3 px-3 text-right font-semibold ${!product ? "text-slate-500" : diff < 0 ? "text-emerald-700" : diff > 0 ? "text-amber-700" : "text-slate-500"}`}>
                       {!product ? "—" : diff === 0 ? "Same" : `${diff < 0 ? "−" : "+"}${formatINR(Math.abs(diff))}`}
                     </td>
                     <td className="py-3 px-3 text-slate-600">{r.notes || "—"}</td>

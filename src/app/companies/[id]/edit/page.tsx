@@ -99,7 +99,7 @@ export default function EditCompanyPage({
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8">
-          <h2 className="text-lg font-bold text-rose-900">Company Not Found</h2>
+          <h2 className="text-lg font-semibold text-rose-900">Company Not Found</h2>
           <p className="text-sm text-rose-700 mt-2">{error || "Could not retrieve the requested company profile."}</p>
           <Link
             href="/companies"
@@ -116,7 +116,7 @@ export default function EditCompanyPage({
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
-          <h2 className="text-lg font-bold text-amber-900">Access Restricted</h2>
+          <h2 className="text-lg font-semibold text-amber-900">Access Restricted</h2>
           <p className="text-sm text-amber-700 mt-2">
             Super Admin or Company Management privileges are required to edit issuing companies.
           </p>
@@ -143,7 +143,7 @@ export default function EditCompanyPage({
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <Building2 className="w-6 h-6 text-blue-600" />
               Edit Company: {company.displayName}
             </h1>
@@ -181,7 +181,7 @@ export default function EditCompanyPage({
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Section 1: Basic Identity & GST Registration */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-          <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+          <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
             1. Legal Entity & GST Registration
           </h2>
@@ -271,7 +271,7 @@ export default function EditCompanyPage({
 
         {/* Section 2: Contact & Operating Address */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-          <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+          <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <Building2 className="w-4 h-4 text-blue-600" />
             2. Contact & Registered Address
           </h2>
@@ -342,7 +342,7 @@ export default function EditCompanyPage({
 
         {/* Section 3: Banking & Prefixes */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-          <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+          <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <Landmark className="w-4 h-4 text-blue-600" />
             3. Banking Details & Document Numbering
           </h2>
@@ -424,7 +424,7 @@ export default function EditCompanyPage({
 
         {/* Section 4: Terms & Signatory */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-          <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+          <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <FileText className="w-4 h-4 text-blue-600" />
             4. Terms, Legal Declarations & Signatory
           </h2>
@@ -464,7 +464,7 @@ export default function EditCompanyPage({
           <button
             type="submit"
             disabled={saving}
-            className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition"
+            className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
           >
             <Save className="w-4 h-4" />
             <span>{saving ? "Saving Changes..." : "Save Changes"}</span>

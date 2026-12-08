@@ -669,7 +669,7 @@ export default function QuotationDetailPage({
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto p-12 text-center text-slate-500 font-medium">
+      <div className="max-w-[1600px] mx-auto p-12 text-center text-slate-500 font-medium">
         <Loader2 className="w-8 h-8 animate-spin mx-auto text-indigo-600 mb-3" />
         Loading Quotation details...
       </div>
@@ -681,7 +681,7 @@ export default function QuotationDetailPage({
       <div className="max-w-3xl mx-auto p-8">
         <div className="bg-rose-50 border border-rose-300 rounded-xl p-6 text-center text-rose-800">
           <AlertCircle className="w-10 h-10 text-rose-600 mx-auto mb-2" />
-          <h2 className="text-base font-bold">Failed to Load Quotation</h2>
+          <h2 className="text-base font-semibold">Failed to Load Quotation</h2>
           <p className="text-xs mt-1">{error || "Quotation not found"}</p>
           <Link
             href="/quotations"
@@ -699,7 +699,7 @@ export default function QuotationDetailPage({
   const comp = quotation.companySnapshot || {};
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-24">
+    <div className="max-w-[1600px] mx-auto space-y-6 pb-24">
       {/* Top Navigation & Status Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div className="flex items-center gap-3">
@@ -712,16 +712,16 @@ export default function QuotationDetailPage({
           </Link>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-slate-900 font-mono tracking-tight">
+              <h1 className="text-xl font-semibold text-slate-900 font-mono tracking-tight">
                 {quotation.quotationNumber}
               </h1>
               {(quotation.revisionNumber || 1) > 1 && (
-                <span className="text-[11px] px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800 border border-amber-200">
                   Rev {quotation.revisionNumber}
                 </span>
               )}
               <span
-                className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold border ${
+                className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
                   isConverted
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : quotation.status === "ACCEPTED"
@@ -768,7 +768,7 @@ export default function QuotationDetailPage({
                 </>
               )}
               {autoSaveStatus === "idle" && (
-                <span className="text-slate-400 font-normal">Auto-save ready</span>
+                <span className="text-slate-500 font-normal">Auto-save ready</span>
               )}
             </div>
           )}
@@ -824,7 +824,7 @@ export default function QuotationDetailPage({
                 setAdvancePaidInput(quotation.advanceRequired || 0);
                 setShowConvertModal(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs transition"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Convert to Bill</span>
@@ -842,7 +842,7 @@ export default function QuotationDetailPage({
           </div>
           <button
             onClick={() => setAutoSaveError(null)}
-            className="text-rose-600 hover:text-rose-800 font-bold ml-2"
+            className="text-rose-600 hover:text-rose-800 font-semibold ml-2"
           >
             ✕
           </button>
@@ -855,10 +855,10 @@ export default function QuotationDetailPage({
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
             <div>
-              <h3 className="text-xs font-bold text-emerald-900">
+              <h3 className="text-xs font-semibold text-emerald-900">
                 Converted to Rental Bill #{quotation.convertedBillNumber || "GENERATED"}
               </h3>
-              <p className="text-[11px] text-emerald-700 mt-0.5">
+              <p className="text-xs text-emerald-700 mt-0.5">
                 You can still correct this quotation and download it again. Changes here do not alter the bill; edit the bill separately if it also needs the change.
               </p>
             </div>
@@ -866,7 +866,7 @@ export default function QuotationDetailPage({
           {quotation.convertedBillId && (
             <Link
               href={`/bills/${quotation.convertedBillId}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition shrink-0"
             >
               <span>View Generated Bill</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -879,7 +879,7 @@ export default function QuotationDetailPage({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Card 1: Quotation & Schedule */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 border-b border-slate-100 pb-2">
             <Calendar className="w-4 h-4 text-indigo-600" />
             <span>Quotation Schedule</span>
           </div>
@@ -932,7 +932,7 @@ export default function QuotationDetailPage({
 
             <div className="flex items-center justify-between pt-1 border-t border-slate-100">
               <span className="text-slate-500 font-medium">Total Duration:</span>
-              <span className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px]">
+              <span className="font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-xs">
                 {rentalDays} {rentalDays === 1 ? "Day" : "Days"}
               </span>
             </div>
@@ -982,7 +982,7 @@ export default function QuotationDetailPage({
                 <div className="font-semibold text-slate-900 mt-0.5">{supplyState || companyState || "—"}</div>
               )}
               {isGstRegistered(quotation?.taxType) && (
-                <div className={`mt-0.5 text-[10px] font-semibold ${interState ? "text-amber-700" : "text-slate-500"}`}>
+                <div className={`mt-0.5 text-2xs font-semibold ${interState ? "text-amber-700" : "text-slate-500"}`}>
                   {interState ? "IGST applies" : "CGST + SGST"}
                 </div>
               )}
@@ -1045,7 +1045,7 @@ export default function QuotationDetailPage({
 
         {/* Card 2: Customer Details */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 border-b border-slate-100 pb-2">
             <User className="w-4 h-4 text-indigo-600" />
             <span>Customer Information</span>
           </div>
@@ -1065,7 +1065,7 @@ export default function QuotationDetailPage({
                   required
                 />
               ) : (
-                <div className="font-bold text-slate-900 text-sm mt-0.5">{customerName}</div>
+                <div className="font-semibold text-slate-900 text-sm mt-0.5">{customerName}</div>
               )}
             </div>
 
@@ -1128,13 +1128,13 @@ export default function QuotationDetailPage({
 
         {/* Card 3: Issuing Company Profile */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 border-b border-slate-100 pb-2">
             <Building2 className="w-4 h-4 text-indigo-600" />
             <span>Issuing Company (Snapshot)</span>
           </div>
 
           <div className="space-y-2 text-xs">
-            <div className="font-bold text-sm text-slate-900">
+            <div className="font-semibold text-sm text-slate-900">
               {comp.displayName || comp.name || "TAMILNADU SUPPLIERS"}
             </div>
             <div className="text-slate-600">
@@ -1147,13 +1147,13 @@ export default function QuotationDetailPage({
             {comp.gstin && (
               <div className="flex items-center justify-between text-slate-600">
                 <span>GSTIN:</span>
-                <span className="font-mono font-bold text-slate-900">{comp.gstin}</span>
+                <span className="font-mono font-semibold text-slate-900">{comp.gstin}</span>
               </div>
             )}
             <div className="flex items-center justify-between pt-1 border-t border-slate-100">
               <span className="text-slate-500 font-medium">Tax Registration:</span>
               <span
-                className={`font-bold px-2 py-0.5 rounded text-[10px] ${
+                className={`font-semibold px-2 py-0.5 rounded text-2xs ${
                   isGst
                     ? "bg-purple-50 text-purple-700 border border-purple-200"
                     : "bg-amber-50 text-amber-800 border border-amber-200"
@@ -1174,14 +1174,14 @@ export default function QuotationDetailPage({
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-slate-50/70">
           <div>
-            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+            <h2 className="text-xs font-semibold text-slate-800 flex items-center gap-2">
               <Layers className="w-4 h-4 text-indigo-600" />
               <span>Rental Items & Document Notes</span>
-              <span className="text-[11px] font-normal text-slate-500">
+              <span className="text-xs font-normal text-slate-500">
                 ({lines.filter((l) => l.entryType === "product").length} products, {lines.filter((l) => l.entryType === "note").length} notes)
               </span>
             </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Add products and inline document notes in any alternating order. The exact sequence is permanently preserved in the ERP and PDF.
             </p>
           </div>
@@ -1191,7 +1191,7 @@ export default function QuotationDetailPage({
                 type="button"
                 onClick={handleAddNoteAtTop}
                 title="Add a note above the first product"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold border border-slate-300 transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-300 transition"
               >
                 <ArrowUp className="w-3.5 h-3.5" />
                 <span>Note at Top</span>
@@ -1199,7 +1199,7 @@ export default function QuotationDetailPage({
               <button
                 type="button"
                 onClick={() => handleAddNote()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold border border-slate-300 transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-300 transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>+ Add Note</span>
@@ -1207,7 +1207,7 @@ export default function QuotationDetailPage({
               <button
                 type="button"
                 onClick={handleAddItem}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>+ Add Item / Product</span>
@@ -1219,7 +1219,7 @@ export default function QuotationDetailPage({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                 <th className="py-2.5 px-3 w-10 text-center">#</th>
                 <th className="py-2.5 px-3 min-w-[220px]">Product / Document Line Description</th>
                 <th className="py-2.5 px-3 min-w-[140px]">Delivery Location</th>
@@ -1233,7 +1233,7 @@ export default function QuotationDetailPage({
             <tbody className="divide-y divide-slate-100 bg-white">
               {lines.length === 0 ? (
                 <tr>
-                  <td colSpan={canEdit ? 8 : 7} className="py-8 text-center text-slate-400">
+                  <td colSpan={canEdit ? 8 : 7} className="py-8 text-center text-slate-500">
                     No rental items or notes added yet. Click &quot;+ Add Item / Product&quot; or &quot;+ Add Note&quot; to begin.
                   </td>
                 </tr>
@@ -1242,13 +1242,13 @@ export default function QuotationDetailPage({
                   if (line.entryType === "note") {
                     return (
                       <tr key={line.id} className="bg-amber-50/40 hover:bg-amber-50/70 transition border-y border-amber-200/50">
-                        <td className="py-2.5 px-3 text-center text-amber-800 font-mono font-bold">
+                        <td className="py-2.5 px-3 text-center text-amber-800 font-mono font-semibold">
                           {idx + 1}
                         </td>
                         <td colSpan={6} className="py-2 px-3">
                           {canEdit ? (
                             <div className="flex items-center gap-2">
-                              <span className="text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded shrink-0">
+                              <span className="text-2xs font-semibold bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded shrink-0">
                                 Note
                               </span>
                               <input
@@ -1261,7 +1261,7 @@ export default function QuotationDetailPage({
                             </div>
                           ) : (
                             <div className="flex items-center gap-2 py-1">
-                              <span className="text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 px-2 py-0.5 rounded shrink-0">
+                              <span className="text-2xs font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded shrink-0">
                                 Note
                               </span>
                               <span className="font-semibold text-slate-900 text-xs">
@@ -1277,7 +1277,7 @@ export default function QuotationDetailPage({
                                 type="button"
                                 disabled={idx === 0}
                                 onClick={() => handleMoveLine(idx, "up")}
-                                className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-20"
+                                className="p-1 text-slate-500 hover:text-slate-700 disabled:opacity-20"
                                 title="Move Up"
                               >
                                 <ArrowUp className="w-3.5 h-3.5" />
@@ -1286,7 +1286,7 @@ export default function QuotationDetailPage({
                                 type="button"
                                 disabled={idx === lines.length - 1}
                                 onClick={() => handleMoveLine(idx, "down")}
-                                className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-20"
+                                className="p-1 text-slate-500 hover:text-slate-700 disabled:opacity-20"
                                 title="Move Down"
                               >
                                 <ArrowDown className="w-3.5 h-3.5" />
@@ -1294,7 +1294,7 @@ export default function QuotationDetailPage({
                               <button
                                 type="button"
                                 onClick={() => handleRemoveLine(line.id)}
-                                className="p-1 text-slate-400 hover:text-rose-600 rounded transition"
+                                className="p-1 text-slate-500 hover:text-rose-600 rounded transition"
                                 title="Remove Note"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -1309,7 +1309,7 @@ export default function QuotationDetailPage({
                   // Product Row
                   return (
                     <tr key={line.id} className="hover:bg-slate-50/50 transition">
-                      <td className="py-2.5 px-3 text-center text-slate-400 font-mono">
+                      <td className="py-2.5 px-3 text-center text-slate-500 font-mono">
                         {idx + 1}
                       </td>
 
@@ -1334,14 +1334,14 @@ export default function QuotationDetailPage({
                                 handleProductFieldChange(line.id, "sizeSpec", e.target.value)
                               }
                               placeholder="Size / Spec (e.g. 4*18, 15kg)"
-                              className="w-full border border-slate-200 rounded px-2 py-0.5 text-[11px] text-slate-600 focus:ring-1 focus:ring-indigo-500"
+                              className="w-full border border-slate-200 rounded px-2 py-0.5 text-xs text-slate-600 focus:ring-1 focus:ring-indigo-500"
                             />
                           </div>
                         ) : (
                           <div>
-                            <div className="font-bold text-slate-900">{line.itemName}</div>
+                            <div className="font-semibold text-slate-900">{line.itemName}</div>
                             {line.sizeSpec && (
-                              <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                              <div className="text-xs text-slate-500 font-mono mt-0.5">
                                 Spec: {line.sizeSpec}
                               </div>
                             )}
@@ -1378,10 +1378,10 @@ export default function QuotationDetailPage({
                             onChange={(e) =>
                               handleProductFieldChange(line.id, "quantity", e.target.value)
                             }
-                            className="w-16 border border-slate-200 rounded px-1.5 py-1 text-center font-bold text-slate-900 focus:ring-1 focus:ring-indigo-500"
+                            className="w-16 border border-slate-200 rounded px-1.5 py-1 text-center font-semibold text-slate-900 focus:ring-1 focus:ring-indigo-500"
                           />
                         ) : (
-                          <div className="font-bold font-mono text-slate-900">{line.quantity}</div>
+                          <div className="font-semibold font-mono text-slate-900">{line.quantity}</div>
                         )}
                       </td>
 
@@ -1423,7 +1423,7 @@ export default function QuotationDetailPage({
                       </td>
 
                       {/* Calculated Amount */}
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900">
                         ₹{Number(line.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                       </td>
 
@@ -1435,7 +1435,7 @@ export default function QuotationDetailPage({
                               type="button"
                               disabled={idx === 0}
                               onClick={() => handleMoveLine(idx, "up")}
-                              className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-20"
+                              className="p-1 text-slate-500 hover:text-slate-700 disabled:opacity-20"
                               title="Move Up"
                             >
                               <ArrowUp className="w-3.5 h-3.5" />
@@ -1444,7 +1444,7 @@ export default function QuotationDetailPage({
                               type="button"
                               disabled={idx === lines.length - 1}
                               onClick={() => handleMoveLine(idx, "down")}
-                              className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-20"
+                              className="p-1 text-slate-500 hover:text-slate-700 disabled:opacity-20"
                               title="Move Down"
                             >
                               <ArrowDown className="w-3.5 h-3.5" />
@@ -1452,7 +1452,7 @@ export default function QuotationDetailPage({
                             <button
                               type="button"
                               onClick={() => handleRemoveLine(line.id)}
-                              className="p-1 text-slate-400 hover:text-rose-600 rounded transition"
+                              className="p-1 text-slate-500 hover:text-rose-600 rounded transition"
                               title="Remove Item"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1473,15 +1473,15 @@ export default function QuotationDetailPage({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Document Terms & Rental Conditions */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 border-b border-slate-100 pb-2">
             <FileText className="w-4 h-4 text-indigo-600" />
             <span>Rental Conditions & Company Policies</span>
           </div>
 
           <div className="space-y-2 text-xs text-slate-600">
             <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
-              <span className="font-semibold text-slate-800 block text-[11px] mb-1">Standard Rental Terms:</span>
-              <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
+              <span className="font-semibold text-slate-800 block text-xs mb-1">Standard Rental Terms:</span>
+              <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600">
                 <li>Material delivery subject to 100% advance or approved credit terms.</li>
                 <li>Loading and unloading at delivery venue strictly in customer scope.</li>
                 <li>Transportation charges extra as per actual distance and vehicle type.</li>
@@ -1491,32 +1491,32 @@ export default function QuotationDetailPage({
 
             {canEdit && (
               <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-1.5">
-                <span className="text-[10px] text-slate-400 self-center">Quick Preset Notes:</span>
+                <span className="text-2xs text-slate-500 self-center">Quick Preset Notes:</span>
                 <button
                   type="button"
                   onClick={() => handleAddNote("Transportation charges extra at actuals.")}
-                  className="text-[10px] px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition"
+                  className="text-2xs px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition"
                 >
                   + Transport Extra
                 </button>
                 <button
                   type="button"
                   onClick={() => handleAddNote("Loading & Unloading at site in customer scope.")}
-                  className="text-[10px] px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition"
+                  className="text-2xs px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition"
                 >
                   + Loading Scope
                 </button>
                 <button
                   type="button"
                   onClick={() => handleAddNote("100% advance required before material dispatch.")}
-                  className="text-[10px] px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition"
+                  className="text-2xs px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition"
                 >
                   + Advance Mandatory
                 </button>
                 <button
                   type="button"
                   onClick={() => handleAddNote("Damage or missing materials charged as per replacement schedule.")}
-                  className="text-[10px] px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition"
+                  className="text-2xs px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition"
                 >
                   + Breakage Policy
                 </button>
@@ -1527,7 +1527,7 @@ export default function QuotationDetailPage({
 
         {/* Financial Summary Breakdown */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 border-b border-slate-100 pb-2">
             <DollarSign className="w-4 h-4 text-indigo-600" />
             <span>Financial Summary & Tax Details</span>
           </div>
@@ -1664,7 +1664,7 @@ export default function QuotationDetailPage({
 
             {/* GST Breakdown */}
             {isGst ? (
-              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1 text-[11px]">
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1 text-xs">
                 {!interState && (
                   <>
                     <div className="flex items-center justify-between text-slate-600">
@@ -1683,19 +1683,19 @@ export default function QuotationDetailPage({
                     <span className="font-mono font-semibold">₹{liveFinancials.igstAmount.toFixed(2)}</span>
                   </div>
                 )}
-                <div className="flex items-center justify-between font-bold text-slate-700 pt-1 border-t border-slate-200">
+                <div className="flex items-center justify-between font-semibold text-slate-700 pt-1 border-t border-slate-200">
                   <span>Total GST (18%):</span>
                   <span className="font-mono text-indigo-700">₹{liveFinancials.totalTax.toFixed(2)}</span>
                 </div>
               </div>
             ) : (
-              <div className="bg-amber-50/50 p-2 rounded border border-amber-200/50 text-[11px] text-amber-800">
+              <div className="bg-amber-50/50 p-2 rounded border border-amber-200/50 text-xs text-amber-800">
                 Non-GST Bill • GST not applicable
               </div>
             )}
 
             {/* Final Grand Total */}
-            <div className="flex items-center justify-between pt-2 border-t-2 border-slate-200 text-sm font-bold text-indigo-900">
+            <div className="flex items-center justify-between pt-2 border-t-2 border-slate-200 text-sm font-semibold text-indigo-900">
               <span>Quoted Grand Total:</span>
               <span className="font-mono text-base text-indigo-600">
                 ₹{liveFinancials.grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
@@ -1703,14 +1703,14 @@ export default function QuotationDetailPage({
             </div>
 
             {/* Amount In Words */}
-            <div className="text-[11px] text-slate-500 italic bg-slate-50 p-2 rounded">
+            <div className="text-xs text-slate-500 bg-slate-50 p-2 rounded">
               {numberToIndianWords(liveFinancials.grandTotal)}
             </div>
 
             {/* Advance & Security Deposit Required */}
             <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
               <div>
-                <label className="block text-slate-500 font-medium text-[11px]">Advance Required (₹)</label>
+                <label className="block text-slate-500 font-medium text-xs">Advance Required (₹)</label>
                 {canEdit ? (
                   <NumberInput
                     
@@ -1731,7 +1731,7 @@ export default function QuotationDetailPage({
                 )}
               </div>
               <div>
-                <label className="block text-slate-500 font-medium text-[11px]">Security Deposit (₹)</label>
+                <label className="block text-slate-500 font-medium text-xs">Security Deposit (₹)</label>
                 {canEdit ? (
                   <NumberInput
                     
@@ -1774,13 +1774,13 @@ export default function QuotationDetailPage({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-base font-semibold text-slate-900">
                   Convert Quotation to Bill
                 </h3>
               </div>
               <button
                 onClick={() => setShowConvertModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-500 hover:text-slate-600"
               >
                 ✕
               </button>
@@ -1798,7 +1798,7 @@ export default function QuotationDetailPage({
                 </div>
                 <div className="flex justify-between text-slate-600">
                   <span>Grand Total:</span>
-                  <span className="font-mono font-bold text-slate-900">{formatINR(liveFinancials.grandTotal)}</span>
+                  <span className="font-mono font-semibold text-slate-900">{formatINR(liveFinancials.grandTotal)}</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
                   <span>Recommended Advance:</span>
@@ -1818,7 +1818,7 @@ export default function QuotationDetailPage({
                   value={advancePaidInput || ""}
                   onChange={(e) => setAdvancePaidInput(Number(e.target.value) || 0)}
                   placeholder="0.00"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
 
@@ -1849,7 +1849,7 @@ export default function QuotationDetailPage({
                 type="button"
                 onClick={handleConfirmConvert}
                 disabled={converting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition"
               >
                 {converting ? (
                   <>
@@ -1875,13 +1875,13 @@ export default function QuotationDetailPage({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <History className="w-5 h-5 text-amber-600" />
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-base font-semibold text-slate-900">
                   Revision History ({quotation.revisionHistory?.length || 0})
                 </h3>
               </div>
               <button
                 onClick={() => setShowHistoryModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-500 hover:text-slate-600"
               >
                 ✕
               </button>
@@ -1894,19 +1894,19 @@ export default function QuotationDetailPage({
                   className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900 text-sm">
+                    <span className="font-semibold text-slate-900 text-sm">
                       Rev {rev.revisionNumber}
                     </span>
-                    <span className="text-slate-500 font-mono text-[11px]">
+                    <span className="text-slate-500 font-mono text-xs">
                       {rev.createdAt}
                     </span>
                   </div>
                   {rev.reason && (
-                    <div className="text-slate-700 italic bg-white p-2 rounded border border-slate-100">
+                    <div className="text-slate-700 bg-white p-2 rounded border border-slate-100">
                       &quot;{rev.reason}&quot;
                     </div>
                   )}
-                  <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-[11px] text-slate-600">
+                  <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-xs text-slate-600">
                     <div>Days: <strong>{rev.rentalDays}</strong></div>
                     <div>Items: <strong>{(rev.items || []).length}</strong></div>
                     <div>Grand Total: <strong className="text-indigo-700">{formatINR(rev.grandTotal)}</strong></div>

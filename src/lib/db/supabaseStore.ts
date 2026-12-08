@@ -4408,53 +4408,117 @@ export class SupabaseStore {
     const availableStock = products.reduce((sum, p) => sum + Number(p.availableQuantity || 0), 0);
     const rentedStock = products.reduce((sum, p) => sum + Number(p.rentedQuantity || 0), 0);
 
+    // ---- Dashboard figures (counts are bills/quotations, money is rupees; never mixed) ----
+    const FINISHED = new Set(["CLOSED", "SETTLED", "PAID"]);
+    const liveBills = bills.filter((b) => b.status !== "CANCELLED");
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    const daysLate = (date?: string | null) =>
+      date ? Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date.slice(0, 10)}T00:00:00Z`)) / 86_400_000)) : 0;
+
+    const bookedBills = liveBills.filter((b) => ["DRAFT", "ISSUED", "ACTIVE"].includes(b.status));
+    const onRentBills = liveBills.filter((b) => b.status === "OUT_ON_RENT" || b.status === "PARTIALLY_RETURNED");
+    const inspectionBills = liveBills.filter((b) => b.status === "RETURN_INSPECTION");
+    const settlementBills = liveBills.filter((b) => b.status === "PENDING_SETTLEMENT");
+    const finishedBills = liveBills.filter((b) => FINISHED.has(b.status));
+    const lateBills = liveBills.filter((b) => !FINISHED.has(b.status) && b.isOverdue);
+    const dueBills = liveBills.filter((b) => Number(b.balanceDue || 0) > 0);
+    const openQuotes = quotations.filter((q) => (q.status === "ISSUED" || q.status === "SENT") && !q.convertedBillId);
+
+    const paymentBucket = (b: (typeof liveBills)[number]) => {
+      const due = Number(b.balanceDue || 0);
+      const total = Number(b.grandTotal || 0);
+      if (b.paymentStatus === "FULLY_PAID" || b.paymentStatus === "OVERPAID" || due <= 0) return "paid";
+      if (b.paymentStatus === "PARTIALLY_PAID" || due < total) return "partly";
+      return "unpaid";
+    };
+    const billedBills = liveBills.filter((b) => Number(b.grandTotal || 0) > 0);
+
+    // Bills and quotations raised per day over the last 14 days (India dates)
+    const activityDays: Array<{ date: string; label: string; quotations: number; bills: number }> = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(Date.parse(`${today}T00:00:00Z`) - i * 86_400_000);
+      const iso = d.toISOString().slice(0, 10);
+      activityDays.push({
+        date: iso,
+        label: d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }),
+        quotations: quotations.filter((q) => (q.quotationDate || q.createdAt || "").slice(0, 10) === iso).length,
+        bills: liveBills.filter((b) => (b.billDate || b.createdAt || "").slice(0, 10) === iso).length,
+      });
+    }
+
+    const billRow = (b: (typeof liveBills)[number]) => ({
+      id: b.id,
+      billNumber: b.billNumber,
+      customerName: b.customerName,
+      status: b.status,
+      expectedReturnDate: b.expectedReturnDate || b.rentalEndDate || null,
+      overdueDays: b.overdueDays ?? daysLate(b.expectedReturnDate || b.rentalEndDate),
+      grandTotal: Number(b.grandTotal || 0),
+      balanceDue: Number(b.balanceDue || 0),
+    });
+
     return {
       totalBills: bills.length,
       totalQuotations: quotations.length,
       totalProducts: products.length,
       summaryCards: {
-        activeRentalBills: activeBills.length,
+        activeRentalBills: onRentBills.length,
         productsAwaitingReturn: rentedStock,
-        overdueRentals: overdueBills.length,
-        quotationsAwaitingCustomerResponse: quotations.filter((q) => q.status === "SENT" || q.status === "ISSUED").length,
-        returnsAwaitingInspection: bills.filter((b) => b.status === "RETURN_INSPECTION").length,
-        billsAwaitingPaymentOrClosure: bills.filter((b) => b.balanceDue > 0).length,
+        overdueRentals: lateBills.length,
+        quotationsAwaitingCustomerResponse: openQuotes.length,
+        returnsAwaitingInspection: inspectionBills.length,
+        billsAwaitingPaymentOrClosure: dueBills.length,
       },
       charts: {
-        rentalStatusDistribution: {
-          active: activeBills.length,
-          returned: bills.filter((b) => b.status === "CLOSED").length,
-          overdue: overdueBills.length,
-          closed: bills.filter((b) => b.status === "CLOSED").length,
+        billStages: {
+          booked: bookedBills.length,
+          onRent: onRentBills.length,
+          inspection: inspectionBills.length,
+          settlement: settlementBills.length,
+          finished: finishedBills.length,
         },
         quotationWorkflow: {
           draft: quotations.filter((q) => q.status === "DRAFT").length,
-          sent: quotations.filter((q) => q.status === "SENT").length,
+          sent: quotations.filter((q) => q.status === "SENT" || q.status === "ISSUED").length,
           accepted: quotations.filter((q) => q.status === "ACCEPTED").length,
-          rejected: quotations.filter((q) => q.status === "REJECTED").length,
-          converted: quotations.filter((q) => q.status === "CONVERTED").length,
+          rejected: quotations.filter((q) => q.status === "REJECTED" || q.status === "EXPIRED").length,
+          converted: quotations.filter((q) => q.status === "CONVERTED" || !!q.convertedBillId).length,
         },
-        returnsAndInspection: {
-          awaitingReturn: rentedStock,
-          returnedGood: 0,
+        stockCondition: {
+          owned: totalOwnedStock,
+          available: availableStock,
+          onRent: rentedStock,
           damaged: products.reduce((sum, p) => sum + Number(p.damagedQuantity || 0), 0),
           missing: products.reduce((sum, p) => sum + Number(p.missingQuantity || 0), 0),
-          awaitingDecision: 0,
         },
         paymentOverview: {
-          paid: totalRevenue,
-          partiallyPaid: bills.filter((b) => b.paymentStatus === "PARTIALLY_PAID").length,
-          outstanding: totalOutstanding,
+          collected: totalRevenue,
+          outstanding: liveBills.reduce((sum, b) => sum + Math.max(0, Number(b.balanceDue || 0)), 0),
+          paidCount: billedBills.filter((b) => paymentBucket(b) === "paid").length,
+          partlyPaidCount: billedBills.filter((b) => paymentBucket(b) === "partly").length,
+          unpaidCount: billedBills.filter((b) => paymentBucket(b) === "unpaid").length,
         },
-        rentalActivityOverTime: [],
+        rentalActivityOverTime: activityDays,
       },
       actionCenter: {
-        overdueBills,
-        productsAwaitingReturn: [],
-        returnsAwaitingInspection: [],
-        missingChargesAwaitingDecision: [],
-        quotationsAwaitingAction: quotations.filter((q) => q.status === "ISSUED" || q.status === "SENT"),
-        billsAwaitingPaymentOrClosure: bills.filter((b) => b.balanceDue > 0),
+        overdueBills: lateBills.map(billRow).sort((a, b) => b.overdueDays - a.overdueDays).slice(0, 6),
+        productsAwaitingReturn: onRentBills
+          .map(billRow)
+          .sort((a, b) => String(a.expectedReturnDate || "9999").localeCompare(String(b.expectedReturnDate || "9999")))
+          .slice(0, 6),
+        returnsAwaitingInspection: inspectionBills.map(billRow).slice(0, 6),
+        quotationsAwaitingAction: openQuotes
+          .sort((a, b) => String(b.quotationDate || "").localeCompare(String(a.quotationDate || "")))
+          .slice(0, 6)
+          .map((q) => ({
+            id: q.id,
+            quotationNumber: q.quotationNumber,
+            customerName: q.customerName,
+            status: q.status,
+            quotationDate: q.quotationDate,
+            grandTotal: Number(q.grandTotal || 0),
+          })),
+        billsAwaitingPaymentOrClosure: dueBills.map(billRow).sort((a, b) => b.balanceDue - a.balanceDue).slice(0, 6),
       },
       stats: {
         totalProducts: products.length,

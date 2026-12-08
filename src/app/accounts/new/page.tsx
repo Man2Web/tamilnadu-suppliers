@@ -134,7 +134,7 @@ export default function NewAccountPage() {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
-          <h2 className="text-lg font-bold text-amber-900">Access Restricted</h2>
+          <h2 className="text-lg font-semibold text-amber-900">Access Restricted</h2>
           <p className="text-sm text-amber-700 mt-2">
             Super Administrator authorization is required to create new user accounts and assign permissions.
           </p>
@@ -161,7 +161,7 @@ export default function NewAccountPage() {
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <UserCog className="w-6 h-6 text-blue-600" />
               Create User Account
             </h1>
@@ -192,7 +192,7 @@ export default function NewAccountPage() {
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Section 1: Credentials & Role */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-          <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+          <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
             1. Account Identity & Credentials
           </h2>
@@ -253,7 +253,7 @@ export default function NewAccountPage() {
                 <button
                   type="button"
                   onClick={generateStrongPassword}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200"
                 >
                   <Wand2 className="w-3 h-3" /> Generate Strong Password
                 </button>
@@ -271,12 +271,12 @@ export default function NewAccountPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 Passwords are never stored in plaintext and cannot be viewed once created.
               </p>
             </div>
@@ -315,11 +315,11 @@ export default function NewAccountPage() {
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
             <div>
-              <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+              <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-blue-600" />
                 2. Granular Module Permissions ({selectedPermissions.length} selected)
               </h2>
-              <p className="text-[11px] text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Quick-select standard presets or customize checkboxes per module.
               </p>
             </div>
@@ -329,14 +329,14 @@ export default function NewAccountPage() {
               <button
                 type="button"
                 onClick={() => setSelectedPermissions([...BILLING_PRESET_PERMISSIONS])}
-                className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md hover:bg-emerald-100"
+                className="px-2.5 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md hover:bg-emerald-100"
               >
                 Billing Preset
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedPermissions([...ADMIN_PRESET_PERMISSIONS])}
-                className="px-2.5 py-1 text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 rounded-md hover:bg-blue-100"
+                className="px-2.5 py-1 text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 rounded-md hover:bg-blue-100"
               >
                 Admin Preset
               </button>
@@ -344,7 +344,7 @@ export default function NewAccountPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedPermissions([...SUPER_ADMIN_PERMISSIONS])}
-                  className="px-2.5 py-1 text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200 rounded-md hover:bg-purple-100"
+                  className="px-2.5 py-1 text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 rounded-md hover:bg-purple-100"
                 >
                   All (Super Admin)
                 </button>
@@ -361,11 +361,11 @@ export default function NewAccountPage() {
               return (
                 <div key={mod.id} className="bg-slate-50/70 border border-slate-200 rounded-lg p-3 space-y-2">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                    <span className="font-bold text-slate-900 text-xs">{mod.name}</span>
+                    <span className="font-semibold text-slate-900 text-xs">{mod.name}</span>
                     <button
                       type="button"
                       onClick={() => toggleModulePermissions(modPermIds)}
-                      className="text-[10px] text-blue-600 font-semibold hover:underline"
+                      className="text-2xs text-blue-600 font-semibold hover:underline"
                     >
                       {allChecked ? "Deselect All" : "Select All"}
                     </button>
@@ -386,10 +386,10 @@ export default function NewAccountPage() {
                             className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                           />
                           <div>
-                            <span className="font-semibold text-slate-800 block text-[11px]">
+                            <span className="font-semibold text-slate-800 block text-xs">
                               {p.label || p.id}
                             </span>
-                            <span className="text-[10px] text-slate-500 block leading-tight">
+                            <span className="text-2xs text-slate-500 block leading-tight">
                               {p.description}
                             </span>
                           </div>
@@ -415,7 +415,7 @@ export default function NewAccountPage() {
           <button
             type="submit"
             disabled={saving}
-            className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition"
+            className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
           >
             <Save className="w-4 h-4" />
             <span>{saving ? "Creating Account..." : "Save Account"}</span>

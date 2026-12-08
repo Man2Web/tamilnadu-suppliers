@@ -82,9 +82,9 @@ export default function FinishedBillsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
           Finished Bill Details
         </h1>
@@ -95,7 +95,7 @@ export default function FinishedBillsPage() {
         <label className="block">
           <span className="text-slate-500 font-semibold">Search</span>
           <div className="relative mt-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
             <input
               type="text"
               value={search}
@@ -133,16 +133,16 @@ export default function FinishedBillsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500 font-semibold">Bills</div>
-          <div className="text-lg font-bold text-slate-900 font-mono">{filtered.length}</div>
+          <div className="text-lg font-semibold text-slate-900 font-mono">{filtered.length}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500 font-semibold">Grand total</div>
-          <div className="text-lg font-bold text-slate-900 font-mono">{formatINR(totals.grand)}</div>
+          <div className="text-lg font-semibold text-slate-900 font-mono">{formatINR(totals.grand)}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <div className="text-slate-500 font-semibold">Collected</div>
-          <div className="text-lg font-bold text-emerald-700 font-mono">{formatINR(totals.collected)}</div>
-          {totals.balance > 0 && <div className="text-[11px] text-rose-700">Still due: {formatINR(totals.balance)}</div>}
+          <div className="text-lg font-semibold text-emerald-700 font-mono">{formatINR(totals.collected)}</div>
+          {totals.balance > 0 && <div className="text-xs text-rose-700">Still due: {formatINR(totals.balance)}</div>}
         </div>
       </div>
 
@@ -156,7 +156,7 @@ export default function FinishedBillsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+              <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
                   <th className="py-2.5 px-3">Customer</th>
@@ -172,7 +172,7 @@ export default function FinishedBillsPage() {
               <tbody className="divide-y divide-slate-100">
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-slate-400">
+                    <td colSpan={9} className="py-8 text-center text-slate-500">
                       {bills.length === 0 ? "No finished bills yet." : "No finished bills match these filters."}
                     </td>
                   </tr>
@@ -186,17 +186,17 @@ export default function FinishedBillsPage() {
                     </td>
                     <td className="py-2 px-3">
                       <div className="font-semibold text-slate-800">{b.customerName}</div>
-                      {b.customerPhone && <div className="text-[10px] text-slate-500 font-mono">{b.customerPhone}</div>}
+                      {b.customerPhone && <div className="text-2xs text-slate-500 font-mono">{b.customerPhone}</div>}
                     </td>
                     <td className="py-2 px-3 font-mono whitespace-nowrap">{b.billDate}</td>
                     <td className="py-2 px-3 font-mono whitespace-nowrap">{b.actualReturnDate || "—"}</td>
                     <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
                     <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0))}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${Number(b.balanceDue || 0) > 0 ? "text-rose-700 font-bold" : ""}`}>
+                    <td className={`py-2 px-3 text-right font-mono ${Number(b.balanceDue || 0) > 0 ? "text-rose-700 font-semibold" : ""}`}>
                       {formatINR(Number(b.balanceDue || 0))}
                     </td>
                     <td className="py-2 px-3">
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">
                         {STATUS_LABEL[String(b.status)] || b.status}
                       </span>
                     </td>

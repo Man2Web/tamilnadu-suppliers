@@ -35,7 +35,7 @@ const EMPTY_FORM = {
 
 export default function PurchasesPage() {
   return (
-    <Suspense fallback={<div className="py-10 text-center text-xs text-slate-400">Loading purchases…</div>}>
+    <Suspense fallback={<div className="py-10 text-center text-xs text-slate-500">Loading purchases…</div>}>
       <PurchasesFromUrl />
     </Suspense>
   );
@@ -239,7 +239,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
 
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
 
-  if (authLoading) return <div className="py-12 text-center text-xs text-slate-400">Loading…</div>;
+  if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
 
   if (!canView) {
     return (
@@ -250,10 +250,10 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <ShoppingCart className="w-6 h-6 text-blue-600" />
             Purchase Entry
           </h1>
@@ -291,7 +291,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
       {showForm && canManage && (
         <form onSubmit={save} className="bg-white border border-blue-200 rounded-xl p-4 shadow-xs space-y-4 text-xs">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">New purchase</h2>
+            <h2 className="text-sm font-semibold text-slate-900">New purchase</h2>
             <button type="button" onClick={() => setShowForm(false)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
               <X className="w-4 h-4" />
             </button>
@@ -354,7 +354,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           <div className="border border-slate-200 rounded-lg overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[760px]">
               <thead>
-                <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+                <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                   <th className="py-2 px-2 w-64">Catalog product</th>
                   <th className="py-2 px-2">Item description *</th>
                   <th className="py-2 px-2 w-20 text-right">Qty *</th>
@@ -450,7 +450,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
                 />
               </label>
-              <label className={`flex items-start gap-2 ${hasCatalogItems ? "text-slate-800" : "text-slate-400"}`}>
+              <label className={`flex items-start gap-2 ${hasCatalogItems ? "text-slate-800" : "text-slate-500"}`}>
                 <input
                   type="checkbox"
                   className="mt-0.5"
@@ -460,12 +460,12 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                 />
                 <span>
                   <span className="font-semibold">Add catalog items to stock now</span>
-                  <span className="block text-[11px] text-slate-500">
+                  <span className="block text-xs text-slate-500">
                     Increases owned and in-godown quantity of each catalog product. A purchase added to stock cannot be deleted later.
                   </span>
                 </span>
               </label>
-              <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+              <p className="text-xs text-slate-500 flex items-center gap-1.5">
                 <Camera className="w-3.5 h-3.5" /> After saving, you can attach photos of the vendor bill (camera or files).
               </p>
             </div>
@@ -490,8 +490,8 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                 />
               </label>
               <div className="flex justify-between border-t border-slate-200 pt-1.5 text-sm">
-                <span className="font-bold text-slate-800">Total</span>
-                <span className="font-bold text-slate-900">{formatINR(totals.total)}</span>
+                <span className="font-semibold text-slate-800">Total</span>
+                <span className="font-semibold text-slate-900">{formatINR(totals.total)}</span>
               </div>
             </div>
           </div>
@@ -509,7 +509,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center gap-3 shadow-xs">
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
@@ -519,14 +519,14 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           />
         </div>
         <div className="text-xs text-slate-600 whitespace-nowrap">
-          {visible.length} purchase{visible.length === 1 ? "" : "s"} · <span className="font-bold text-slate-900">{formatINR(visibleTotal)}</span>
+          {visible.length} purchase{visible.length === 1 ? "" : "s"} · <span className="font-semibold text-slate-900">{formatINR(visibleTotal)}</span>
         </div>
       </div>
 
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Purchase</th>
               <th className="py-3 px-3">Date</th>
               <th className="py-3 px-3">Vendor</th>
@@ -540,35 +540,35 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-slate-400">
+                <td colSpan={8} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-slate-400">
+                <td colSpan={8} className="py-8 text-center text-slate-500">
                   {purchases.length === 0 ? "No purchases yet." : "No purchases match the search."}
                 </td>
               </tr>
             ) : (
               visible.map((p) => (
                 <tr key={p.id} className="hover:bg-blue-50/40 cursor-pointer" onClick={() => setOpenId(p.id)}>
-                  <td className="py-3 px-3 font-bold text-blue-700 font-mono">{p.purchaseNumber}</td>
+                  <td className="py-3 px-3 font-semibold text-blue-700 font-mono">{p.purchaseNumber}</td>
                   <td className="py-3 px-3 text-slate-700 whitespace-nowrap">{formatDate(p.purchaseDate)}</td>
                   <td className="py-3 px-3 font-semibold text-slate-900">{p.vendorName}</td>
                   <td className="py-3 px-3 text-slate-600">{p.vendorInvoiceNumber || "—"}</td>
                   <td className="py-3 px-3 text-slate-600 max-w-xs truncate" title={p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ")}>
                     {p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ")}
                   </td>
-                  <td className="py-3 px-3 text-right font-bold text-slate-900">{formatINR(p.totalAmount)}</td>
+                  <td className="py-3 px-3 text-right font-semibold text-slate-900">{formatINR(p.totalAmount)}</td>
                   <td className="py-3 px-3">
                     {p.addedToStock ? (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Added</span>
+                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Added</span>
                     ) : (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-50 text-slate-600 border border-slate-200">Not added</span>
+                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-50 text-slate-600 border border-slate-200">Not added</span>
                     )}
                   </td>
-                  <td className="py-3 px-3 text-center">{p.photoCount ? <span className="font-semibold text-indigo-700">{p.photoCount}</span> : <span className="text-slate-400">—</span>}</td>
+                  <td className="py-3 px-3 text-center">{p.photoCount ? <span className="font-semibold text-indigo-700">{p.photoCount}</span> : <span className="text-slate-500">—</span>}</td>
                 </tr>
               ))
             )}
@@ -581,13 +581,13 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl my-8 p-5 space-y-4 text-xs" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
                   <PackagePlus className="w-5 h-5 text-blue-600" />
                   {selected.purchaseNumber}
                   {selected.addedToStock ? (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Added to stock</span>
+                    <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Added to stock</span>
                   ) : (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-50 text-slate-600 border border-slate-200">Not added to stock</span>
+                    <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-50 text-slate-600 border border-slate-200">Not added to stock</span>
                   )}
                 </h2>
                 <p className="text-slate-500 mt-0.5">
@@ -611,16 +611,16 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Vendor</div>
+                <div className="text-xs text-slate-500 font-semibold">Vendor</div>
                 <div className="font-semibold text-slate-900">{selected.vendorName}</div>
                 {selected.vendorGstin && <div className="font-mono text-slate-600">{selected.vendorGstin}</div>}
               </div>
               <div>
-                <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Vendor bill no.</div>
+                <div className="text-xs text-slate-500 font-semibold">Vendor bill no.</div>
                 <div className="text-slate-900">{selected.vendorInvoiceNumber || "—"}</div>
               </div>
               <div>
-                <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Notes</div>
+                <div className="text-xs text-slate-500 font-semibold">Notes</div>
                 <div className="text-slate-700">{selected.notes || "—"}</div>
               </div>
             </div>
@@ -628,7 +628,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
             <div className="border border-slate-200 rounded-lg overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+                  <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                     <th className="py-2 px-3">Item</th>
                     <th className="py-2 px-3 text-right">Qty</th>
                     <th className="py-2 px-3 text-right">Rate</th>
@@ -642,7 +642,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                       <td className="py-2 px-3">
                         <span className="font-semibold text-slate-900">{it.itemName}</span>
                         {it.productId ? (
-                          <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-bold">Catalog</span>
+                          <span className="ml-2 text-2xs px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-semibold">Catalog</span>
                         ) : null}
                       </td>
                       <td className="py-2 px-3 text-right font-mono">{it.quantity}</td>
@@ -668,8 +668,8 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                     </tr>
                   )}
                   <tr>
-                    <td colSpan={4} className="py-2 px-3 text-right font-bold text-slate-800">Total</td>
-                    <td className="py-2 px-3 text-right font-bold text-slate-900 text-sm">{formatINR(selected.totalAmount)}</td>
+                    <td colSpan={4} className="py-2 px-3 text-right font-semibold text-slate-800">Total</td>
+                    <td className="py-2 px-3 text-right font-semibold text-slate-900 text-sm">{formatINR(selected.totalAmount)}</td>
                   </tr>
                 </tfoot>
               </table>

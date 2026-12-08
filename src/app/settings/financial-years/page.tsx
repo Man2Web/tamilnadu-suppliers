@@ -176,7 +176,7 @@ export default function FinancialYearsPage() {
 
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
 
-  if (authLoading) return <div className="py-12 text-center text-xs text-slate-400">Loading…</div>;
+  if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
 
   if (!canView) {
     return (
@@ -190,7 +190,7 @@ export default function FinancialYearsPage() {
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <CalendarRange className="w-6 h-6 text-blue-600" />
             Financial Years for Billing
           </h1>
@@ -240,7 +240,7 @@ export default function FinancialYearsPage() {
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs text-xs text-slate-700">
         {active ? (
           <span>
-            New bills are numbered in <span className="font-bold text-slate-900">{active.label}</span> ({formatDate(active.startDate)} – {formatDate(active.endDate)}).
+            New bills are numbered in <span className="font-semibold text-slate-900">{active.label}</span> ({formatDate(active.startDate)} – {formatDate(active.endDate)}).
           </span>
         ) : (
           <span>No financial year is active. New bills use each company&apos;s running bill number.</span>
@@ -250,7 +250,7 @@ export default function FinancialYearsPage() {
       {showForm && canManage && (
         <form onSubmit={save} className="bg-white border border-blue-200 rounded-xl p-4 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">Add financial year</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Add financial year</h2>
             <button type="button" onClick={() => setShowForm(false)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
               <X className="w-4 h-4" />
             </button>
@@ -306,7 +306,7 @@ export default function FinancialYearsPage() {
       <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Financial year</th>
               <th className="py-3 px-3">From</th>
               <th className="py-3 px-3">To</th>
@@ -318,30 +318,30 @@ export default function FinancialYearsPage() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-400">
+                <td colSpan={6} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : years.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-400">
+                <td colSpan={6} className="py-8 text-center text-slate-500">
                   No financial years yet.{canManage ? " Add one to start numbering bills by financial year." : ""}
                 </td>
               </tr>
             ) : (
               years.map((fy) => (
                 <tr key={fy.id} className={fy.isActive ? "bg-emerald-50/40" : "hover:bg-slate-50"}>
-                  <td className="py-3 px-3 font-bold text-slate-900 font-mono">{fy.label}</td>
+                  <td className="py-3 px-3 font-semibold text-slate-900 font-mono">{fy.label}</td>
                   <td className="py-3 px-3 text-slate-700">{formatDate(fy.startDate)}</td>
                   <td className="py-3 px-3 text-slate-700">{formatDate(fy.endDate)}</td>
                   <td className="py-3 px-3 text-center font-mono">{fy.billCount ?? 0}</td>
                   <td className="py-3 px-3">
                     {fy.isActive ? (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                         <CheckCircle2 className="w-3 h-3" /> Active
                       </span>
                     ) : (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-50 text-slate-600 border border-slate-200">Inactive</span>
+                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-50 text-slate-600 border border-slate-200">Inactive</span>
                     )}
                   </td>
                   {canManage && (
