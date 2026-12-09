@@ -318,6 +318,7 @@ export function mapQuotationFromRow(row: any, items: QuotationItem[] = []): Quot
     supplyDate: row.supply_date,
     placeOfSupply: row.place_of_supply,
     deliveryDate: row.delivery_date || null,
+    eventName: row.event_name || null,
     deliveryTime: row.delivery_time || null,
     deliveryLocation: row.delivery_location || null,
     supplyState: row.supply_state || null,
@@ -331,6 +332,7 @@ export function mapQuotationFromRow(row: any, items: QuotationItem[] = []): Quot
     loadingCharges: Number(row.loading_charges || 0),
     laborCharges: Number(row.labor_charges || 0),
     otherCharges: Number(row.other_charges || 0),
+    extraCharges: Array.isArray(row.extra_charges) ? row.extra_charges : [],
     discountAmount: Number(row.discount_amount || 0),
     taxableAmount: Number(row.taxable_amount || 0),
     cgstRate: Number(row.cgst_rate || 0),
@@ -384,6 +386,7 @@ export function mapQuotationToRow(quote: Partial<Quotation>): Record<string, any
   if (quote.supplyDate !== undefined) row.supply_date = quote.supplyDate;
   if (quote.placeOfSupply !== undefined) row.place_of_supply = quote.placeOfSupply;
   if (quote.deliveryDate !== undefined) row.delivery_date = quote.deliveryDate || null;
+  if (quote.eventName !== undefined) row.event_name = quote.eventName || null;
   if (quote.deliveryTime !== undefined) row.delivery_time = quote.deliveryTime || null;
   if (quote.deliveryLocation !== undefined) row.delivery_location = quote.deliveryLocation || null;
   if (quote.supplyState !== undefined) row.supply_state = quote.supplyState || null;
@@ -403,6 +406,7 @@ export function mapQuotationToRow(quote: Partial<Quotation>): Record<string, any
   if (quote.loadingCharges !== undefined) row.loading_charges = quote.loadingCharges;
   if (quote.laborCharges !== undefined) row.labor_charges = quote.laborCharges;
   if (quote.otherCharges !== undefined) row.other_charges = quote.otherCharges;
+  if (quote.extraCharges !== undefined) row.extra_charges = quote.extraCharges;
   if (quote.discountAmount !== undefined) row.discount_amount = quote.discountAmount;
   if (quote.taxableAmount !== undefined) row.taxable_amount = quote.taxableAmount;
   if (quote.cgstRate !== undefined) row.cgst_rate = quote.cgstRate;
@@ -460,6 +464,7 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
     supplyDate: row.supply_date,
     placeOfSupply: row.place_of_supply,
     deliveryDate: row.delivery_date || null,
+    eventName: row.event_name || null,
     deliveryTime: row.delivery_time || null,
     deliveryLocation: row.delivery_location || null,
     supplyState: row.supply_state || null,
@@ -487,6 +492,7 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
     loadingCharges: Number(row.loading_charges || 0),
     laborCharges: Number(row.labor_charges || 0),
     otherCharges: Number(row.other_charges || 0),
+    extraCharges: Array.isArray(row.extra_charges) ? row.extra_charges : [],
     discountAmount: Number(row.discount_amount || 0),
     taxableAmount: Number(row.taxable_amount || 0),
     cgstRate: Number(row.cgst_rate || 0),
@@ -615,6 +621,7 @@ export function mapBillToRow(bill: Partial<Bill>): Record<string, any> {
   if (bill.supplyDate !== undefined) row.supply_date = bill.supplyDate;
   if (bill.placeOfSupply !== undefined) row.place_of_supply = bill.placeOfSupply;
   if (bill.deliveryDate !== undefined) row.delivery_date = bill.deliveryDate || null;
+  if (bill.eventName !== undefined) row.event_name = bill.eventName || null;
   if (bill.deliveryTime !== undefined) row.delivery_time = bill.deliveryTime || null;
   if (bill.deliveryLocation !== undefined) row.delivery_location = bill.deliveryLocation || null;
   if (bill.supplyState !== undefined) row.supply_state = bill.supplyState || null;
@@ -653,6 +660,7 @@ export function mapBillToRow(bill: Partial<Bill>): Record<string, any> {
   if (bill.loadingCharges !== undefined) row.loading_charges = bill.loadingCharges;
   if (bill.laborCharges !== undefined) row.labor_charges = bill.laborCharges;
   if (bill.otherCharges !== undefined) row.other_charges = bill.otherCharges;
+  if (bill.extraCharges !== undefined) row.extra_charges = bill.extraCharges;
   if (bill.discountAmount !== undefined) row.discount_amount = bill.discountAmount;
   if (bill.taxableAmount !== undefined) row.taxable_amount = bill.taxableAmount;
   if (bill.cgstRate !== undefined) row.cgst_rate = bill.cgstRate;

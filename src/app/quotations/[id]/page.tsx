@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useRef, use } from "react";
 import NumberInput from "@/components/ui/NumberInput";
+import { cleanExtraCharges, extraChargesTotal, otherChargeLines, type ExtraCharge } from "@/lib/extraCharges";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -113,7 +114,9 @@ export default function QuotationDetailPage({
   const [transportCharges, setTransportCharges] = useState(0);
   const [loadingCharges, setLoadingCharges] = useState(0);
   const [laborCharges, setLaborCharges] = useState(0);
-  const [otherCharges, setOtherCharges] = useState(0);
+  // Charges staff name themselves (e.g. "Generator rent"); their total is the order's other charges
+  const [extraCharges, setExtraCharges] = useState<ExtraCharge[]>([]);
+  const otherCharges = extraChargesTotal(cleanExtraCharges(extraCharges));
   const [discountAmount, setDiscountAmount] = useState(0);
   const [advanceRequired, setAdvanceRequired] = useState(0);
   const [securityDepositRequired, setSecurityDepositRequired] = useState(0);
@@ -145,7 +148,7 @@ export default function QuotationDetailPage({
     transportCharges,
     loadingCharges,
     laborCharges,
-    otherCharges,
+    extraCharges,
     discountAmount,
     advanceRequired,
     securityDepositRequired,
@@ -172,7 +175,7 @@ export default function QuotationDetailPage({
       transportCharges,
       loadingCharges,
       laborCharges,
-      otherCharges,
+      extraCharges,
       discountAmount,
       advanceRequired,
       securityDepositRequired,
@@ -312,7 +315,8 @@ export default function QuotationDetailPage({
       setTransportCharges(data.transportCharges || 0);
       setLoadingCharges(data.loadingCharges || 0);
       setLaborCharges(data.laborCharges || 0);
-      setOtherCharges(data.otherCharges || 0);
+      // Older orders have only one unnamed amount: it shows as an "Other charges" line that can be renamed
+      setExtraCharges(otherChargeLines(data).map((c, i) => ({ id: `charge-${i + 1}`, label: c.label, amount: c.amount })));
       setDiscountAmount(data.discountAmount || 0);
       setAdvanceRequired(data.advanceRequired || 0);
       setSecurityDepositRequired(data.securityDepositRequired || 0);
@@ -475,7 +479,8 @@ export default function QuotationDetailPage({
         transportCharges: Number(cur.transportCharges) || 0,
         loadingCharges: Number(cur.loadingCharges) || 0,
         laborCharges: Number(cur.laborCharges) || 0,
-        otherCharges: Number(cur.otherCharges) || 0,
+        otherCharges: extraChargesTotal(cleanExtraCharges(cur.extraCharges)),
+        extraCharges: cleanExtraCharges(cur.extraCharges),
         discountAmount: Number(cur.discountAmount) || 0,
         advanceRequired: Number(cur.advanceRequired) || 0,
         securityDepositRequired: Number(cur.securityDepositRequired) || 0,
@@ -1610,28 +1615,64 @@ export default function QuotationDetailPage({
               )}
             </div>
 
-            {/* Other Charges */}
-            <div className="flex items-center justify-between text-slate-700">
-              <span>Other Charges:</span>
-              {canEdit ? (
-                <NumberInput
-                  
-                  min={0}
-                  step="0.01"
-                  value={otherCharges || ""}
-                  onChange={(e) => {
-                    setOtherCharges(Number(e.target.value) || 0);
-                    triggerAutoSave();
-                  }}
-                  className="w-24 border border-slate-200 rounded px-2 py-0.5 text-right font-mono"
-                  placeholder="0.00"
-                />
-              ) : (
-                <span className="font-mono font-semibold text-slate-900">
-                  ₹{otherCharges.toFixed(2)}
-                </span>
-              )}
-            </div>
+            {/* Charges named by staff, e.g. "Generator rent" */}
+            {extraCharges.map((c) => (
+              <div key={c.id} className="flex items-center justify-between gap-2 text-slate-700">
+                {canEdit ? (
+                  <>
+                    <input
+                      type="text"
+                      value={c.label}
+                      maxLength={80}
+                      placeholder="Charge name"
+                      aria-label="Charge name"
+                      onChange={(e) => {
+                        setExtraCharges((list) => list.map((x) => (x.id === c.id ? { ...x, label: e.target.value } : x)));
+                        triggerAutoSave();
+                      }}
+                      className="flex-1 min-w-0 border border-slate-200 rounded px-2 py-0.5"
+                    />
+                    <NumberInput
+                      min={0}
+                      step="0.01"
+                      aria-label={`Amount for ${c.label || "this charge"}`}
+                      value={c.amount || ""}
+                      onChange={(e) => {
+                        setExtraCharges((list) => list.map((x) => (x.id === c.id ? { ...x, amount: Math.max(0, Number(e.target.value) || 0) } : x)));
+                        triggerAutoSave();
+                      }}
+                      className="w-24 border border-slate-200 rounded px-2 py-0.5 text-right font-mono"
+                      placeholder="0.00"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExtraCharges((list) => list.filter((x) => x.id !== c.id));
+                        triggerAutoSave();
+                      }}
+                      className="p-1 text-slate-400 hover:text-rose-600"
+                      aria-label={`Remove ${c.label || "this charge"}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span>{c.label}:</span>
+                    <span className="font-mono font-semibold text-slate-900">₹{Number(c.amount || 0).toFixed(2)}</span>
+                  </>
+                )}
+              </div>
+            ))}
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setExtraCharges((list) => [...list, { id: `charge-${Date.now()}`, label: "", amount: 0 }])}
+                className="inline-flex items-center gap-1 text-blue-800 hover:underline font-medium"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add a charge
+              </button>
+            )}
 
             {/* Discount */}
             <div className="flex items-center justify-between text-slate-700">

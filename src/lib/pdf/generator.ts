@@ -8,6 +8,7 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { Bill, Quotation, GatePass } from "../types";
 import { formatINR, numberToIndianWords, isGstRegistered } from "../calculations/financial";
+import { otherChargeLines } from "../extraCharges";
 
 /**
  * Place of Supply as printed in the header: the place (hall / venue / town) plus its state when the state is not
@@ -171,13 +172,7 @@ export function generateBillPDF(bill: Bill): jsPDF {
     if (item.deliveryLocation) {
       itemDesc += `\nLoc: ${item.deliveryLocation}`;
     }
-    const good = item.returnedGoodQuantity ?? item.quantityReturnedGood ?? 0;
-    const damaged = item.quantityDamaged ?? 0;
-    const missing = item.quantityMissing ?? 0;
-    const dispatched = item.dispatchedQuantity ?? item.quantity;
-    if (good > 0 || damaged > 0 || missing > 0 || (bill.status && bill.status !== "ISSUED")) {
-      itemDesc += `\n[Disp: ${dispatched} | Ret Good: ${good} | Damaged: ${damaged} | Missing: ${missing}]`;
-    }
+    // Sent / returned counts are for the godown, not the customer: they stay off the bill.
     tableRows.push([
       serialNo++,
       itemDesc,
@@ -204,8 +199,15 @@ export function generateBillPDF(bill: Bill): jsPDF {
   }
   if (bill.laborCharges > 0) {
     tableRows.push([
-      { content: "Add : Labor / Setup Charges", colSpan: 6, styles: { halign: "right" } },
+      { content: "Add : Labour / Setup Charges", colSpan: 6, styles: { halign: "right" } },
       Number(bill.laborCharges).toLocaleString("en-IN", { minimumFractionDigits: 2 }),
+    ]);
+  }
+  // Charges named by staff (e.g. "Generator rent"); older bills show one "Other charges" line
+  for (const c of otherChargeLines(bill)) {
+    tableRows.push([
+      { content: `Add : ${c.label}`, colSpan: 6, styles: { halign: "right" } },
+      c.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 }),
     ]);
   }
   if (bill.discountAmount > 0) {
@@ -574,6 +576,17 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
       { content: "Add : Loading / Unloading Charges", colSpan: 6, styles: { halign: "right" } },
       Number(quote.loadingCharges).toLocaleString("en-IN", { minimumFractionDigits: 2 }),
     ]);
+  }
+  const money = (n: number) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 });
+  const sumRow = (label: string, value: string) =>
+    tableRows.push([{ content: label, colSpan: 6, styles: { halign: "right" } }, value]);
+  if ((quote.laborCharges || 0) > 0) sumRow("Add : Labour / Setup Charges", money(quote.laborCharges));
+  for (const c of otherChargeLines(quote)) sumRow(`Add : ${c.label}`, money(c.amount));
+  if ((quote.discountAmount || 0) > 0) sumRow("Less : Discount", `-${money(quote.discountAmount)}`);
+  if (isGstRegistered(quote.taxType)) {
+    if ((quote.cgstAmount || 0) > 0) sumRow(`Add : CGST (${quote.cgstRate}%)`, money(quote.cgstAmount));
+    if ((quote.sgstAmount || 0) > 0) sumRow(`Add : SGST (${quote.sgstRate}%)`, money(quote.sgstAmount));
+    if ((quote.igstAmount || 0) > 0) sumRow(`Add : IGST (${quote.igstRate}%)`, money(quote.igstAmount));
   }
   if (quote.grandTotal > 0) {
     tableRows.push([

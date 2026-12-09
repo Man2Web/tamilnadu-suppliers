@@ -2,6 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import NumberInput from "@/components/ui/NumberInput";
+import ChargesEditor, { chargeMissingAmount } from "@/components/ui/ChargesEditor";
+import { cleanExtraCharges, extraChargesTotal, type ExtraCharge } from "@/lib/extraCharges";
+import { enterMovesToNextField } from "@/lib/utils/formKeys";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import CustomerNameInput from "@/components/ui/CustomerNameInput";
 import { useRouter } from "next/navigation";
@@ -62,6 +65,8 @@ export default function CreateQuotationPage() {
   const [supplyState, setSupplyState] = useState("");
   const [eventName, setEventName] = useState("");
   const [deliveryDate, setDeliveryDate] = useState(todayInIndia);
+  // Delivery date follows the From date until staff pick a delivery date themselves
+  const [deliveryDateTouched, setDeliveryDateTouched] = useState(false);
   const [deliveryTime, setDeliveryTime] = useState("");
   // Special rates agreed with the picked customer (productId -> rate)
   const [customerRates, setCustomerRates] = useState<Record<string, number>>({});
@@ -91,6 +96,9 @@ export default function CreateQuotationPage() {
   const [loadingCharges, setLoadingCharges] = useState(0);
   const [laborCharges, setLaborCharges] = useState(0);
   const [discountAmount, setDiscountAmount] = useState(0);
+  // Charges staff name themselves, e.g. "Generator rent"
+  const [extraCharges, setExtraCharges] = useState<ExtraCharge[]>([]);
+  const otherCharges = extraChargesTotal(cleanExtraCharges(extraCharges));
   const [advanceRequired, setAdvanceRequired] = useState(0);
   const [securityDepositRequired, setSecurityDepositRequired] = useState(0);
 
@@ -310,6 +318,7 @@ export default function CreateQuotationPage() {
     transportCharges,
     loadingCharges,
     laborCharges,
+    otherCharges,
     discountAmount,
     isInterState: interState,
   });
@@ -317,6 +326,12 @@ export default function CreateQuotationPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+
+    const noAmount = chargeMissingAmount(extraCharges);
+    if (noAmount) {
+      setFormError(`Type the amount for "${noAmount.label.trim()}", or remove that charge.`);
+      return;
+    }
 
     if (!selectedCompanyId) {
       setFormError("Choose which company the order is from.");
@@ -392,6 +407,8 @@ export default function CreateQuotationPage() {
         transportCharges: Number(transportCharges) || 0,
         loadingCharges: Number(loadingCharges) || 0,
         laborCharges: Number(laborCharges) || 0,
+        otherCharges,
+        extraCharges: cleanExtraCharges(extraCharges),
         discountAmount: Number(discountAmount) || 0,
         advanceRequired: Number(advanceRequired) || 0,
         securityDepositRequired: Number(securityDepositRequired) || 0,
@@ -421,7 +438,6 @@ export default function CreateQuotationPage() {
   const isGst = isGstRegistered(selectedCompany?.gstType);
   const productCount = lines.filter((l) => l.entryType === "product").length;
   const extrasFilled =
-    transportCharges > 0 || loadingCharges > 0 || laborCharges > 0 || discountAmount > 0 ||
     !!customerAddress || !!customerGstin || !!eventName || quotationDate !== rentalStartDate || securityDepositRequired > 0 ||
     (!!supplyState && supplyState !== selectedCompany?.state);
   const showItemHall = lines.some((l) => l.entryType === "product" && !!l.deliveryLocation);
@@ -435,7 +451,7 @@ export default function CreateQuotationPage() {
         <p className="text-sm text-slate-600 mt-1">Fill in the customer, function dates and items. Then press &ldquo;Save order&rdquo; at the bottom.</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} onKeyDown={enterMovesToNextField} className="space-y-5">
         {/* Customer */}
         <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -513,7 +529,7 @@ export default function CreateQuotationPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <label className={labelCls} htmlFor="ord-from">From date</label>
-              <input id="ord-from" type="date" value={rentalStartDate} onChange={(e) => setRentalStartDate(e.target.value)} className={fieldCls} required />
+              <input id="ord-from" type="date" value={rentalStartDate} onChange={(e) => { setRentalStartDate(e.target.value); if (!deliveryDateTouched && e.target.value) setDeliveryDate(e.target.value); }} className={fieldCls} required />
             </div>
             <div>
               <label className={labelCls} htmlFor="ord-to">To date</label>
@@ -521,7 +537,7 @@ export default function CreateQuotationPage() {
             </div>
             <div>
               <label className={labelCls} htmlFor="ord-deliv">Delivery date</label>
-              <input id="ord-deliv" type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={fieldCls} />
+              <input id="ord-deliv" type="date" value={deliveryDate} onChange={(e) => { setDeliveryDate(e.target.value); setDeliveryDateTouched(true); }} className={fieldCls} />
             </div>
             <div>
               <label className={labelCls} htmlFor="ord-time">Delivery time {optional}</label>
@@ -650,8 +666,17 @@ export default function CreateQuotationPage() {
         </section>
 
         {/* Money */}
-        <section className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-6">
+          <ChargesEditor
+            idPrefix="ord"
+            transport={{ value: transportCharges, onChange: setTransportCharges }}
+            loading={{ value: loadingCharges, onChange: setLoadingCharges }}
+            labour={{ value: laborCharges, onChange: setLaborCharges }}
+            discount={{ value: discountAmount, onChange: setDiscountAmount }}
+            extra={extraCharges}
+            onExtraChange={setExtraCharges}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-5 border-t border-slate-100">
             <div className="space-y-4">
               <h2 className="text-lg font-semibold text-slate-900">Advance to ask for</h2>
               <div>
@@ -691,6 +716,12 @@ export default function CreateQuotationPage() {
                   <dd className="tabular-nums">{formatINR(transportCharges + loadingCharges + laborCharges)}</dd>
                 </div>
               )}
+              {cleanExtraCharges(extraCharges).map((c) => (
+                <div key={c.id} className="flex justify-between gap-3">
+                  <dt className="truncate">{c.label}</dt>
+                  <dd className="tabular-nums">{formatINR(c.amount)}</dd>
+                </div>
+              ))}
               {discountAmount > 0 && (
                 <div className="flex justify-between">
                   <dt>Discount</dt>
@@ -716,7 +747,7 @@ export default function CreateQuotationPage() {
           <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-5 py-4">
             <span>
               <span className="block text-lg font-semibold text-slate-900">More details</span>
-              <span className="block text-sm text-slate-500">Function name, address, GST no., transport and other charges, discount</span>
+              <span className="block text-sm text-slate-500">Function name, address, GST no., order date, state</span>
             </span>
             <ChevronRight className="w-5 h-5 text-slate-400 transition-transform group-open:rotate-90" />
           </summary>
@@ -751,22 +782,6 @@ export default function CreateQuotationPage() {
                 ))}
               </select>
               {isGst && interState && <p className="mt-1 text-sm text-amber-800">Other state, so IGST is charged.</p>}
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="ord-transport">Transport (₹) {optional}</label>
-              <NumberInput id="ord-transport" min="0" step="0.01" value={transportCharges || ""} onChange={(e) => setTransportCharges(Number(e.target.value) || 0)} className={`${fieldCls} tabular-nums`} />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="ord-loading">Loading (₹) {optional}</label>
-              <NumberInput id="ord-loading" min="0" step="0.01" value={loadingCharges || ""} onChange={(e) => setLoadingCharges(Number(e.target.value) || 0)} className={`${fieldCls} tabular-nums`} />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="ord-labour">Labour (₹) {optional}</label>
-              <NumberInput id="ord-labour" min="0" step="0.01" value={laborCharges || ""} onChange={(e) => setLaborCharges(Number(e.target.value) || 0)} className={`${fieldCls} tabular-nums`} />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="ord-discount">Discount (₹) {optional}</label>
-              <NumberInput id="ord-discount" min="0" step="0.01" value={discountAmount || ""} onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)} className={`${fieldCls} tabular-nums`} />
             </div>
           </div>
         </details>

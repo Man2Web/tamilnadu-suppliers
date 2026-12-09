@@ -2247,10 +2247,13 @@ export default function BillWorkspacePage({
             <div className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">+{formatINR(incidentCharges)}</div>
           </div>
           <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-            <div className="text-slate-600">Transport and labour</div>
+            <div className="text-slate-600">Transport, labour and other charges</div>
             <div className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">
-              +{formatINR((bill.transportCharges || 0) + (bill.loadingCharges || 0) + (bill.laborCharges || 0))}
+              +{formatINR((bill.transportCharges || 0) + (bill.loadingCharges || 0) + (bill.laborCharges || 0) + (bill.otherCharges || 0))}
             </div>
+            {(bill.extraCharges || []).length > 0 && (
+              <div className="text-xs text-slate-500 mt-0.5">{(bill.extraCharges || []).map((c) => c.label).join(", ")}</div>
+            )}
           </div>
           <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
             <div className="text-slate-600">Advance paid</div>

@@ -1,3 +1,5 @@
+import type { ExtraCharge } from "../extraCharges";
+export type { ExtraCharge } from "../extraCharges";
 // ============================================================================
 // TAMILNADU SUPPLIERS - TYPE DEFINITIONS
 // ============================================================================
@@ -267,6 +269,8 @@ export interface Quotation {
   loadingCharges: number;
   laborCharges: number;
   otherCharges: number;
+  /** Named charges added by staff; their total is otherCharges */
+  extraCharges?: ExtraCharge[];
   discountAmount: number;
   taxableAmount: number;
   cgstRate: number;
@@ -431,6 +435,8 @@ export interface Bill {
   loadingCharges: number;
   laborCharges: number;
   otherCharges: number;
+  /** Named charges added by staff; their total is otherCharges */
+  extraCharges?: ExtraCharge[];
   discountAmount: number;
   taxableAmount: number;
   cgstRate: number;

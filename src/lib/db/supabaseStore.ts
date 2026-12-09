@@ -3,6 +3,7 @@
 // Supabase PostgreSQL is the SINGLE SOURCE OF TRUTH for all application data
 // ============================================================================
 
+import { cleanExtraCharges, extraChargesTotal } from "../extraCharges";
 import bcrypt from "bcryptjs";
 import { friendlyDbError } from "./friendlyError";
 import crypto from "crypto";
@@ -807,7 +808,9 @@ export class SupabaseStore {
     const transport = Number(data.transportCharges || 0);
     const loading = Number(data.loadingCharges || 0);
     const labor = Number(data.laborCharges || 0);
-    const other = Number(data.otherCharges || 0);
+    // Named charges typed by staff; their total is the "other charges" amount
+    const extraCharges = cleanExtraCharges(data.extraCharges);
+    const other = extraCharges.length > 0 ? extraChargesTotal(extraCharges) : Number(data.otherCharges || 0);
     const discount = Number(data.discountAmount || 0);
 
     const isInterState = isInterStateSupply(company.state, data.supplyState);
@@ -857,6 +860,7 @@ export class SupabaseStore {
       placeOfSupply: data.placeOfSupply || company.placeOfSupply,
       supplyState: data.supplyState || null,
       deliveryDate: data.deliveryDate || null,
+      eventName: String(data.eventName || "").trim() || null,
       deliveryTime: data.deliveryTime || null,
       deliveryLocation: data.deliveryLocation || null,
       rentalStartDate,
@@ -870,6 +874,7 @@ export class SupabaseStore {
       loadingCharges: loading,
       laborCharges: labor,
       otherCharges: other,
+      extraCharges,
       discountAmount: discount,
       taxableAmount: financials.taxableAmount,
       cgstRate: financials.cgstRate,
@@ -1086,6 +1091,15 @@ export class SupabaseStore {
           throw new Error(friendlyDbError("inserting quotation items", insertErr));
         }
       }
+    }
+
+    if (Array.isArray(updates.extraCharges)) {
+      const extraCharges = cleanExtraCharges(updates.extraCharges);
+      updates = {
+        ...updates,
+        extraCharges,
+        otherCharges: extraCharges.length > 0 ? extraChargesTotal(extraCharges) : Number(updates.otherCharges ?? 0),
+      };
     }
 
     // Totals are always derived on the server from the lines and charges; the page never sends them, and a stale
@@ -1672,7 +1686,9 @@ export class SupabaseStore {
     const transport = Number(data.transportCharges || 0);
     const loading = Number(data.loadingCharges || 0);
     const labor = Number(data.laborCharges || 0);
-    const other = Number(data.otherCharges || 0);
+    // Named charges typed by staff; their total is the "other charges" amount
+    const extraCharges = cleanExtraCharges(data.extraCharges);
+    const other = extraCharges.length > 0 ? extraChargesTotal(extraCharges) : Number(data.otherCharges || 0);
     const discount = Number(data.discountAmount || 0);
 
     const isInterState = isInterStateSupply(company.state, data.supplyState);
@@ -1720,6 +1736,7 @@ export class SupabaseStore {
       placeOfSupply: data.placeOfSupply || company.placeOfSupply,
       supplyState: data.supplyState || null,
       deliveryDate: data.deliveryDate || null,
+      eventName: String(data.eventName || "").trim() || null,
       deliveryTime: data.deliveryTime || null,
       deliveryLocation: data.deliveryLocation || null,
       rentalStartDate,
@@ -1739,6 +1756,7 @@ export class SupabaseStore {
       loadingCharges: loading,
       laborCharges: labor,
       otherCharges: other,
+      extraCharges,
       discountAmount: discount,
       taxableAmount: financials.taxableAmount,
       cgstRate: financials.cgstRate,
@@ -1996,6 +2014,7 @@ export class SupabaseStore {
       loadingCharges: quote.loadingCharges,
       laborCharges: quote.laborCharges,
       otherCharges: quote.otherCharges,
+      extraCharges: quote.extraCharges || [],
       discountAmount: quote.discountAmount,
       advancePaid: opts?.advancePaid !== undefined ? Number(opts.advancePaid) : (opts?.advanceAmount !== undefined ? Number(opts.advanceAmount) : (quote.advanceRequired || 0)),
       paymentMethod: opts?.paymentMethod || "CASH",
@@ -2003,6 +2022,7 @@ export class SupabaseStore {
       placeOfSupply: quote.placeOfSupply,
       supplyState: quote.supplyState || null,
       deliveryDate: quote.deliveryDate || null,
+      eventName: quote.eventName || null,
       deliveryTime: quote.deliveryTime || null,
       deliveryLocation: quote.deliveryLocation || null,
       sourceQuotationId: quote.id,
@@ -2117,6 +2137,13 @@ export class SupabaseStore {
     if (payload.deliveryLocation) {
       updates.placeOfSupply = payload.deliveryLocation;
       updates.deliveryLocation = payload.deliveryLocation;
+    }
+    // The bill page's "Event name" and "Delivery date" boxes (these were sent but never saved, so they snapped back)
+    if (payload.eventName !== undefined) updates.eventName = String(payload.eventName || "").trim() || null;
+    if (payload.deliveryDate !== undefined) {
+      const d = String(payload.deliveryDate || "").trim();
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error("Delivery date is not a valid date.");
+      updates.deliveryDate = d || null;
     }
 
     const rawLines = payload.documentLines || payload.items;
