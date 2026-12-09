@@ -1,51 +1,19 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+// Make bill: the one place to finish a returned rental.
+// Type the Bill Entry No. -> record what came back -> see / print the final bill and take payment.
+
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import {
-  AlertTriangle,
-  Ban,
-  Calendar,
-  CreditCard,
-  ExternalLink,
-  Loader2,
-  MapPin,
-  Printer,
-  Receipt,
-  Search,
-  User,
-} from "lucide-react";
-import type { Bill } from "@/lib/types";
-import { formatINR } from "@/lib/calculations/financial";
+import { AlertTriangle, CheckCircle2, Loader2, Search } from "lucide-react";
+import type { Bill, GatePass } from "@/lib/types";
 import { useAuth } from "@/lib/auth/AuthContext";
-
-const BILL_STATUS: Record<string, { label: string; cls: string }> = {
-  DRAFT: { label: "Draft", cls: "bg-slate-100 text-slate-700 border-slate-200" },
-  ISSUED: { label: "Issued", cls: "bg-blue-50 text-blue-700 border-blue-200" },
-  ACTIVE: { label: "Issued", cls: "bg-blue-50 text-blue-700 border-blue-200" },
-  OUT_ON_RENT: { label: "Out on rent", cls: "bg-amber-50 text-amber-700 border-amber-200" },
-  PARTIALLY_RETURNED: { label: "Partly returned", cls: "bg-orange-50 text-orange-700 border-orange-200" },
-  RETURN_INSPECTION: { label: "Return check", cls: "bg-purple-50 text-purple-700 border-purple-200" },
-  PENDING_SETTLEMENT: { label: "Pending settlement", cls: "bg-yellow-50 text-yellow-800 border-yellow-300" },
-  CLOSED: { label: "Closed", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  SETTLED: { label: "Settled", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  PAID: { label: "Paid", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  CANCELLED: { label: "Cancelled", cls: "bg-rose-50 text-rose-700 border-rose-200" },
-};
-
-function StatusBadge({ status }: { status: string }) {
-  const s = BILL_STATUS[status] || { label: status, cls: "bg-slate-100 text-slate-700 border-slate-200" };
-  return <span className={`text-2xs px-2 py-0.5 rounded-full font-semibold border ${s.cls}`}>{s.label}</span>;
-}
-
-/** "07:30" -> "7:30 AM" */
-function formatTime12(value?: string | null): string {
-  const m = /^(\d{1,2}):(\d{2})/.exec(value || "");
-  if (!m) return value || "";
-  const h = Number(m[1]);
-  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
-}
+import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import BillSummary from "@/components/makebill/BillSummary";
+import ReturnsForm, { buildOutRows, type OutRow } from "@/components/makebill/ReturnsForm";
+import FinalBill from "@/components/makebill/FinalBill";
+import { StatusBadge, card, primaryBtn, secondaryBtn, stageOf } from "@/components/makebill/shared";
 
 const norm = (v: unknown) => String(v ?? "").toLowerCase().trim();
 
@@ -61,17 +29,27 @@ function findBill(text: string, bills: Bill[]): Bill | null {
   return any.length === 1 ? any[0] : null;
 }
 
-async function fetchBillDetail(id: string): Promise<Bill> {
-  const res = await fetch(`/api/bills/${id}`, { credentials: "include" });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Could not open this bill.");
-  return data as Bill;
-}
+const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
+
+type Detail = {
+  bill: Bill;
+  /** Lines still out (only loaded while goods are out). */
+  outRows: OutRow[] | null;
+  /** How many lines were sent out in total (0 = no dispatch record found). */
+  sentLines: number;
+  outRowsError: string | null;
+  /** Goes up on every load so the returns table starts fresh with the new numbers. */
+  version: number;
+};
 
 function MakeBill() {
   const searchParams = useSearchParams();
   const [initialNo] = useState(() => searchParams.get("no") || "");
-  const { isSuperAdmin, hasPermission } = useAuth();
+  const { hasPermission, loading: authLoading, fetchWithAuth } = useAuth();
+  const canView = ROUTE_PERMISSIONS.billRead.some((p) => hasPermission(p));
+  const canSaveReturns = ROUTE_PERMISSIONS.returnsProcess.some((p) => hasPermission(p));
+  const canPrint = ROUTE_PERMISSIONS.billPdf.some((p) => hasPermission(p));
+  const canTakePayment = hasPermission("payments:record");
 
   const [bills, setBills] = useState<Bill[]>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -81,19 +59,69 @@ function MakeBill() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [highlight, setHighlight] = useState(0);
 
-  const [selected, setSelected] = useState<Bill | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
   const [detailLoading, setDetailLoading] = useState(Boolean(initialNo));
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Only the latest lookup may change the screen (an older, slower one is dropped).
+  const requestRef = useRef(0);
+
+  /** Loads the full bill, and while goods are out, what is still out. `quiet` keeps the current screen while reloading. */
+  const loadDetail = useCallback(
+    async (id: string, quiet = false): Promise<Bill | null> => {
+      const req = ++requestRef.current;
+      if (!quiet) {
+        setDetailLoading(true);
+        setDetailError(null);
+      }
+      try {
+        const res = await fetchWithAuth(`/api/bills/${id}`);
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 403) throw new Error("You do not have permission to open this bill.");
+        if (!res.ok) throw new Error(data.error || "Could not open this bill.");
+        const bill = data as Bill;
+
+        let outRows: OutRow[] | null = null;
+        let sentLines = 0;
+        let outRowsError: string | null = null;
+        if (stageOf(bill) === "returns") {
+          try {
+            const gpRes = await fetchWithAuth("/api/operations/gate-passes");
+            const gpData = await gpRes.json().catch(() => null);
+            if (gpRes.status === 403) throw new Error("You do not have permission to see the goods sent for this bill.");
+            if (!gpRes.ok) throw new Error(gpData?.error || "Could not load the goods sent for this bill.");
+            const gatePasses: GatePass[] = Array.isArray(gpData) ? gpData : gpData?.gatePasses || [];
+            ({ rows: outRows, sentLines } = buildOutRows(bill, gatePasses));
+          } catch (e) {
+            outRowsError = errorText(e, "Could not load the goods sent for this bill.");
+          }
+        }
+
+        if (req !== requestRef.current) return null;
+        setDetail((prev) => ({ bill, outRows, sentLines, outRowsError, version: (prev?.version ?? 0) + 1 }));
+        setBills((prev) => prev.map((b) => (b.id === bill.id ? { ...b, status: bill.status } : b)));
+        return bill;
+      } catch (e) {
+        if (req !== requestRef.current) return null;
+        if (!quiet) setDetail(null);
+        setDetailError(errorText(e, "Could not open this bill."));
+        return null;
+      } finally {
+        if (req === requestRef.current) setDetailLoading(false);
+      }
+    },
+    [fetchWithAuth]
+  );
 
   useEffect(() => {
     let ignore = false;
-    fetch("/api/bills", { credentials: "include" })
+    fetchWithAuth("/api/bills")
       .then(async (res) => {
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error || "Could not load bills.");
         return (Array.isArray(data) ? data : []) as Bill[];
       })
-      .then(async (list) => {
+      .then((list) => {
         if (ignore) return;
         setBills(list);
         setListLoading(false);
@@ -104,27 +132,24 @@ function MakeBill() {
           setDetailError(`No bill found with number "${initialNo}".`);
           return;
         }
-        const full = await fetchBillDetail(match.id);
-        if (ignore) return;
-        setQuery(full.billNumber);
-        setSelected(full);
-        setDetailLoading(false);
+        setQuery(match.billNumber);
+        loadDetail(match.id);
       })
-      .catch((e: Error) => {
+      .catch((e: unknown) => {
         if (ignore) return;
-        setListError(e.message);
+        setListError(errorText(e, "Could not load bills."));
         setListLoading(false);
         setDetailLoading(false);
       });
     return () => {
       ignore = true;
     };
-  }, [initialNo]);
+  }, [initialNo, fetchWithAuth, loadDetail]);
 
   const suggestions = useMemo(() => {
     const q = norm(query);
     if (!q) return [] as Bill[];
-    const scored = bills
+    return bills
       .map((b) => {
         const no = norm(b.billNumber);
         let score = -1;
@@ -135,8 +160,9 @@ function MakeBill() {
         return { b, score };
       })
       .filter((x) => x.score >= 0)
-      .sort((a, b) => a.score - b.score || String(b.b.billDate).localeCompare(String(a.b.billDate)));
-    return scored.slice(0, 8).map((x) => x.b);
+      .sort((a, b) => a.score - b.score || String(b.b.billDate).localeCompare(String(a.b.billDate)))
+      .slice(0, 8)
+      .map((x) => x.b);
   }, [bills, query]);
 
   const recentBills = useMemo(
@@ -150,18 +176,9 @@ function MakeBill() {
   const openBill = async (bill: Bill) => {
     setQuery(bill.billNumber);
     setShowSuggestions(false);
-    setDetailError(null);
-    setDetailLoading(true);
-    try {
-      const full = await fetchBillDetail(bill.id);
-      setSelected(full);
-      window.history.replaceState(null, "", `/bills/make?no=${encodeURIComponent(full.billNumber)}`);
-    } catch (e: any) {
-      setSelected(null);
-      setDetailError(e.message);
-    } finally {
-      setDetailLoading(false);
-    }
+    setNotice(null);
+    const full = await loadDetail(bill.id);
+    if (full) window.history.replaceState(null, "", `/bills/make?no=${encodeURIComponent(full.billNumber)}`);
   };
 
   const searchNow = () => {
@@ -173,7 +190,8 @@ function MakeBill() {
     if (match) {
       openBill(match);
     } else if (query.trim()) {
-      setSelected(null);
+      setDetail(null);
+      setNotice(null);
       setShowSuggestions(true);
       setDetailError(
         suggestions.length > 1
@@ -199,26 +217,46 @@ function MakeBill() {
     }
   };
 
-  const canRecordPayment = isSuperAdmin || hasPermission("payments:record");
+  const onReturnsSaved = async () => {
+    if (!detail) return;
+    setNotice("Saved. Returned goods recorded.");
+    await loadDetail(detail.bill.id, true);
+  };
+
+  // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
+  if (authLoading) return <div className="py-12 text-center text-sm text-slate-500">Loading…</div>;
+
+  if (!canView) {
+    return (
+      <div className="max-w-3xl mx-auto p-6 bg-amber-50 border border-amber-200 rounded-xl text-base text-amber-800">
+        You do not have permission to open bills.
+      </div>
+    );
+  }
+
+  const bill = detail?.bill;
+  const stage = bill ? stageOf(bill) : null;
 
   return (
-    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
+    <div className="space-y-5 max-w-[1200px] mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
-          <Receipt className="w-5 h-5 text-indigo-600" />
-          Make Bill
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">Type the bill entry number to see the full bill, print it or take payment.</p>
+        <h1 className="text-2xl font-semibold text-slate-900">Make bill</h1>
+        <p className="text-sm text-slate-600 mt-1">
+          When goods come back, type the Bill Entry No. Record what came back, then print the bill and take payment.
+        </p>
       </div>
 
-      {/* Bill number entry */}
-      <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-xs space-y-3">
-        <label htmlFor="bill-entry-no" className="block text-xs font-semibold text-slate-700">
+      {/* Bill Entry No. */}
+      <section className={card}>
+        <label htmlFor="bill-entry-no" className="block text-base font-medium text-slate-900">
           Bill Entry No.
         </label>
-        <div className="flex flex-col sm:flex-row gap-2">
+        <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="relative flex-1">
-            <Search className="w-5 h-5 text-slate-500 absolute left-3 top-3.5" />
+            <Search
+              className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.75}
+            />
             <input
               id="bill-entry-no"
               type="text"
@@ -234,17 +272,18 @@ function MakeBill() {
               onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
               onKeyDown={onKeyDown}
-              placeholder="e.g. TNS-2026-27/0001 or just 0001"
+              placeholder="e.g. 0001"
               role="combobox"
               aria-expanded={showSuggestions && suggestions.length > 0}
               aria-controls="bill-suggestions"
-              className="w-full pl-11 pr-3 py-3 bg-white border-2 border-slate-300 focus:border-indigo-500 rounded-xl text-lg font-mono font-semibold text-slate-900 focus:outline-none"
+              aria-autocomplete="list"
+              className="w-full h-12 pl-11 pr-3 bg-white border border-slate-300 rounded-lg text-xl font-mono font-medium text-slate-900 tabular-nums focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
             />
             {showSuggestions && suggestions.length > 0 && (
               <ul
                 id="bill-suggestions"
                 role="listbox"
-                className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden text-xs"
+                className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden text-sm"
               >
                 {suggestions.map((b, i) => (
                   <li key={b.id} role="option" aria-selected={i === highlight}>
@@ -252,54 +291,54 @@ function MakeBill() {
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => openBill(b)}
-                      className={`w-full text-left px-3 py-2 flex items-center justify-between gap-3 ${
-                        i === highlight ? "bg-indigo-50" : "hover:bg-slate-50"
+                      className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                        i === highlight ? "bg-blue-50" : "hover:bg-slate-50"
                       }`}
                     >
                       <span className="min-w-0">
-                        <span className="font-mono font-semibold text-slate-900">{b.billNumber}</span>
-                        <span className="text-slate-500"> · {b.customerName}</span>
-                        {b.customerPhone && <span className="text-slate-500"> · {b.customerPhone}</span>}
+                        <span className="font-mono font-medium text-slate-900 tabular-nums">{b.billNumber}</span>
+                        <span className="text-slate-600"> · {b.customerName}</span>
+                        {b.customerPhone && <span className="text-slate-500 tabular-nums"> · {b.customerPhone}</span>}
                       </span>
-                      <span className="flex items-center gap-2 shrink-0">
-                        <span className="text-slate-500 font-mono">{b.billDate}</span>
-                        <StatusBadge status={b.status} />
-                      </span>
+                      <StatusBadge status={b.status} />
                     </button>
                   </li>
                 ))}
               </ul>
             )}
           </div>
-          <button
-            type="button"
-            onClick={searchNow}
-            disabled={listLoading}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm disabled:opacity-60"
-          >
-            {listLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-            Show Bill
+          <button type="button" onClick={searchNow} disabled={listLoading} className={primaryBtn}>
+            {listLoading ? (
+              <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />
+            ) : (
+              <Search className="w-5 h-5" strokeWidth={1.75} />
+            )}
+            Find bill
           </button>
         </div>
 
-        {listError && <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">{listError}</div>}
+        {listError && (
+          <div role="alert" className="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-lg text-sm text-rose-800">
+            {listError}
+          </div>
+        )}
         {detailError && (
-          <div className="p-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          <div role="alert" className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900 flex items-center gap-2">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" strokeWidth={1.75} />
             {detailError}
           </div>
         )}
 
-        {!selected && !detailLoading && recentBills.length > 0 && (
-          <div className="text-xs">
-            <div className="text-slate-500 font-semibold mb-1.5">Recent bills</div>
-            <div className="flex flex-wrap gap-1.5">
+        {!detail && !detailLoading && recentBills.length > 0 && (
+          <div className="mt-4">
+            <div className="text-sm text-slate-600 mb-2">Recent bills</div>
+            <div className="flex flex-wrap gap-2">
               {recentBills.map((b) => (
                 <button
                   key={b.id}
                   type="button"
                   onClick={() => openBill(b)}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 font-mono text-slate-700"
+                  className="h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 font-mono text-sm text-slate-800 tabular-nums transition-colors"
                   title={b.customerName}
                 >
                   {b.billNumber}
@@ -308,217 +347,91 @@ function MakeBill() {
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       {detailLoading && (
-        <div className="p-8 text-center text-slate-500 text-sm flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" /> Opening bill…
+        <div className="py-10 text-center text-base text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} /> Opening bill…
         </div>
       )}
 
-      {selected && !detailLoading && <BillSummary bill={selected} canRecordPayment={canRecordPayment} />}
-    </div>
-  );
-}
+      {bill && detail && !detailLoading && (
+        <>
+          <BillSummary bill={bill} />
 
-function BillSummary({ bill, canRecordPayment }: { bill: Bill; canRecordPayment: boolean }) {
-  const isCancelled = bill.status === "CANCELLED";
-  const notSentYet = !bill.totalDispatched && ["DRAFT", "ISSUED", "ACTIVE", "CANCELLED"].includes(String(bill.status));
-  const lines = ((bill.items && bill.items.length > 0 ? bill.items : bill.documentLines) || []).filter(
-    (l: any) => l.entryType !== "note"
-  ) as any[];
-  const paid = Number(bill.amountPaid ?? (bill as any).paidAmount ?? 0);
-  const balance = Number(bill.balanceDue ?? 0);
-
-  const qty = (l: any) => {
-    if (notSentYet) return { sent: 0, good: 0, damaged: 0, missing: 0, out: 0 };
-    const sent = Number(l.dispatchedQuantity ?? l.quantity ?? 0);
-    const good = Number(l.quantityReturnedGood ?? l.returnedGoodQuantity ?? 0);
-    const damaged = Number(l.quantityDamaged ?? 0);
-    const missing = Number(l.quantityMissing ?? 0);
-    const out = Math.max(0, sent - good - damaged - missing);
-    return { sent, good, damaged, missing, out };
-  };
-
-  return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-      {/* Header */}
-      <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-lg font-semibold font-mono text-slate-900">{bill.billNumber}</h2>
-            <StatusBadge status={bill.status} />
-            {bill.isOverdue && !isCancelled && (
-              <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-rose-50 text-rose-700 border-rose-200">
-                Overdue
-              </span>
-            )}
-          </div>
-          <div className="text-xs text-slate-500 mt-0.5">
-            Bill date <span className="font-mono text-slate-700">{bill.billDate}</span>
-            {bill.companySnapshot?.displayName ? ` · ${bill.companySnapshot.displayName}` : ""}
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2 text-xs">
-          <Link
-            href={`/bills/${bill.id}`}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
-          >
-            <ExternalLink className="w-3.5 h-3.5" /> Open bill
-          </Link>
-          <a
-            href={`/api/documents/bill/${bill.id}/pdf`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold border border-slate-300"
-          >
-            <Printer className="w-3.5 h-3.5" /> Print final bill
-          </a>
-          {canRecordPayment && !isCancelled && balance > 0 && (
-            <Link
-              href={`/bills/${bill.id}#payments`}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+          {notice && (
+            <div
+              role="status"
+              className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-base text-emerald-800 flex items-center gap-2"
             >
-              <CreditCard className="w-3.5 h-3.5" /> Record payment
-            </Link>
-          )}
-        </div>
-      </div>
-
-      {isCancelled && (
-        <div className="mx-4 mt-4 p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-900 flex items-start gap-2">
-          <Ban className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold">This bill is cancelled.</div>
-            <div>
-              Reason: {bill.cancelReason || "not recorded"}
-              {bill.cancelledBy ? ` · by ${bill.cancelledBy}` : ""}
-              {bill.cancelledAt ? ` · ${new Date(bill.cancelledAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+              {notice}
             </div>
-          </div>
-        </div>
+          )}
+
+          {stage === "cancelled" && (
+            <section className={card}>
+              <p className="text-lg font-medium text-rose-700">This bill is cancelled.</p>
+              <p className="text-base text-slate-700 mt-1">Reason: {bill.cancelReason || "not written"}</p>
+            </section>
+          )}
+
+          {stage === "not-sent" && (
+            <section className={card}>
+              <p className="text-lg font-medium text-slate-900">Goods for this bill have not been sent yet.</p>
+              <p className="text-base text-slate-600 mt-1">
+                Send the goods from the bill page first. Come back here when the goods return.
+              </p>
+              <Link href={`/bills/${bill.id}`} className={`${primaryBtn} mt-4`}>
+                Open bill page
+              </Link>
+            </section>
+          )}
+
+          {stage === "returns" && detail.outRowsError && (
+            <section className={card}>
+              <div role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-base text-rose-800">
+                {detail.outRowsError}
+              </div>
+              <button type="button" onClick={() => loadDetail(bill.id)} className={`${secondaryBtn} mt-4`}>
+                Try again
+              </button>
+            </section>
+          )}
+
+          {stage === "returns" && detail.outRows && detail.outRows.length > 0 && (
+            <ReturnsForm
+              key={`${bill.id}:${detail.version}`}
+              bill={bill}
+              rows={detail.outRows}
+              canSave={canSaveReturns}
+              onSaved={onReturnsSaved}
+            />
+          )}
+
+          {stage === "returns" && detail.outRows && detail.sentLines === 0 && (
+            <section className={card}>
+              <p className="text-lg font-medium text-slate-900">The list of goods sent for this bill was not found.</p>
+              <p className="text-base text-slate-600 mt-1">Open the bill page to check what was sent on this bill.</p>
+              <Link href={`/bills/${bill.id}`} className={`${primaryBtn} mt-4`}>
+                Open bill page
+              </Link>
+            </section>
+          )}
+
+          {(stage === "final" ||
+            (stage === "returns" && detail.outRows && detail.outRows.length === 0 && detail.sentLines > 0)) && (
+            <FinalBill bill={bill} canPrint={canPrint} canTakePayment={canTakePayment} />
+          )}
+        </>
       )}
-
-      {/* Details */}
-      <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-slate-500 font-medium flex items-center gap-1">
-            <User className="w-3.5 h-3.5" /> Customer
-          </div>
-          <div className="text-sm font-semibold text-slate-900 mt-1">{bill.customerName}</div>
-          {bill.customerPhone && <div className="text-slate-600 font-mono">{bill.customerPhone}</div>}
-          {bill.customerAddress && <div className="text-slate-500 text-xs mt-0.5">{bill.customerAddress}</div>}
-        </div>
-        <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-slate-500 font-medium flex items-center gap-1">
-            <MapPin className="w-3.5 h-3.5" /> Place of Supply
-          </div>
-          <div className="font-semibold text-slate-900 mt-1">{bill.placeOfSupply || "—"}</div>
-          <div className="text-slate-500 mt-0.5">State: {bill.supplyState || "Same state as company"}</div>
-        </div>
-        <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-slate-500 font-medium flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5" /> Delivery
-          </div>
-          <div className="font-semibold text-slate-900 mt-1 font-mono">{bill.deliveryDate || "—"}</div>
-          {bill.deliveryTime && <div className="text-slate-600">at {formatTime12(bill.deliveryTime)}</div>}
-        </div>
-        <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-          <div className="text-slate-500 font-medium">Rental period</div>
-          <div className="font-mono text-slate-900 mt-1">
-            {bill.rentalStartDate || "—"} → {bill.rentalEndDate || bill.expectedReturnDate || "—"}
-          </div>
-          <div className="text-slate-500 mt-0.5">
-            {bill.rentalDays ? `${bill.rentalDays} day(s)` : ""}
-            {bill.actualReturnDate ? ` · returned ${bill.actualReturnDate}` : ""}
-          </div>
-        </div>
-      </div>
-
-      {/* Items */}
-      <div className="px-4 pb-4">
-        {notSentYet && !isCancelled && <div className="text-xs text-slate-500 mb-1.5">Goods have not been sent out yet.</div>}
-        <div className="overflow-x-auto border border-slate-200 rounded-lg">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 text-2xs text-slate-500">
-              <tr>
-                <th className="py-2 px-3">Item</th>
-                <th className="py-2 px-3 text-right">Qty</th>
-                <th className="py-2 px-3 text-right">Days</th>
-                <th className="py-2 px-3 text-right">Rate</th>
-                <th className="py-2 px-3 text-right">Amount</th>
-                <th className="py-2 px-3 text-right">Sent</th>
-                <th className="py-2 px-3 text-right">Returned</th>
-                <th className="py-2 px-3 text-right">Damaged</th>
-                <th className="py-2 px-3 text-right">Missing</th>
-                <th className="py-2 px-3 text-right">Still out</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {lines.length === 0 && (
-                <tr>
-                  <td colSpan={10} className="py-4 text-center text-slate-500">
-                    No items on this bill.
-                  </td>
-                </tr>
-              )}
-              {lines.map((l) => {
-                const q = qty(l);
-                return (
-                  <tr key={l.id}>
-                    <td className="py-2 px-3 font-semibold text-slate-800">
-                      {l.itemName}
-                      {l.sizeSpec ? <span className="text-slate-500 font-normal"> ({l.sizeSpec})</span> : null}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono">{l.quantity}</td>
-                    <td className="py-2 px-3 text-right font-mono">{l.days ?? "—"}</td>
-                    <td className="py-2 px-3 text-right font-mono">{formatINR(Number(l.unitPrice || 0))}</td>
-                    <td className="py-2 px-3 text-right font-mono">{formatINR(Number(l.amount || 0))}</td>
-                    <td className="py-2 px-3 text-right font-mono">{q.sent}</td>
-                    <td className="py-2 px-3 text-right font-mono text-emerald-700">{q.good}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${q.damaged ? "text-amber-700 font-semibold" : ""}`}>{q.damaged}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${q.missing ? "text-rose-700 font-semibold" : ""}`}>{q.missing}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${q.out ? "text-indigo-700 font-semibold" : ""}`}>{q.out}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Totals */}
-      <div className="px-4 pb-4 flex justify-end">
-        <dl className="w-full sm:w-80 text-xs space-y-1">
-          <div className="flex justify-between">
-            <dt className="text-slate-500">Taxable amount</dt>
-            <dd className="font-mono">{formatINR(Number(bill.taxableAmount ?? bill.subtotal ?? 0))}</dd>
-          </div>
-          <div className="flex justify-between">
-            <dt className="text-slate-500">GST</dt>
-            <dd className="font-mono">{formatINR(Number(bill.totalTax ?? 0))}</dd>
-          </div>
-          <div className="flex justify-between text-sm font-semibold border-t border-slate-200 pt-1">
-            <dt>Grand total</dt>
-            <dd className="font-mono">{formatINR(Number(bill.grandTotal ?? 0))}</dd>
-          </div>
-          <div className="flex justify-between">
-            <dt className="text-slate-500">Paid</dt>
-            <dd className="font-mono text-emerald-700">{formatINR(paid)}</dd>
-          </div>
-          <div className={`flex justify-between text-sm font-semibold ${balance > 0 ? "text-rose-700" : "text-emerald-700"}`}>
-            <dt>Balance</dt>
-            <dd className="font-mono">{formatINR(balance)}</dd>
-          </div>
-        </dl>
-      </div>
     </div>
   );
 }
 
 export default function MakeBillPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center text-slate-500 text-sm">Loading…</div>}>
+    <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Loading…</div>}>
       <MakeBill />
     </Suspense>
   );

@@ -61,14 +61,15 @@ const MENU: TopItem[] = [
     name: "Home",
     icon: Home,
     activeOn: [
-      "/dashboard", "/admin", "/companies", "/settings", "/inventory", "/purchases", "/vendors",
+      "/dashboard", "/overview", "/admin", "/companies", "/settings", "/inventory", "/purchases", "/vendors",
       "/customers", "/gst-search", "/eway-bills", "/records", "/operations", "/reports", "/my-account",
     ],
     groups: [
       {
-        title: "Home & Admin",
+        title: "Home and admin",
         links: [
-          { name: "Dashboard", href: "/dashboard", anyOf: ["dashboard:view"] },
+          { name: "Home", href: "/dashboard", anyOf: [] },
+          { name: "Business overview", href: "/overview", anyOf: ["dashboard:view"] },
           { name: "Login Activity", href: "/admin/sessions", anyOf: ["users:manage"] },
           { name: "Account Management", href: "/admin/users", anyOf: ["users:manage"] },
           { name: "Company Management", href: "/companies", anyOf: ["companies:manage"] },
@@ -76,19 +77,19 @@ const MENU: TopItem[] = [
         ],
       },
       {
-        title: "Stock & Purchase",
+        title: "Stock and purchase",
         links: [
           { name: "Stock Entry", href: "/inventory/stock-entry", anyOf: ["products:edit", "products:write", "stock:adjust"] },
           { name: "Stock Availability", href: "/inventory/availability", anyOf: ["inventory:availability"] },
           { name: "Purchase Entry (with photos)", href: "/purchases", anyOf: ["products:view", "products:edit", "inventory:availability"] },
           { name: "Vendor List", href: "/vendors", anyOf: ["products:view", "products:edit", "inventory:availability"] },
-          { name: "Products Master", href: "/inventory/products", anyOf: ["products:view"] },
+          { name: "Products", href: "/inventory/products", anyOf: ["products:view"] },
         ],
       },
       {
-        title: "Customers & GST",
+        title: "Customers and GST",
         links: [
-          { name: "Customer Master", href: "/customers", anyOf: ["customers:view"] },
+          { name: "Customers", href: "/customers", anyOf: ["customers:view"] },
           { name: "Regular Customer Rates", href: "/customers/rates", anyOf: ["customers:view", "customers:edit"] },
           { name: "GST Search", href: "/gst-search", anyOf: ["customers:view", "customers:create", "quotations:create", "bills:create"] },
           { name: "E-way Bill Entry", href: "/eway-bills", anyOf: ["bills:view", "bills:create", "bills:amend"] },
@@ -98,10 +99,10 @@ const MENU: TopItem[] = [
         title: "Records",
         links: [
           { name: "Import Old Records", href: "/records/import", anyOf: ["bills:create"] },
-          { name: "Payments & Deposits", href: "/finance/payments", anyOf: ["payments:record"] },
-          { name: "Gate Passes & Dispatch", href: "/operations/gate-passes", anyOf: ["bills:view"] },
-          { name: "Returns & Damages", href: "/operations/returns", anyOf: ["returns:process"] },
-          { name: "Reports & Registers", href: "/reports", anyOf: ["bills:view"] },
+          { name: "Payments and deposits", href: "/finance/payments", anyOf: ["payments:record"] },
+          { name: "Gate passes", href: "/operations/gate-passes", anyOf: ["bills:view"] },
+          { name: "Returns and damages", href: "/operations/returns", anyOf: ["returns:process"] },
+          { name: "Reports", href: "/reports", anyOf: ["bills:view"] },
         ],
       },
     ],
@@ -115,10 +116,10 @@ const MENU: TopItem[] = [
       {
         title: "Bill Entry",
         links: [
-          { name: "New Bill Entry", href: "/bills/create", anyOf: ["bills:create"], hint: "Ctrl+B" },
-          { name: "All Bill Entries", href: "/bills", anyOf: BILL_VIEW },
+          { name: "New bill entry", href: "/bills/create", anyOf: ["bills:create"], hint: "Ctrl+B" },
+          { name: "All bill entries", href: "/bills", anyOf: BILL_VIEW },
           { name: "Attachments", href: "/bills/attachments", anyOf: BILL_VIEW },
-          { name: "Cancelled Bills", href: "/bills/cancelled", anyOf: BILL_VIEW },
+          { name: "Cancelled bills", href: "/bills/cancelled", anyOf: BILL_VIEW },
         ],
       },
     ],
@@ -134,8 +135,8 @@ const MENU: TopItem[] = [
         title: "Orders",
         links: [
           { name: "Order List", href: "/orders", anyOf: QUOTE_VIEW },
-          { name: "New Order / Quotation", href: "/quotations/create", anyOf: ["quotations:create"], hint: "Ctrl+Q" },
-          { name: "All Quotations", href: "/quotations", anyOf: QUOTE_VIEW },
+          { name: "New order", href: "/quotations/create", anyOf: ["quotations:create"], hint: "Ctrl+Q" },
+          { name: "All orders (quotations)", href: "/quotations", anyOf: QUOTE_VIEW },
         ],
       },
     ],
@@ -158,7 +159,7 @@ const MENU: TopItem[] = [
 
 function useVisibleMenu(): TopItem[] {
   const { hasPermission } = useAuth();
-  const allowed = (perms?: string[]) => !perms || perms.some((p) => hasPermission(p as Parameters<typeof hasPermission>[0]));
+  const allowed = (perms?: string[]) => !perms || perms.length === 0 || perms.some((p) => hasPermission(p as Parameters<typeof hasPermission>[0]));
   return MENU.map((item) => {
     if (!item.groups) return allowed(item.anyOf) ? item : null;
     const groups = item.groups
@@ -234,12 +235,13 @@ export default function TopMenu({ mobileOpen, onCloseMobile }: { mobileOpen: boo
       <nav
         ref={barRef}
         aria-label="Main menu"
-        className="hidden lg:flex flex-wrap items-stretch gap-x-1 min-h-11 px-3 sm:px-5 bg-white border-y border-slate-200 shrink-0 relative z-20"
+        className="hidden lg:flex flex-wrap items-stretch gap-x-1 min-h-12 px-3 sm:px-5 bg-white border-y border-slate-200 shrink-0 relative z-20"
       >
         {items.map((item) => {
+          const Icon = item.icon;
           const active = isItemActive(item, pathname);
-          // Text-only items; the active one gets an ink-blue underline on the bar's bottom edge.
-          const base = `relative flex items-center gap-1.5 h-11 px-3 text-sm whitespace-nowrap transition-colors after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:rounded-full ${
+          // Icon + word; the active item gets an ink-blue underline on the bar's bottom edge.
+          const base = `relative flex items-center gap-2 h-12 px-2.5 text-[15px] whitespace-nowrap transition-colors after:absolute after:inset-x-2.5 after:-bottom-px after:h-0.5 after:rounded-full ${
             active
               ? "text-blue-800 font-medium after:bg-blue-700"
               : "text-slate-600 hover:text-slate-900 after:bg-transparent hover:after:bg-slate-300"
@@ -247,6 +249,7 @@ export default function TopMenu({ mobileOpen, onCloseMobile }: { mobileOpen: boo
           if (!item.groups) {
             return (
               <Link key={item.key} href={item.href!} className={base} aria-current={active ? "page" : undefined}>
+                <Icon className={`w-[18px] h-[18px] ${active ? "text-blue-700" : "text-slate-500"}`} strokeWidth={1.75} />
                 {item.name}
                 {badge(item)}
               </Link>
@@ -262,6 +265,7 @@ export default function TopMenu({ mobileOpen, onCloseMobile }: { mobileOpen: boo
                 aria-expanded={isOpen}
                 onClick={() => setOpenKey(isOpen ? null : item.key)}
               >
+                <Icon className={`w-[18px] h-[18px] ${active ? "text-blue-700" : "text-slate-500"}`} strokeWidth={1.75} />
                 {item.name}
                 <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`} strokeWidth={1.75} />
               </button>
@@ -285,7 +289,7 @@ export default function TopMenu({ mobileOpen, onCloseMobile }: { mobileOpen: boo
                             href={link.href}
                             role="menuitem"
                             onClick={() => setOpenMenu(null)}
-                            className={`flex items-center justify-between gap-2 px-2.5 h-9 rounded-lg text-sm transition-colors ${
+                            className={`flex items-center justify-between gap-2 px-2.5 h-10 rounded-lg text-[15px] transition-colors ${
                               linkActive ? "bg-blue-50 text-blue-800 font-medium" : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
                             }`}
                           >

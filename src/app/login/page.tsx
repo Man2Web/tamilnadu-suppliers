@@ -2,7 +2,7 @@
 
 import React, { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Lock, User, Eye, EyeOff, ShieldCheck, ArrowRight, Loader2, AlertCircle } from "lucide-react";
+import { Lock, User, Eye, EyeOff, ArrowRight, Loader2, AlertCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { interpretLoginResponse, isSessionCookieStored, COOKIE_NOT_STORED_MESSAGE } from "@/lib/auth/loginResponse";
 
@@ -88,7 +88,7 @@ function LoginForm() {
       setErrorMessage(
         err instanceof DOMException && err.name === "AbortError"
           ? "The server took too long to respond. Please try again."
-          : "Network error: Unable to connect to server. Please try again."
+          : "Cannot reach the server. Check the internet connection and try again."
       );
     } finally {
       clearTimeout(timeout);
@@ -109,16 +109,16 @@ function LoginForm() {
           Tamilnadu Suppliers
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-1.5 font-medium">
-          Rental Inventory, Quotations & Billing System
+          Rental billing
         </p>
       </div>
 
       {/* Login Card */}
       <div className="bg-white rounded-2xl shadow-xl shadow-slate-200/60 border border-slate-200/80 p-6 sm:p-8 backdrop-blur-xs">
         <div className="mb-6">
-          <h2 className="text-lg font-semibold text-slate-900">Sign in to your account</h2>
+          <h2 className="text-xl font-semibold text-slate-900">Sign in</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Enter your credentials to access protected modules
+            Type your user name and password
           </p>
         </div>
 
@@ -131,8 +131,8 @@ function LoginForm() {
           >
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <div className="font-semibold text-amber-950">Session Terminated</div>
-              <div className="font-medium text-amber-800 mt-0.5">Your session has been terminated by the Super Admin. Please sign in again.</div>
+              <div className="font-semibold text-amber-950">You were signed out</div>
+              <div className="font-medium text-amber-800 mt-0.5">The admin signed you out. Please sign in again.</div>
             </div>
           </div>
         )}
@@ -154,9 +154,9 @@ function LoginForm() {
           <div>
             <label
               htmlFor="login-username-input"
-              className="block text-sm font-medium text-slate-700 mb-1.5"
+              className="block text-base text-slate-800 mb-1.5"
             >
-              Username / Login Identifier
+              User name
             </label>
             <div className="relative rounded-xl shadow-2xs">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
@@ -172,7 +172,7 @@ function LoginForm() {
                 placeholder="e.g. admin@tamilnadusuppliers.com"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-xl text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 font-medium transition outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full pl-10 pr-3.5 h-12 bg-white border border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-100 rounded-xl text-base text-slate-900 placeholder:text-slate-400 font-medium transition outline-none disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
           </div>
@@ -181,7 +181,7 @@ function LoginForm() {
           <div>
             <label
               htmlFor="login-password-input"
-              className="block text-sm font-medium text-slate-700 mb-1.5"
+              className="block text-base text-slate-800 mb-1.5"
             >
               Password
             </label>
@@ -199,7 +199,7 @@ function LoginForm() {
                 placeholder="••••••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-11 py-2.5 bg-slate-50 border border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-xl text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 font-medium transition outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full pl-10 pr-11 h-12 bg-white border border-slate-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-100 rounded-xl text-base text-slate-900 placeholder:text-slate-400 font-medium transition outline-none disabled:opacity-60 disabled:cursor-not-allowed"
               />
               <button
                 type="button"
@@ -223,16 +223,16 @@ function LoginForm() {
               type="submit"
               id="login-submit-button"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium transition-colors disabled:opacity-70 disabled:cursor-not-allowed"
+              className="w-full flex items-center justify-center gap-2 h-12 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors disabled:opacity-70 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Verifying Credentials...</span>
+                  <span>Signing in…</span>
                 </>
               ) : (
                 <>
-                  <span>Sign In</span>
+                  <span>Sign in</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
@@ -240,19 +240,11 @@ function LoginForm() {
           </div>
         </form>
 
-        {/* Security Assurance Notice */}
-        <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-2 text-slate-500 text-xs font-medium">
-          <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          <span>Server-Enforced Session & Rate-Limit Protected</span>
-        </div>
       </div>
 
       {/* Footer Info */}
       <div className="mt-8 text-center text-xs text-slate-500 space-y-1">
         <div>Tamilnadu Suppliers • Vellore, Tamil Nadu</div>
-        <div className="text-xs text-slate-500">
-          Strict Role-Based Access: Super Admin • Admin • Billing
-        </div>
       </div>
     </div>
   );

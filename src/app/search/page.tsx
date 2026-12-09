@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FileSpreadsheet, FileText, Loader2, Package, Receipt, Search, ShoppingCart, Store, Users } from "lucide-react";
 import { formatINR } from "@/lib/calculations/financial";
+import { billStatusLabel, orderStatusLabel } from "@/lib/statusLabels";
 
 type HitKind = "BILL" | "QUOTATION" | "CUSTOMER" | "PRODUCT" | "VENDOR" | "PURCHASE" | "EWAY_BILL";
 
@@ -30,7 +31,8 @@ const KIND_INFO: Record<HitKind, { label: string; icon: React.ElementType }> = {
 };
 const KIND_ORDER: HitKind[] = ["BILL", "QUOTATION", "CUSTOMER", "PRODUCT", "PURCHASE", "VENDOR", "EWAY_BILL"];
 
-const prettyStatus = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
+const prettyStatus = (s: string, kind: HitKind) =>
+  kind === "BILL" ? billStatusLabel(s) : kind === "QUOTATION" ? orderStatusLabel(s) : s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
 
 function SearchScreen() {
   const searchParams = useSearchParams();
@@ -132,7 +134,7 @@ function SearchScreen() {
                           {typeof h.amount === "number" && <span className="font-mono text-slate-800">{formatINR(h.amount)}</span>}
                           {h.status && (
                             <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-slate-100 text-slate-700 border-slate-200 whitespace-nowrap">
-                              {prettyStatus(h.status)}
+                              {prettyStatus(h.status, h.kind)}
                             </span>
                           )}
                         </span>

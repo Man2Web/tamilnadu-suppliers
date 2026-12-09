@@ -1,323 +1,151 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, RefreshCw } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  BellRing,
+  CheckCircle2,
+  ClipboardList,
+  ClipboardPlus,
+  FileCheck2,
+  FilePlus2,
+  IndianRupee,
+  PackageX,
+  Printer,
+  Search,
+  Wallet,
+} from "lucide-react";
+import { useAuth } from "@/lib/auth/AuthContext";
+import { shortcutHint } from "@/components/layout/useGlobalShortcuts";
 
 // ============================================================================
-// Dashboard: what is out on rent, what is late, what is owed.
-// Quiet cards and lists; the one chart (bills raised per day) carries the colour.
+// Home: big buttons for the four steps of the shop's work, in order:
+//   1 New order -> 2 Bill entry (goods go out) -> 3 Make bill (goods come back) -> 4 Take payment
+// plus today's deliveries. Business figures live on /overview.
 // ============================================================================
 
-interface BillRow {
+type Perm = Parameters<ReturnType<typeof useAuth>["hasPermission"]>[0];
+
+const BILL_VIEW: Perm[] = ["bills:view", "bills:create", "bills:amend"];
+const QUOTE_VIEW: Perm[] = ["quotations:view", "quotations:create", "quotations:edit"];
+
+interface DeliveryRow {
+  kind: "ORDER" | "BILL";
   id: string;
-  billNumber: string;
+  number: string;
   customerName: string;
-  status: string;
-  expectedReturnDate: string | null;
-  overdueDays: number;
-  grandTotal: number;
-  balanceDue: number;
+  customerPhone?: string | null;
+  placeOfSupply?: string | null;
+  deliveryDate: string;
+  deliveryTime?: string | null;
+  daysAway: number;
+  href: string;
 }
 
-interface QuoteRow {
-  id: string;
-  quotationNumber: string;
-  customerName: string;
-  status: string;
-  quotationDate?: string;
-  grandTotal: number;
-}
-
-interface Summary {
-  summaryCards: {
-    activeRentalBills: number;
-    productsAwaitingReturn: number;
-    overdueRentals: number;
-    quotationsAwaitingCustomerResponse: number;
-    returnsAwaitingInspection: number;
-    billsAwaitingPaymentOrClosure: number;
-  };
-  charts: {
-    billStages: { booked: number; onRent: number; inspection: number; settlement: number; finished: number };
-    quotationWorkflow: { draft: number; sent: number; accepted: number; rejected: number; converted: number };
-    stockCondition: { owned: number; available: number; onRent: number; damaged: number; missing: number };
-    paymentOverview: { collected: number; outstanding: number; paidCount: number; partlyPaidCount: number; unpaidCount: number };
-    rentalActivityOverTime: Array<{ date: string; label: string; quotations: number; bills: number }>;
-  };
-  actionCenter: {
-    overdueBills: BillRow[];
-    productsAwaitingReturn: BillRow[];
-    returnsAwaitingInspection: BillRow[];
-    quotationsAwaitingAction: QuoteRow[];
-    billsAwaitingPaymentOrClosure: BillRow[];
-  };
-}
-
-const EMPTY: Summary = {
-  summaryCards: {
-    activeRentalBills: 0,
-    productsAwaitingReturn: 0,
-    overdueRentals: 0,
-    quotationsAwaitingCustomerResponse: 0,
-    returnsAwaitingInspection: 0,
-    billsAwaitingPaymentOrClosure: 0,
-  },
-  charts: {
-    billStages: { booked: 0, onRent: 0, inspection: 0, settlement: 0, finished: 0 },
-    quotationWorkflow: { draft: 0, sent: 0, accepted: 0, rejected: 0, converted: 0 },
-    stockCondition: { owned: 0, available: 0, onRent: 0, damaged: 0, missing: 0 },
-    paymentOverview: { collected: 0, outstanding: 0, paidCount: 0, partlyPaidCount: 0, unpaidCount: 0 },
-    rentalActivityOverTime: [],
-  },
-  actionCenter: {
-    overdueBills: [],
-    productsAwaitingReturn: [],
-    returnsAwaitingInspection: [],
-    quotationsAwaitingAction: [],
-    billsAwaitingPaymentOrClosure: [],
-  },
+const timeLabel = (t?: string | null) => {
+  if (!t) return "Any time";
+  const [h, m] = t.split(":").map(Number);
+  if (Number.isNaN(h)) return t;
+  const suffix = h >= 12 ? "pm" : "am";
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${hour}:${String(m || 0).padStart(2, "0")} ${suffix}`;
 };
 
-const rupees = (n: number) => `₹${Math.round(n || 0).toLocaleString("en-IN")}`;
-const count = (n: number) => (n || 0).toLocaleString("en-IN");
-const shortDate = (iso?: string | null) =>
-  iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—";
-const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
-
-// ---------------------------------------------------------------------------
-
-function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <section className={`bg-white rounded-xl border border-slate-200 ${className}`}>{children}</section>;
-}
-
-function CardHeader({ title, meta, href, linkLabel }: { title: string; meta?: string; href?: string; linkLabel?: string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-3">
-      <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold text-slate-900">{title}</h2>
-        {meta && <p className="text-xs text-slate-500 mt-0.5">{meta}</p>}
-      </div>
-      {href && (
-        <Link href={href} className="shrink-0 inline-flex items-center gap-1 text-sm text-blue-700 hover:text-blue-800 hover:underline">
-          {linkLabel}
-          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-        </Link>
-      )}
-    </div>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  caption,
+function StepTile({
+  step,
+  title,
+  hint,
   href,
-  alert,
+  icon: Icon,
+  keys,
 }: {
-  label: string;
-  value: number;
-  caption: string;
+  step: number;
+  title: string;
+  hint: string;
   href: string;
-  alert?: boolean;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  keys?: string;
 }) {
-  const hot = alert && value > 0;
   return (
     <Link
       href={href}
-      className="group bg-white rounded-xl border border-slate-200 px-5 py-4 hover:border-slate-300 hover:shadow-sm transition"
+      className="group relative flex flex-col justify-between min-h-44 p-6 rounded-2xl bg-white border border-slate-200 hover:border-blue-400 hover:shadow-md transition"
     >
-      <div className="flex items-center gap-2 text-sm text-slate-600">
-        {hot && <span className="w-1.5 h-1.5 rounded-full bg-rose-600" aria-hidden />}
-        {label}
+      <div className="flex items-start justify-between gap-3">
+        <span className="w-14 h-14 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center group-hover:bg-blue-700 group-hover:text-white transition-colors">
+          <Icon className="w-7 h-7" strokeWidth={1.75} />
+        </span>
+        <span className="text-sm text-slate-500">Step {step}</span>
       </div>
-      <div className={`mt-2 text-[28px] leading-8 font-semibold tabular-nums ${hot ? "text-rose-700" : "text-slate-900"}`}>
-        {count(value)}
+      <div className="mt-5">
+        <div className="flex items-center gap-2">
+          <span className="text-xl font-semibold text-slate-900">{title}</span>
+          <ArrowRight className="w-5 h-5 text-slate-400 group-hover:text-blue-700 group-hover:translate-x-0.5 transition" strokeWidth={1.75} />
+        </div>
+        <p className="mt-1 text-sm text-slate-600">{hint}</p>
+        {keys && (
+          <kbd className="hidden lg:inline-block mt-3 text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">
+            {keys}
+          </kbd>
+        )}
       </div>
-      <div className="mt-1 text-xs text-slate-500">{caption}</div>
     </Link>
   );
 }
 
-/** A ranked list with thin bars; only the row that matters gets the accent. */
-function BarList({
-  rows,
-  total,
-}: {
-  rows: Array<{ label: string; value: number; accent?: boolean; warn?: boolean }>;
-  total: number;
-}) {
-  return (
-    <ul className="px-5 pb-5 space-y-3">
-      {rows.map((r) => {
-        const pct = total > 0 ? Math.min(100, (r.value / total) * 100) : 0;
-        return (
-          <li key={r.label}>
-            <div className="flex items-baseline justify-between text-sm">
-              <span className="text-slate-700">{r.label}</span>
-              <span className={`tabular-nums font-medium ${r.warn && r.value > 0 ? "text-rose-700" : "text-slate-900"}`}>
-                {count(r.value)}
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-              <div
-                className={`h-full rounded-full ${r.accent ? "bg-blue-700" : r.warn ? "bg-rose-500" : "bg-slate-400"}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** Bill / quotation number, set like a stamped docket number. */
-function DocNo({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="shrink-0 font-mono text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-1.5 py-0.5">
-      {children}
-    </span>
-  );
-}
-
-function ListRow({
+function SmallTile({
+  title,
   href,
-  docNo,
-  name,
-  meta,
-  right,
-  rightTone = "default",
+  icon: Icon,
+  count,
 }: {
+  title: string;
   href: string;
-  docNo: string;
-  name: string;
-  meta: string;
-  right: string;
-  rightTone?: "default" | "alert";
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  count?: number;
 }) {
   return (
-    <li>
-      <Link href={href} className="flex items-center justify-between gap-3 px-5 py-2.5 hover:bg-slate-50 transition-colors">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <DocNo>{docNo}</DocNo>
-            <span className="text-sm text-slate-900 truncate">{name}</span>
-          </div>
-          <div className="text-xs text-slate-500 mt-1">{meta}</div>
-        </div>
-        <span className={`shrink-0 text-sm tabular-nums ${rightTone === "alert" ? "text-rose-700 font-medium" : "text-slate-900"}`}>
-          {right}
+    <Link
+      href={href}
+      className="flex items-center gap-3 h-16 px-4 rounded-xl bg-white border border-slate-200 hover:border-blue-400 hover:shadow-sm transition"
+    >
+      <Icon className="w-6 h-6 text-slate-500 shrink-0" strokeWidth={1.75} />
+      <span className="text-base text-slate-900 leading-tight">{title}</span>
+      {count !== undefined && count > 0 && (
+        <span className="ml-auto min-w-7 h-7 px-2 rounded-full bg-rose-600 text-white text-sm font-semibold tabular-nums flex items-center justify-center">
+          {count > 99 ? "99+" : count}
         </span>
-      </Link>
-    </li>
+      )}
+    </Link>
   );
 }
 
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="px-5 pb-5 pt-1 text-sm text-slate-500">{children}</p>;
-}
+export default function HomePage() {
+  const router = useRouter();
+  const { hasPermission, hasAnyPermission, loading } = useAuth();
+  const [query, setQuery] = useState("");
+  const [deliveries, setDeliveries] = useState<DeliveryRow[] | null>(null);
 
-/** Bills (accent) and quotations (neutral) raised per day. */
-function ActivityChart({ days }: { days: Summary["charts"]["rentalActivityOverTime"] }) {
-  const max = Math.max(1, ...days.map((d) => Math.max(d.bills, d.quotations)));
-  const top = max <= 4 ? 4 : Math.ceil(max / 4) * 4;
-  const ticks = [top, (top * 3) / 4, top / 2, top / 4, 0];
-  const H = 180;
-
-  if (days.length === 0) return <Empty>No activity recorded yet.</Empty>;
-
-  return (
-    <div className="px-5 pb-5">
-      <div className="relative flex gap-3" style={{ height: H + 24 }}>
-        {/* Y axis */}
-        <div className="flex flex-col justify-between text-2xs font-mono text-slate-400 tabular-nums text-right w-6 shrink-0" style={{ height: H }}>
-          {ticks.map((t) => (
-            <span key={t} className="leading-none -translate-y-1/2 first:translate-y-0 last:translate-y-0">
-              {Number.isInteger(t) ? t : ""}
-            </span>
-          ))}
-        </div>
-        <div className="relative flex-1 min-w-0">
-          {/* Grid */}
-          <div className="absolute inset-x-0 top-0 flex flex-col justify-between pointer-events-none" style={{ height: H }}>
-            {ticks.map((t) => (
-              <div key={t} className={`border-t ${t === 0 ? "border-slate-300" : "border-dashed border-slate-200"}`} />
-            ))}
-          </div>
-          {/* Bars */}
-          <div className="relative grid h-full" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
-            {days.map((d, i) => {
-              const isToday = i === days.length - 1;
-              return (
-                <div key={d.date} className="flex flex-col items-center">
-                  <div className="flex items-end justify-center gap-1 w-full" style={{ height: H }}>
-                    <div
-                      title={`${d.label}: ${plural(d.bills, "bill")}`}
-                      className="w-2.5 sm:w-3 rounded-t-sm bg-blue-700"
-                      style={{ height: `${(d.bills / top) * H}px` }}
-                    />
-                    <div
-                      title={`${d.label}: ${plural(d.quotations, "quotation")}`}
-                      className="w-2.5 sm:w-3 rounded-t-sm bg-slate-300"
-                      style={{ height: `${(d.quotations / top) * H}px` }}
-                    />
-                  </div>
-                  <span
-                    className={`mt-2 text-2xs whitespace-nowrap ${isToday ? "text-slate-900 font-medium" : "text-slate-500"} ${
-                      i % 2 === 1 && !isToday ? "hidden md:inline" : ""
-                    }`}
-                  >
-                    {isToday ? "Today" : d.label}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-
-export default function DashboardPage() {
-  const [data, setData] = useState<Summary>(EMPTY);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchDashboardData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await fetch("/api/dashboard/summary", { headers: { "Cache-Control": "no-cache" } });
-      if (!res.ok) throw new Error();
-      const json = await res.json();
-      setData({
-        summaryCards: { ...EMPTY.summaryCards, ...json.summaryCards },
-        charts: { ...EMPTY.charts, ...json.charts },
-        actionCenter: { ...EMPTY.actionCenter, ...json.actionCenter },
-      });
-    } catch {
-      setError("Could not load the dashboard. Check the connection and refresh.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const can = (perms: Perm[]) => hasAnyPermission(perms);
+  const canDeliveries = !loading && can([...QUOTE_VIEW, ...BILL_VIEW]);
 
   useEffect(() => {
-    fetchDashboardData();
-  }, [fetchDashboardData]);
+    if (!canDeliveries) return;
+    let cancelled = false;
+    fetch("/api/alerts?days=0", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled) setDeliveries(Array.isArray(d?.alerts) ? d.alerts : []);
+      })
+      .catch(() => !cancelled && setDeliveries([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [canDeliveries]);
 
-  const { summaryCards: s, charts: c, actionCenter: a } = data;
-  const pay = c.paymentOverview;
-  const billed = pay.paidCount + pay.partlyPaidCount + pay.unpaidCount;
-  const stageTotal = Object.values(c.billStages).reduce((x, y) => x + y, 0);
-  const quoteTotal = Object.values(c.quotationWorkflow).reduce((x, y) => x + y, 0);
-  const days = c.rentalActivityOverTime;
-  const billsThisFortnight = days.reduce((x, d) => x + d.bills, 0);
-  const quotesThisFortnight = days.reduce((x, d) => x + d.quotations, 0);
+  if (loading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
 
   const todayLabel = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
@@ -327,244 +155,155 @@ export default function DashboardPage() {
     timeZone: "Asia/Kolkata",
   });
 
+  const steps = [
+    can(["quotations:create"]) && {
+      step: 1,
+      title: "New order",
+      hint: "Customer books items for a function",
+      href: "/quotations/create",
+      icon: ClipboardPlus,
+      keys: shortcutHint("q"),
+    },
+    can(["bills:create"]) && {
+      step: 2,
+      title: "Bill entry",
+      hint: "Goods are going out to the customer",
+      href: "/bills/create",
+      icon: FilePlus2,
+      keys: shortcutHint("b"),
+    },
+    can(BILL_VIEW) && {
+      step: 3,
+      title: "Make bill",
+      hint: "Goods came back. Make the final bill",
+      href: "/bills/make",
+      icon: FileCheck2,
+    },
+    can(["payments:record"]) && {
+      step: 4,
+      title: "Take payment",
+      hint: "Customer paid money (account entry)",
+      href: "/finance/payments",
+      icon: IndianRupee,
+    },
+  ].filter(Boolean) as Array<React.ComponentProps<typeof StepTile>>;
+
+  const dueToday = (deliveries || []).filter((d) => d.daysAway <= 0);
+
+  const shortcuts = [
+    canDeliveries && { title: "Deliveries due", href: "/alerts", icon: BellRing, count: dueToday.length },
+    can(QUOTE_VIEW) && { title: "Order list", href: "/orders", icon: ClipboardList },
+    can([...BILL_VIEW, "payments:record"]) && { title: "Money to collect", href: "/bills/pending", icon: Wallet },
+    can(BILL_VIEW) && { title: "Finished bills", href: "/bills/finished", icon: CheckCircle2 },
+    can(["bills:pdf", "bills:view", "quotations:pdf", "quotations:view"]) && { title: "Reprint", href: "/reprint", icon: Printer },
+    can([...BILL_VIEW, "returns:process"]) && { title: "Shortage list", href: "/shortages", icon: PackageX },
+  ].filter(Boolean) as Array<React.ComponentProps<typeof SmallTile>>;
+
+  const canSearch = can(["bills:view", "quotations:view", "customers:view", "products:view", "bills:create", "quotations:create"]);
+
   return (
-    <div className="max-w-[1600px] mx-auto space-y-6 pb-16">
+    <div className="max-w-[1400px] mx-auto space-y-8 pb-16">
       {/* Title */}
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Dashboard</h1>
-          <p className="text-sm text-slate-500 mt-1">{todayLabel}</p>
+          <p className="text-sm text-slate-500">{todayLabel}</p>
+          <h1 className="mt-1 text-3xl font-semibold text-slate-900">What do you want to do?</h1>
         </div>
-        <button
-          onClick={() => fetchDashboardData()}
-          disabled={loading}
-          className="inline-flex items-center gap-2 h-9 px-3 text-sm text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors"
-        >
-          <RefreshCw className={`w-4 h-4 text-slate-500 ${loading ? "animate-spin" : ""}`} strokeWidth={1.75} />
-          Refresh
-        </button>
+        {hasPermission("dashboard:view") && (
+          <Link href="/overview" className="inline-flex items-center gap-1.5 text-base text-blue-700 hover:text-blue-800 hover:underline">
+            Business overview
+            <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+          </Link>
+        )}
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>
+      {/* Search */}
+      {canSearch && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = query.trim();
+            router.push(q ? `/search?q=${encodeURIComponent(q)}` : "/search");
+          }}
+          className="flex gap-3"
+          role="search"
+        >
+          <label className="relative flex-1">
+            <span className="sr-only">Search</span>
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" strokeWidth={1.75} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Find a bill, customer name or phone number"
+              className="w-full h-14 pl-12 pr-4 text-lg bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+            />
+          </label>
+          <button type="submit" className="h-14 px-6 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors">
+            Search
+          </button>
+        </form>
       )}
 
-      {/* Key figures */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-        <Stat label="Bills out on rent" value={s.activeRentalBills} caption="Goods at customer sites" href="/bills" />
-        <Stat label="Units on rent" value={s.productsAwaitingReturn} caption="To come back to the depot" href="/inventory/availability" />
-        <Stat label="Overdue returns" value={s.overdueRentals} caption="Past the return date" href="/bills" alert />
-        <Stat label="Open quotations" value={s.quotationsAwaitingCustomerResponse} caption="Waiting for the customer" href="/orders" />
-        <Stat label="Awaiting inspection" value={s.returnsAwaitingInspection} caption="Returned, not yet checked" href="/operations/returns" />
-        <Stat label="Bills with balance due" value={s.billsAwaitingPaymentOrClosure} caption={`${rupees(pay.outstanding)} to collect`} href="/bills/pending" />
-      </div>
-
-      {/* Activity + money */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-3 px-5 pt-4 pb-4">
-            <div>
-              <h2 className="text-[15px] font-semibold text-slate-900">Bills and quotations raised</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Last 14 days · {plural(billsThisFortnight, "bill")}, {plural(quotesThisFortnight, "quotation")}
-              </p>
-            </div>
-            <div className="flex items-center gap-4 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-blue-700" /> Bills
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-slate-300" /> Quotations
-              </span>
-            </div>
+      {/* The four steps */}
+      {steps.length > 0 && (
+        <section aria-label="Daily work">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {steps.map((s) => (
+              <StepTile key={s.href} {...s} />
+            ))}
           </div>
-          <ActivityChart days={days} />
-        </Card>
+        </section>
+      )}
 
-        <Card>
-          <CardHeader title="Payments" meta={`Across ${plural(billed, "bill")}`} href="/bills/pending" linkLabel="Pending bills" />
-          <div className="px-5 pb-5 space-y-5">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <div className="text-sm text-slate-600">Collected</div>
-                <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{rupees(pay.collected)}</div>
-              </div>
-              <div>
-                <div className="text-sm text-slate-600">Outstanding</div>
-                <div className={`mt-1 text-2xl font-semibold tabular-nums ${pay.outstanding > 0 ? "text-rose-700" : "text-slate-900"}`}>
-                  {rupees(pay.outstanding)}
-                </div>
-              </div>
-            </div>
+      {/* Other places */}
+      {shortcuts.length > 0 && (
+        <section aria-label="Other pages" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          {shortcuts.map((s) => (
+            <SmallTile key={s.href} {...s} />
+          ))}
+        </section>
+      )}
 
+      {/* Today's deliveries */}
+      {canDeliveries && (
+        <section className="bg-white rounded-2xl border border-slate-200">
+          <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3">
             <div>
-              <div className="flex h-2.5 rounded-full overflow-hidden bg-slate-100">
-                {billed > 0 && (
-                  <>
-                    <div className="bg-emerald-600" style={{ width: `${(pay.paidCount / billed) * 100}%` }} />
-                    <div className="bg-amber-500" style={{ width: `${(pay.partlyPaidCount / billed) * 100}%` }} />
-                    <div className="bg-rose-500" style={{ width: `${(pay.unpaidCount / billed) * 100}%` }} />
-                  </>
-                )}
-              </div>
-              <ul className="mt-3 space-y-2 text-sm">
-                {[
-                  { label: "Fully paid", n: pay.paidCount, dot: "bg-emerald-600" },
-                  { label: "Part paid", n: pay.partlyPaidCount, dot: "bg-amber-500" },
-                  { label: "Not paid", n: pay.unpaidCount, dot: "bg-rose-500" },
-                ].map((r) => (
-                  <li key={r.label} className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-2 text-slate-700">
-                      <span className={`w-2 h-2 rounded-full ${r.dot}`} />
-                      {r.label}
+              <h2 className="text-lg font-semibold text-slate-900">Deliveries due today</h2>
+              <p className="text-sm text-slate-500">Including any that are late</p>
+            </div>
+            <Link href="/alerts" className="inline-flex items-center gap-1 text-base text-blue-700 hover:underline">
+              All deliveries
+              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+            </Link>
+          </div>
+          {deliveries === null ? (
+            <p className="px-6 pb-6 text-base text-slate-500">Loading…</p>
+          ) : dueToday.length === 0 ? (
+            <p className="px-6 pb-6 text-base text-slate-600">No deliveries due today.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 border-t border-slate-100">
+              {dueToday.slice(0, 8).map((d) => (
+                <li key={`${d.kind}-${d.id}`}>
+                  <Link href={d.href} className="flex flex-wrap items-center gap-x-5 gap-y-1 px-6 py-4 hover:bg-slate-50 transition-colors">
+                    <span className={`w-24 text-base font-semibold tabular-nums ${d.daysAway < 0 ? "text-rose-700" : "text-slate-900"}`}>
+                      {d.daysAway < 0 ? `${-d.daysAway} day${d.daysAway === -1 ? "" : "s"} late` : timeLabel(d.deliveryTime)}
                     </span>
-                    <span className="tabular-nums text-slate-900">{plural(r.n, "bill")}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* Breakdowns */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardHeader title="Bills by stage" meta={plural(stageTotal, "bill") + " excluding cancelled"} href="/bills" linkLabel="All bills" />
-          <BarList
-            total={stageTotal}
-            rows={[
-              { label: "Booked, not dispatched", value: c.billStages.booked },
-              { label: "Out on rent", value: c.billStages.onRent, accent: true },
-              { label: "Return inspection", value: c.billStages.inspection },
-              { label: "Pending settlement", value: c.billStages.settlement },
-              { label: "Finished", value: c.billStages.finished },
-            ]}
-          />
-        </Card>
-        <Card>
-          <CardHeader title="Quotations" meta={plural(quoteTotal, "quotation")} href="/quotations" linkLabel="All quotations" />
-          <BarList
-            total={quoteTotal}
-            rows={[
-              { label: "Draft", value: c.quotationWorkflow.draft },
-              { label: "Sent, awaiting reply", value: c.quotationWorkflow.sent, accent: true },
-              { label: "Accepted", value: c.quotationWorkflow.accepted },
-              { label: "Converted to bill", value: c.quotationWorkflow.converted },
-              { label: "Rejected or expired", value: c.quotationWorkflow.rejected },
-            ]}
-          />
-        </Card>
-        <Card>
-          <CardHeader title="Stock" meta={`${count(c.stockCondition.owned)} units owned`} href="/inventory/availability" linkLabel="Availability" />
-          <BarList
-            total={c.stockCondition.owned}
-            rows={[
-              { label: "Available", value: c.stockCondition.available },
-              { label: "On rent", value: c.stockCondition.onRent, accent: true },
-              { label: "Damaged", value: c.stockCondition.damaged, warn: true },
-              { label: "Missing", value: c.stockCondition.missing, warn: true },
-            ]}
-          />
-        </Card>
-      </div>
-
-      {/* Follow-ups */}
-      <div className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">Needs attention</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4">
-          <Card>
-            <CardHeader title="Overdue returns" meta={plural(s.overdueRentals, "bill")} href="/bills" linkLabel="Bills" />
-            {a.overdueBills.length === 0 ? (
-              <Empty>Nothing overdue. All rentals are within their return date.</Empty>
-            ) : (
-              <ul className="divide-y divide-slate-100 border-t border-slate-100 pb-1">
-                {a.overdueBills.map((b) => (
-                  <ListRow
-                    key={b.id}
-                    href={`/bills/${b.id}`}
-                    docNo={b.billNumber}
-                    name={b.customerName}
-                    meta={`Due back ${shortDate(b.expectedReturnDate)}`}
-                    right={`${plural(b.overdueDays, "day")} late`}
-                    rightTone="alert"
-                  />
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card>
-            <CardHeader title="Due back soon" meta={plural(s.activeRentalBills, "bill") + " on rent"} href="/operations/returns" linkLabel="Returns" />
-            {a.productsAwaitingReturn.length === 0 ? (
-              <Empty>No bills are out on rent right now.</Empty>
-            ) : (
-              <ul className="divide-y divide-slate-100 border-t border-slate-100 pb-1">
-                {a.productsAwaitingReturn.map((b) => (
-                  <ListRow
-                    key={b.id}
-                    href={`/bills/${b.id}`}
-                    docNo={b.billNumber}
-                    name={b.customerName}
-                    meta={b.status === "PARTIALLY_RETURNED" ? "Part returned" : "Out on rent"}
-                    right={shortDate(b.expectedReturnDate)}
-                  />
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card>
-            <CardHeader
-              title="Open quotations"
-              meta={plural(s.quotationsAwaitingCustomerResponse, "quotation")}
-              href="/orders"
-              linkLabel="Order list"
-            />
-            {a.quotationsAwaitingAction.length === 0 ? (
-              <Empty>No quotations are waiting for a reply.</Empty>
-            ) : (
-              <ul className="divide-y divide-slate-100 border-t border-slate-100 pb-1">
-                {a.quotationsAwaitingAction.map((q) => (
-                  <ListRow
-                    key={q.id}
-                    href={`/quotations/${q.id}`}
-                    docNo={q.quotationNumber}
-                    name={q.customerName}
-                    meta={`Quoted ${shortDate(q.quotationDate)}`}
-                    right={rupees(q.grandTotal)}
-                  />
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card>
-            <CardHeader
-              title="Balance due"
-              meta={`${rupees(pay.outstanding)} on ${plural(s.billsAwaitingPaymentOrClosure, "bill")}`}
-              href="/bills/pending"
-              linkLabel="Pending bills"
-            />
-            {a.billsAwaitingPaymentOrClosure.length === 0 ? (
-              <Empty>Every bill is paid up.</Empty>
-            ) : (
-              <ul className="divide-y divide-slate-100 border-t border-slate-100 pb-1">
-                {a.billsAwaitingPaymentOrClosure.map((b) => (
-                  <ListRow
-                    key={b.id}
-                    href={`/bills/${b.id}`}
-                    docNo={b.billNumber}
-                    name={b.customerName}
-                    meta={`Bill total ${rupees(b.grandTotal)}`}
-                    right={rupees(b.balanceDue)}
-                  />
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
-      </div>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base text-slate-900 truncate">{d.customerName}</span>
+                      <span className="block text-sm text-slate-500 truncate">
+                        {[d.placeOfSupply, d.customerPhone].filter(Boolean).join(" · ") || "No place entered"}
+                      </span>
+                    </span>
+                    <span className="text-sm text-slate-600">{d.kind === "ORDER" ? "Order" : "Bill entry"}</span>
+                    <span className="font-mono text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2 py-0.5">{d.number}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </div>
   );
 }

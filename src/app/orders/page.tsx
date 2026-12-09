@@ -3,12 +3,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft, ClipboardList, Loader2, Plus, Search, X } from "lucide-react";
+import { ArrowRightLeft, Loader2, Plus, Search, X } from "lucide-react";
 import NumberInput from "@/components/ui/NumberInput";
 import type { Quotation } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import { StatusPill } from "@/lib/statusLabels";
 
 const OPEN_STATUSES = new Set(["DRAFT", "ISSUED", "SENT", "ACCEPTED", "REQUIRES_REVISION"]);
 
@@ -25,17 +26,17 @@ const formatTime = (t?: string | null) => {
   if (!t) return "";
   const [h, m] = t.split(":").map(Number);
   if (Number.isNaN(h)) return t;
-  return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 };
 
 function DueBadge({ daysAway }: { daysAway: number }) {
   if (daysAway < 0)
-    return <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-2xs font-semibold">{-daysAway}d overdue</span>;
+    return <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium">{-daysAway} day{daysAway === -1 ? "" : "s"} late</span>;
   if (daysAway === 0)
-    return <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-2xs font-semibold">Today</span>;
+    return <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium">Today</span>;
   if (daysAway === 1)
-    return <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-2xs font-semibold">Tomorrow</span>;
-  return <span className="text-2xs text-slate-500">in {daysAway} days</span>;
+    return <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-xs font-medium">Tomorrow</span>;
+  return <span className="text-xs text-slate-500">In {daysAway} days</span>;
 }
 
 /**
@@ -125,56 +126,53 @@ export default function OrderListPage() {
   };
 
   return (
-    <div className="max-w-[1600px] mx-auto space-y-4 text-xs">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+    <div className="max-w-[1600px] mx-auto space-y-5 text-sm pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
-            <ClipboardList className="w-5 h-5 text-indigo-600" />
-            Order List
-          </h1>
-          <p className="text-slate-500 mt-0.5">
-            Open orders (quotations not yet billed), soonest delivery first. Transfer an order to Bill Entry when it is confirmed.
+          <h1 className="text-2xl font-semibold text-slate-900">Order list</h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Orders not billed yet, nearest delivery first. When goods are ready to go, press &ldquo;Move to bill entry&rdquo;.
           </p>
         </div>
         <Link
           href="/quotations/create"
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold self-start"
+          className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium self-start transition-colors"
         >
-          <Plus className="w-4 h-4" /> New Order / Quotation
+          <Plus className="w-5 h-5" strokeWidth={1.75} /> New order
         </Link>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+      <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row gap-3 sm:items-center">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order no, customer, mobile, place"
-            className="w-full pl-8 pr-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+            placeholder="Order no., customer name, phone or place"
+            className="w-full h-11 pl-10 pr-3 border border-slate-300 rounded-lg bg-white text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
           />
         </div>
-        <label className="inline-flex items-center gap-2 text-slate-700 font-medium">
-          <input type="checkbox" checked={showFuture} onChange={(e) => setShowFuture(e.target.checked)} />
-          Include upcoming deliveries
+        <label className="inline-flex items-center gap-2 text-base text-slate-700 cursor-pointer">
+          <input type="checkbox" className="w-5 h-5 accent-blue-700" checked={showFuture} onChange={(e) => setShowFuture(e.target.checked)} />
+          Show later deliveries too
         </label>
-        <span className="text-slate-500 sm:ml-auto">{rows.length} order(s)</span>
+        <span className="text-slate-500 sm:ml-auto tabular-nums">{rows.length} {rows.length === 1 ? "order" : "orders"}</span>
       </div>
 
       {error && <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{error}</div>}
 
-      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+      <div className="overflow-x-auto bg-white border border-slate-200 rounded-xl">
         <table className="w-full text-left">
-          <thead className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
+          <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 [&_th]:font-medium">
             <tr>
-              <th className="py-2.5 px-3">Delivery</th>
-              <th className="py-2.5 px-3">Order No.</th>
-              <th className="py-2.5 px-3">Customer</th>
-              <th className="py-2.5 px-3">Place of Supply / Event</th>
-              <th className="py-2.5 px-3">Rental Period</th>
-              <th className="py-2.5 px-3 text-right">Amount</th>
-              <th className="py-2.5 px-3">Status</th>
-              <th className="py-2.5 px-3 text-right">Action</th>
+              <th className="py-3 px-3">Delivery</th>
+              <th className="py-3 px-3">Order no.</th>
+              <th className="py-3 px-3">Customer</th>
+              <th className="py-3 px-3">Place</th>
+              <th className="py-3 px-3">From – to</th>
+              <th className="py-3 px-3 text-right">Amount</th>
+              <th className="py-3 px-3">Status</th>
+              <th className="py-3 px-3 text-right"><span className="sr-only">Action</span></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -193,48 +191,46 @@ export default function OrderListPage() {
             ) : (
               rows.map(({ order: o, date, daysAway }) => (
                 <tr key={o.id} className={daysAway < 0 ? "bg-rose-50/40" : daysAway === 0 ? "bg-amber-50/40" : "hover:bg-slate-50"}>
-                  <td className="py-2 px-3 whitespace-nowrap">
-                    <div className="font-mono font-semibold text-slate-900">
+                  <td className="py-3 px-3 whitespace-nowrap">
+                    <div className="tabular-nums font-medium text-slate-900">
                       {date ? formatDate(date) : "—"} {formatTime(o.deliveryTime)}
                     </div>
                     <div className="mt-0.5 flex items-center gap-1">
                       <DueBadge daysAway={daysAway} />
-                      {!o.deliveryDate && <span className="text-2xs text-slate-500">(rental start)</span>}
+                      {!o.deliveryDate && <span className="text-xs text-slate-500">(from date)</span>}
                     </div>
                   </td>
                   <td className="py-2 px-3">
-                    <Link href={`/quotations/${o.id}`} className="font-mono font-semibold text-indigo-700 hover:underline">
+                    <Link href={`/quotations/${o.id}`} className="font-mono font-medium text-blue-800 hover:underline">
                       {o.quotationNumber}
                     </Link>
                   </td>
                   <td className="py-2 px-3">
-                    <div className="font-semibold text-slate-900">{o.customerName}</div>
-                    <div className="text-slate-500 font-mono">{o.customerPhone}</div>
+                    <div className="text-slate-900">{o.customerName}</div>
+                    <div className="text-xs text-slate-500 tabular-nums">{o.customerPhone}</div>
                   </td>
                   <td className="py-2 px-3 max-w-[220px]">
                     <div className="text-slate-800 truncate">{o.placeOfSupply || o.deliveryLocation || "—"}</div>
-                    {o.eventName && <div className="text-slate-500 truncate">{o.eventName}</div>}
+                    {o.eventName && <div className="text-xs text-slate-500 truncate">{o.eventName}</div>}
                   </td>
-                  <td className="py-2 px-3 whitespace-nowrap font-mono text-slate-700">
+                  <td className="py-2 px-3 whitespace-nowrap tabular-nums text-slate-700">
                     {formatDate(o.rentalStartDate)} → {formatDate(o.rentalEndDate)}
                   </td>
-                  <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{formatINR(o.grandTotal)}</td>
+                  <td className="py-2 px-3 text-right tabular-nums text-slate-900">{formatINR(o.grandTotal)}</td>
                   <td className="py-2 px-3">
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-2xs font-semibold">
-                      {o.status.replace(/_/g, " ")}
-                    </span>
+                    <StatusPill status={o.status} kind="ORDER" />
                   </td>
                   <td className="py-2 px-3 text-right whitespace-nowrap">
                     {canTransfer ? (
                       <button
                         onClick={() => openTransfer(o)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                        className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-medium transition-colors"
                       >
-                        <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer to Bill Entry
+                        <ArrowRightLeft className="w-4 h-4" strokeWidth={1.75} /> Move to bill entry
                       </button>
                     ) : (
-                      <Link href={`/quotations/${o.id}`} className="text-indigo-700 font-semibold hover:underline">
-                        View
+                      <Link href={`/quotations/${o.id}`} className="text-blue-800 font-medium hover:underline">
+                        Open
                       </Link>
                     )}
                   </td>
@@ -246,43 +242,43 @@ export default function OrderListPage() {
       </div>
 
       {transferOrder && (
-        <div role="dialog" aria-modal="true" aria-label="Transfer to Bill Entry" className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4">
+        <div role="dialog" aria-modal="true" aria-label="Move to bill entry" className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 space-y-5 text-sm">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">Transfer to Bill Entry</h2>
-                <p className="text-slate-500 mt-0.5">
-                  Order <span className="font-mono font-semibold">{transferOrder.quotationNumber}</span> for {transferOrder.customerName},{" "}
-                  {formatINR(transferOrder.grandTotal)}. A new bill is created with the same items, place of supply and delivery date.
+                <h2 className="text-lg font-semibold text-slate-900">Move to bill entry</h2>
+                <p className="text-slate-600 mt-1">
+                  Order <span className="font-mono">{transferOrder.quotationNumber}</span> for {transferOrder.customerName},{" "}
+                  {formatINR(transferOrder.grandTotal)}. A bill entry is made with the same items, place and delivery date.
                 </p>
               </div>
               <button onClick={() => setTransferOrder(null)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Advance Paid (₹)</label>
+                <label className="block text-slate-700 mb-1">Advance paid now (₹)</label>
                 <NumberInput
                   min="0"
                   step="0.01"
                   value={advancePaid || ""}
                   onChange={(e) => setAdvancePaid(Number(e.target.value) || 0)}
                   placeholder="0.00"
-                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono"
+                  className="w-full h-11 bg-white border border-slate-300 rounded-lg px-3 text-base tabular-nums"
                 />
               </div>
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Payment Mode</label>
+                <label className="block text-slate-700 mb-1">Paid by</label>
                 <select
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2"
+                  className="w-full h-11 bg-white border border-slate-300 rounded-lg px-3 text-base"
                 >
                   <option value="CASH">Cash</option>
-                  <option value="BANK_TRANSFER">Bank Transfer / NEFT</option>
                   <option value="UPI">UPI / GPay / PhonePe</option>
+                  <option value="BANK_TRANSFER">Bank transfer</option>
                   <option value="CHEQUE">Cheque</option>
                 </select>
               </div>
@@ -291,16 +287,16 @@ export default function OrderListPage() {
             {transferError && <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{transferError}</div>}
 
             <div className="flex justify-end gap-2">
-              <button onClick={() => setTransferOrder(null)} className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">
+              <button onClick={() => setTransferOrder(null)} className="h-11 px-4 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-base">
                 Cancel
               </button>
               <button
                 onClick={confirmTransfer}
                 disabled={transferring}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-60"
+                className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium disabled:opacity-60"
               >
-                {transferring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRightLeft className="w-3.5 h-3.5" />}
-                {transferring ? "Creating bill…" : "Create Bill"}
+                {transferring ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRightLeft className="w-4 h-4" />}
+                {transferring ? "Making bill entry…" : "Make bill entry"}
               </button>
             </div>
           </div>

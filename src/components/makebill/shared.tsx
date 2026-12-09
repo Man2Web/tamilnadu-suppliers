@@ -1,0 +1,96 @@
+// Small pieces shared by the Make bill screen: plain status words, dates and button styles.
+
+import type { Bill, BillItem, DocumentLine } from "@/lib/types";
+
+// Same words as the rest of the app (see the bill list filters).
+const STATUS_LABEL: Record<string, string> = {
+  DRAFT: "Draft",
+  ISSUED: "Booked",
+  ACTIVE: "Booked",
+  OUT_ON_RENT: "Goods out",
+  PARTIALLY_RETURNED: "Part returned",
+  RETURN_INSPECTION: "Damage check",
+  PENDING_SETTLEMENT: "Waiting for payment",
+  CLOSED: "Finished",
+  SETTLED: "Finished",
+  PAID: "Finished",
+  CANCELLED: "Cancelled",
+};
+
+function statusTone(status: string): string {
+  if (status === "CANCELLED") return "bg-rose-50 text-rose-700 border-rose-200";
+  if (["CLOSED", "SETTLED", "PAID"].includes(status)) return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (["OUT_ON_RENT", "PARTIALLY_RETURNED"].includes(status)) return "bg-amber-50 text-amber-800 border-amber-200";
+  if (["RETURN_INSPECTION", "PENDING_SETTLEMENT"].includes(status)) return "bg-orange-50 text-orange-800 border-orange-200";
+  if (["ISSUED", "ACTIVE"].includes(status)) return "bg-blue-50 text-blue-800 border-blue-200";
+  return "bg-slate-100 text-slate-700 border-slate-200";
+}
+
+export function statusLabel(status?: string | null): string {
+  const s = String(status || "");
+  return STATUS_LABEL[s] || (s ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ") : "—");
+}
+
+export function StatusBadge({ status }: { status?: string | null }) {
+  return (
+    <span
+      className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full border text-xs font-medium ${statusTone(
+        String(status || "")
+      )}`}
+    >
+      {statusLabel(status)}
+    </span>
+  );
+}
+
+/** What this screen should show for a bill. */
+export type Stage = "cancelled" | "not-sent" | "returns" | "final";
+
+export function stageOf(bill: Bill): Stage {
+  const status = String(bill.status);
+  const notStarted = ["DRAFT", "ISSUED", "ACTIVE"].includes(status);
+  if (status === "CANCELLED") return "cancelled";
+  if (["OUT_ON_RENT", "PARTIALLY_RETURNED"].includes(status)) return "returns";
+  if (notStarted) return (bill.totalDispatched || 0) > 0 ? "returns" : "not-sent";
+  return "final";
+}
+
+/** "2026-12-09" -> "9 Dec 2026" (no time-zone shift). */
+export function formatDate(value?: string | null): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || "");
+  if (!m) return value || "—";
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** Today's date in the shop's own time zone, as YYYY-MM-DD. */
+export function todayISO(): string {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/** The fields this screen needs from a bill line (both bill items and document lines have them). */
+export type BillLine = Pick<BillItem, "id"> &
+  Partial<Pick<DocumentLine, "entryType" | "productId" | "itemName" | "sizeSpec" | "quantity" | "days" | "unitPrice" | "amount">>;
+
+/** Product lines of a bill in printed order. Note lines (text only, no quantity) are left out. */
+export function productLines(bill: Bill): BillLine[] {
+  const fromBranches = (bill.branches || []).flatMap((b) => b.items || []);
+  const lines: BillLine[] =
+    bill.documentLines && bill.documentLines.length > 0
+      ? bill.documentLines
+      : fromBranches.length > 0
+        ? fromBranches
+        : bill.items || [];
+  return lines.filter((l) => l.entryType !== "note");
+}
+
+export const primaryBtn =
+  "inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
+
+export const secondaryBtn =
+  "inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-base font-medium transition-colors";
+
+export const card = "bg-white border border-slate-200 rounded-xl p-5";

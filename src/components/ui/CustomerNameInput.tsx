@@ -98,11 +98,11 @@ export default function CustomerNameInput({
         aria-expanded={showList}
         aria-controls={listId}
         aria-autocomplete="list"
-        className={`w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-medium ${className}`}
+        className={`w-full h-11 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100 ${className}`}
       />
       {picked && picked.name === value && (
-        <div className="mt-1 flex items-center gap-1 text-2xs font-semibold text-emerald-700">
-          <UserCheck className="w-3 h-3" /> Saved customer
+        <div className="mt-1 flex items-center gap-1 text-sm text-emerald-700">
+          <UserCheck className="w-4 h-4" /> Old customer, details filled in
         </div>
       )}
       {showList && (
@@ -122,10 +122,10 @@ export default function CustomerNameInput({
                 choose(c);
               }}
               onMouseEnter={() => setActive(i)}
-              className={`px-3 py-2 cursor-pointer ${i === active ? "bg-indigo-50" : "hover:bg-slate-50"}`}
+              className={`px-3 py-2.5 cursor-pointer ${i === active ? "bg-blue-50" : "hover:bg-slate-50"}`}
             >
-              <div className="font-semibold text-slate-900">{c.name}</div>
-              <div className="text-2xs text-slate-500">
+              <div className="text-base text-slate-900">{c.name}</div>
+              <div className="text-sm text-slate-500">
                 {[c.mobile, c.gstin, c.billingAddress].filter(Boolean).join(" · ")}
               </div>
             </li>

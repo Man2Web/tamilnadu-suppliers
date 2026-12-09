@@ -8,7 +8,7 @@ import type { FinancialYear } from "@/lib/types/modules";
 import { formatINR } from "@/lib/calculations/financial";
 
 const FINISHED = ["CLOSED", "SETTLED", "PAID"];
-const STATUS_LABEL: Record<string, string> = { CLOSED: "Closed", SETTLED: "Settled", PAID: "Paid" };
+const STATUS_LABEL: Record<string, string> = { CLOSED: "Finished", SETTLED: "Finished", PAID: "Paid in full" };
 
 export default function FinishedBillsPage() {
   const [bills, setBills] = useState<Bill[] | null>(null);

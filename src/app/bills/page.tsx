@@ -2,41 +2,44 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  Receipt,
-  Plus,
-  Download,
-  Share2,
-  Search,
-  Truck,
-  RotateCcw,
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  ArrowRight,
-} from "lucide-react";
+import { Plus, Printer, Search, MessageCircle, ChevronRight } from "lucide-react";
 import { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
+import { StatusPill } from "@/lib/statusLabels";
+
+// All bill entries: one row per bill, plain words, one "Open" button per row.
+
+const STATUS_FILTERS: { value: string; label: string }[] = [
+  { value: "", label: "All bills" },
+  { value: "ISSUED", label: "Booked" },
+  { value: "OUT_ON_RENT", label: "Goods out" },
+  { value: "PARTIALLY_RETURNED", label: "Part returned" },
+  { value: "RETURN_INSPECTION", label: "Damage check" },
+  { value: "PENDING_SETTLEMENT", label: "Waiting for payment" },
+  { value: "CLOSED", label: "Finished" },
+  { value: "CANCELLED", label: "Cancelled" },
+];
 
 export default function BillsPage() {
-  const [bills, setBills] = useState<Bill[]>([]);
+  const [bills, setBills] = useState<Bill[] | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
-  const loadBills = () => {
+  useEffect(() => {
+    let cancelled = false;
     fetch(`/api/bills?status=${encodeURIComponent(statusFilter)}`)
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) setBills(data);
-      });
-  };
-
-  useEffect(() => {
-    loadBills();
+        if (!cancelled) setBills(Array.isArray(data) ? data : []);
+      })
+      .catch(() => !cancelled && setBills([]));
+    return () => {
+      cancelled = true;
+    };
   }, [statusFilter]);
 
   const handleWhatsApp = async (bill: Bill) => {
-    const phone = prompt("Enter customer WhatsApp phone number:", bill.customerPhone);
+    const phone = prompt("Customer WhatsApp number:", bill.customerPhone);
     if (!phone) return;
 
     try {
@@ -52,179 +55,168 @@ export default function BillsPage() {
       const data = await res.json();
       if (data.handoffUrl) {
         window.open(data.handoffUrl, "_blank");
+      } else if (data.error) {
+        alert(data.error);
       }
     } catch (e: any) {
       alert(e.message);
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "ACTIVE":
-      case "ISSUED":
-        return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-blue-50 text-blue-700 border border-blue-200">Issued</span>;
-      case "OUT_ON_RENT":
-        return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1 justify-center"><Truck className="w-3 h-3" /> Out on Rent</span>;
-      case "PARTIALLY_RETURNED":
-        return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-orange-50 text-orange-700 border border-orange-200 flex items-center gap-1 justify-center"><RotateCcw className="w-3 h-3" /> Part. Returned</span>;
-      case "RETURN_INSPECTION":
-        return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1 justify-center"><Clock className="w-3 h-3" /> Inspecting</span>;
-      case "PENDING_SETTLEMENT":
-        return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-yellow-50 text-yellow-800 border border-yellow-300 flex items-center gap-1 justify-center"><AlertTriangle className="w-3 h-3" /> Pending Settl.</span>;
-      case "CLOSED":
-        return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 justify-center"><CheckCircle2 className="w-3 h-3" /> Closed</span>;
-      case "CANCELLED":
-        return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-rose-50 text-rose-700 border border-rose-200">Cancelled</span>;
-      default:
-        return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-700 border border-slate-200">{status}</span>;
-    }
-  };
-
-  const filtered = bills.filter(
+  const q = search.trim().toLowerCase();
+  const filtered = (bills || []).filter(
     (b) =>
-      b.billNumber.toLowerCase().includes(search.toLowerCase()) ||
-      b.customerName.toLowerCase().includes(search.toLowerCase())
+      !q ||
+      b.billNumber.toLowerCase().includes(q) ||
+      b.customerName.toLowerCase().includes(q) ||
+      String(b.customerPhone || "").includes(q)
   );
 
   return (
-    <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
+    <div className="space-y-5 max-w-[1600px] mx-auto pb-12">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
-            <Receipt className="w-6 h-6 text-emerald-600" />
-            Rental Bills & Invoices Register
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Complete rental lifecycle: Issued &rarr; Out on Rent &rarr; Partial Returns &rarr; Inspection &rarr; Settlement &rarr; Closed.
-          </p>
+          <h1 className="text-2xl font-semibold text-slate-900">All bill entries</h1>
+          <p className="text-sm text-slate-600 mt-1">Click a bill to send goods, record returns or take payment.</p>
         </div>
 
         <Link
           href="/bills/create"
-          className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition"
+          className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors"
         >
-          <Plus className="w-4 h-4" />
-          <span>New Direct Bill</span>
+          <Plus className="w-5 h-5" strokeWidth={1.75} />
+          New bill entry
         </Link>
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white border border-slate-200 p-3 rounded-xl flex items-center gap-3 shadow-xs">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+      {/* Search and filter */}
+      <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-wrap items-center gap-3">
+        <label className="relative flex-1 min-w-64">
+          <span className="sr-only">Search</span>
+          <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" strokeWidth={1.75} />
           <input
             type="text"
-            placeholder="Search bills by bill number or customer name..."
+            placeholder="Bill no., customer name or phone"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full h-11 bg-white border border-slate-300 rounded-lg pl-10 pr-3 text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
           />
-        </div>
+        </label>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none"
-        >
-          <option value="">All Lifecycle Statuses</option>
-          <option value="ISSUED">Issued</option>
-          <option value="OUT_ON_RENT">Out on Rent</option>
-          <option value="PARTIALLY_RETURNED">Partially Returned</option>
-          <option value="RETURN_INSPECTION">Return Inspection</option>
-          <option value="PENDING_SETTLEMENT">Pending Settlement</option>
-          <option value="CLOSED">Closed</option>
-          <option value="CANCELLED">Cancelled</option>
-        </select>
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          Show
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-11 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600"
+          >
+            {STATUS_FILTERS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-xs">
+      <div className="bg-white rounded-xl overflow-hidden border border-slate-200">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-sm">
             <thead>
-              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
-                <th className="py-3 px-4">Bill #</th>
-                <th className="py-3 px-3">Date</th>
-                <th className="py-3 px-3">Issuing Company</th>
-                <th className="py-3 px-3">Customer</th>
-                <th className="py-3 px-3 text-right">Grand Total</th>
-                <th className="py-3 px-3 text-right">Paid</th>
-                <th className="py-3 px-3 text-right">Balance Due</th>
-                <th className="py-3 px-3 text-center">Lifecycle Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+              <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <th className="py-3 px-4 font-medium">Bill no.</th>
+                <th className="py-3 px-3 font-medium">Date</th>
+                <th className="py-3 px-3 font-medium">Customer</th>
+                <th className="py-3 px-3 font-medium text-right">Total</th>
+                <th className="py-3 px-3 font-medium text-right">Paid</th>
+                <th className="py-3 px-3 font-medium text-right">Balance to pay</th>
+                <th className="py-3 px-3 font-medium">Status</th>
+                <th className="py-3 px-4 font-medium text-right">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {filtered.length === 0 ? (
+              {bills === null ? (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-slate-500">
-                    No bills found. Click &quot;New Direct Bill&quot; to create one.
+                  <td colSpan={8} className="py-10 text-center text-base text-slate-500">
+                    Loading…
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-base text-slate-500">
+                    No bills found.
                   </td>
                 </tr>
               ) : (
                 filtered.map((b) => (
-                  <tr key={b.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-mono font-semibold text-emerald-600">
-                      <Link href={`/bills/${b.id}`} className="hover:underline flex items-center gap-1">
+                  <tr key={b.id} className="hover:bg-slate-50 transition-colors">
+                    <td className="py-3 px-4">
+                      <Link href={`/bills/${b.id}`} className="font-mono font-medium text-blue-800 hover:underline">
                         {b.billNumber}
-                        {b.isOverdue && (
-                          <span className="text-2xs bg-rose-100 text-rose-800 px-1 py-0.2 rounded font-mono font-semibold">
-                            OVERDUE
-                          </span>
-                        )}
                       </Link>
-                    </td>
-                    <td className="py-3 px-3 text-slate-500 font-mono text-xs">
-                      {b.billDate}
-                      {b.expectedReturnDate && (
-                        <div className="text-2xs text-slate-500">Due: {b.expectedReturnDate}</div>
+                      {b.isOverdue && (
+                        <span className="ml-2 text-2xs px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-medium">
+                          Late
+                        </span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-slate-600 truncate max-w-[150px]">
-                      {b.companySnapshot?.displayName || "Tamilnadu Suppliers"}
+                    <td className="py-3 px-3 text-slate-700 tabular-nums whitespace-nowrap">
+                      {b.billDate}
+                      {b.expectedReturnDate && (
+                        <div className="text-xs text-slate-500">Back by {b.expectedReturnDate}</div>
+                      )}
                     </td>
-                    <td className="py-3 px-3 font-medium text-slate-900">{b.customerName}</td>
-                    <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900">
-                      {formatINR(b.grandTotal)}
+                    <td className="py-3 px-3">
+                      <div className="text-slate-900">{b.customerName}</div>
+                      {b.customerPhone && <div className="text-xs text-slate-500 tabular-nums">{b.customerPhone}</div>}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono text-emerald-600 font-medium">
+                    <td className="py-3 px-3 text-right tabular-nums text-slate-900">{formatINR(b.grandTotal)}</td>
+                    <td className="py-3 px-3 text-right tabular-nums text-slate-700">
                       {formatINR((b.amountPaid || 0) + (b.advancePaid || 0))}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono font-semibold text-amber-600">
+                    <td
+                      className={`py-3 px-3 text-right tabular-nums font-medium ${
+                        (b.balanceDue || 0) > 0 ? "text-rose-700" : "text-slate-500"
+                      }`}
+                    >
                       {formatINR(b.balanceDue)}
                     </td>
-                    <td className="py-3 px-3 text-center">
-                      {getStatusBadge(b.status)}
+                    <td className="py-3 px-3">
+                      <StatusPill status={b.status} />
                     </td>
-                    <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                      <Link
-                        href={`/bills/${b.id}`}
-                        className="inline-flex items-center gap-1 text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold px-2.5 py-1 rounded border border-blue-200 transition"
-                        title="Manage Returns & Operations"
-                      >
-                        <span>Manage</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </Link>
-
-                      <a
-                        href={`/api/documents/bill/${b.id}/pdf`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-2 py-1 rounded transition border border-slate-200"
-                        title="Download Bill PDF"
-                      >
-                        <Download className="w-3 h-3 text-blue-600" />
-                        <span>PDF</span>
-                      </a>
-
-                      <button
-                        onClick={() => handleWhatsApp(b)}
-                        className="inline-flex items-center gap-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2 py-1 rounded transition"
-                        title="Share on WhatsApp"
-                      >
-                        <Share2 className="w-3 h-3 text-emerald-600" />
-                      </button>
+                    <td className="py-3 px-4">
+                      <div className="flex items-center justify-end gap-2">
+                        <a
+                          href={`/api/documents/bill/${b.id}/pdf`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors"
+                          title="Print bill"
+                          aria-label={`Print bill ${b.billNumber}`}
+                        >
+                          <Printer className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleWhatsApp(b)}
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors"
+                          title="Send on WhatsApp"
+                          aria-label={`Send bill ${b.billNumber} on WhatsApp`}
+                        >
+                          <MessageCircle className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                        </button>
+                        <Link
+                          href={`/bills/${b.id}`}
+                          className="inline-flex items-center gap-1 h-9 pl-3 pr-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-medium transition-colors"
+                        >
+                          Open
+                          <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))

@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  FileText,
   Plus,
   Download,
   Share2,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 import { Quotation, QuotationRevision } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
+import { StatusPill } from "@/lib/statusLabels";
 
 export default function QuotationsPage() {
   const [quotations, setQuotations] = useState<Quotation[]>([]);
@@ -104,21 +104,16 @@ export default function QuotationsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
-            <FileText className="w-6 h-6 text-indigo-600" />
-            Rental Quotations Module
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Rental quotations with revisions history, PDF generation, WhatsApp sharing, and 1-Click Bill Conversion.
-          </p>
+          <h1 className="text-2xl font-semibold text-slate-900">All orders</h1>
+          <p className="text-sm text-slate-600 mt-1">Every order and quotation, old and new. Open one to change, print or send it.</p>
         </div>
 
         <Link
           href="/quotations/create"
-          className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition"
+          className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors"
         >
-          <Plus className="w-4 h-4" />
-          <span>New Quotation</span>
+          <Plus className="w-5 h-5" strokeWidth={1.75} />
+          <span>New order</span>
         </Link>
       </div>
 
@@ -128,7 +123,7 @@ export default function QuotationsPage() {
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
           <input
             type="text"
-            placeholder="Search quotations by number or customer name..."
+            placeholder="Order no. or customer name"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -140,11 +135,11 @@ export default function QuotationsPage() {
           onChange={(e) => setStatusFilter(e.target.value)}
           className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none"
         >
-          <option value="">All Statuses</option>
-          <option value="ISSUED">Issued</option>
-          <option value="ACCEPTED">Accepted</option>
-          <option value="CONVERTED">Converted</option>
-          <option value="REQUIRES_REVISION">Requires Revision</option>
+          <option value="">All orders</option>
+          <option value="ISSUED">Order taken</option>
+          <option value="ACCEPTED">Confirmed</option>
+          <option value="CONVERTED">Moved to bill entry</option>
+          <option value="REQUIRES_REVISION">Needs change</option>
           <option value="DRAFT">Draft</option>
         </select>
       </div>
@@ -155,21 +150,21 @@ export default function QuotationsPage() {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
-                <th className="py-3 px-4">Quote #</th>
+                <th className="py-3 px-4">Order no.</th>
                 <th className="py-3 px-3">Company</th>
                 <th className="py-3 px-3">Customer</th>
-                <th className="py-3 px-3">Rental Period</th>
+                <th className="py-3 px-3">From – to</th>
                 <th className="py-3 px-3 text-center">Items</th>
-                <th className="py-3 px-3 text-right">Grand Total</th>
+                <th className="py-3 px-3 text-right">Total</th>
                 <th className="py-3 px-3 text-center">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 text-right"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-slate-500">
-                    No quotations found. Click &quot;New Quotation&quot; to create one.
+                    No orders found.
                   </td>
                 </tr>
               ) : (
@@ -202,19 +197,7 @@ export default function QuotationsPage() {
                       {formatINR(q.grandTotal)}
                     </td>
                     <td className="py-3 px-3 text-center">
-                      <span
-                        className={`text-2xs px-2.5 py-0.5 rounded-full font-semibold ${
-                          q.status === "CONVERTED"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : q.status === "ACCEPTED"
-                            ? "bg-blue-50 text-blue-700 border border-blue-200"
-                            : q.status === "REQUIRES_REVISION"
-                            ? "bg-amber-50 text-amber-700 border border-amber-200"
-                            : "bg-slate-100 text-slate-700 border border-slate-200"
-                        }`}
-                      >
-                        {q.status}
-                      </span>
+                      <StatusPill status={q.status} kind="ORDER" />
                     </td>
                     <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                       {/* View / Edit Action */}
@@ -270,8 +253,8 @@ export default function QuotationsPage() {
                           disabled={convertingId === q.id}
                           className="inline-flex items-center gap-1 text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-2.5 py-1 rounded shadow-xs transition"
                         >
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>Convert to Bill</span>
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Move to bill entry</span>
                         </button>
                       ) : (
                         <span className="text-2xs text-slate-500 font-mono">
@@ -363,7 +346,7 @@ export default function QuotationsPage() {
               <div>
                 <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-indigo-600" />
-                  Convert Quotation to Bill
+                  Move to bill entry
                 </h3>
                 <p className="text-xs text-slate-500 font-medium">
                   #{convertModalQuote.quotationNumber} • {convertModalQuote.customerName}
@@ -396,7 +379,7 @@ export default function QuotationsPage() {
               {/* Single Advance Paid (₹) Field */}
               <div>
                 <label className="block text-slate-800 font-semibold mb-1.5 text-xs">
-                  Advance Paid (₹)
+                  Advance paid now (₹)
                 </label>
                 <input
                   type="number"
@@ -411,14 +394,14 @@ export default function QuotationsPage() {
                   className="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 rounded-xl px-3.5 py-2.5 text-sm font-mono font-semibold text-slate-900 outline-none transition"
                 />
                 <p className="text-xs text-slate-500 mt-1">
-                  Enter any initial advance received now. Deducted immediately from payable balance.
+                  Money the customer is paying today, if any.
                 </p>
               </div>
 
               {/* Payment Mode Selection */}
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">
-                  Payment Method
+                  Paid by
                 </label>
                 <select
                   value={paymentModeInput}
@@ -426,8 +409,8 @@ export default function QuotationsPage() {
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800"
                 >
                   <option value="CASH">Cash</option>
-                  <option value="BANK_TRANSFER">Bank Transfer / NEFT</option>
                   <option value="UPI">UPI / GPay / PhonePe</option>
+                  <option value="BANK_TRANSFER">Bank transfer</option>
                   <option value="CHEQUE">Cheque</option>
                 </select>
               </div>
@@ -435,42 +418,39 @@ export default function QuotationsPage() {
               {/* Live Remaining Balance Calculation */}
               <div className="p-3.5 bg-indigo-50/60 rounded-xl border border-indigo-100 space-y-2">
                 <div className="flex justify-between text-slate-600">
-                  <span>Grand Total:</span>
+                  <span>Total</span>
                   <span className="font-mono font-semibold text-slate-900">
                     {formatINR(convertModalQuote.grandTotal)}
                   </span>
                 </div>
                 <div className="flex justify-between text-indigo-700">
-                  <span>Advance Paid:</span>
+                  <span>Advance paid</span>
                   <span className="font-mono font-semibold">
                     - {formatINR(advancePaidInput)}
                   </span>
                 </div>
                 <div className="pt-2 border-t border-indigo-200 flex justify-between text-sm font-semibold text-slate-900">
-                  <span>Remaining Balance:</span>
+                  <span>Balance to pay</span>
                   <span className="font-mono text-indigo-700">
                     {formatINR(Math.max(0, convertModalQuote.grandTotal - advancePaidInput))}
                   </span>
                 </div>
-                <p className="text-2xs text-indigo-800 font-medium pt-1">
-                  Formula: Remaining Balance = Grand Total − Advance Paid
-                </p>
               </div>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
               <button
                 onClick={() => setConvertModalQuote(null)}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                className="h-11 px-4 text-base text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition"
               >
                 Cancel
               </button>
               <button
                 onClick={handleConfirmConvert}
                 disabled={convertingId === convertModalQuote.id}
-                className="px-4 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs transition disabled:opacity-50"
+                className="h-11 px-5 text-base font-medium bg-blue-700 hover:bg-blue-800 text-white rounded-lg transition disabled:opacity-50"
               >
-                {convertingId === convertModalQuote.id ? "Converting..." : "Confirm & Generate Rental Bill"}
+                {convertingId === convertModalQuote.id ? "Making bill entry…" : "Make bill entry"}
               </button>
             </div>
           </div>

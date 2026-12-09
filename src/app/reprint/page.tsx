@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FileText, Loader2, Printer, Receipt, Search, Truck } from "lucide-react";
 import type { GatePass } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
+import { billStatusLabel, orderStatusLabel } from "@/lib/statusLabels";
 
 type Kind = "BILL" | "QUOTATION" | "GATE_PASS";
 
@@ -29,16 +30,7 @@ const KINDS: { key: Kind; label: string; icon: React.ElementType; url: string }[
 
 const SHOW_LIMIT = 50;
 
-const STATUS_LABEL: Record<string, string> = {
-  ACTIVE: "Issued",
-  OUT_ON_RENT: "Out on rent",
-  PARTIALLY_RETURNED: "Partly returned",
-  RETURN_INSPECTION: "Return check",
-  PENDING_SETTLEMENT: "Pending settlement",
-  REQUIRES_REVISION: "Needs revision",
-  DISPATCHED: "Sent out",
-  RETURNED: "Returned",
-};
+const GATE_PASS_LABEL: Record<string, string> = { DISPATCHED: "Sent out", RETURNED: "Returned" };
 
 function statusClass(status: string) {
   if (["CANCELLED", "REJECTED", "EXPIRED"].includes(status)) return "bg-rose-50 text-rose-700 border-rose-200";
@@ -49,7 +41,8 @@ function statusClass(status: string) {
   return "bg-slate-100 text-slate-700 border-slate-200";
 }
 
-const label = (s: string) => STATUS_LABEL[s] || s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
+const label = (s: string, kind: Kind) =>
+  kind === "GATE_PASS" ? GATE_PASS_LABEL[s] || orderStatusLabel(s) : kind === "QUOTATION" ? orderStatusLabel(s) : billStatusLabel(s);
 
 function toRows(kind: Kind, data: any[]): Row[] {
   if (kind === "BILL") {
@@ -257,8 +250,8 @@ export default function ReprintPage() {
                         <td className="py-2 px-3 font-mono whitespace-nowrap">{r.date || "—"}</td>
                         <td className="py-2 px-3 text-right font-mono whitespace-nowrap">{r.amount !== null ? formatINR(r.amount) : r.amountNote}</td>
                         <td className="py-2 px-3">
-                          <span className={`text-2xs px-2 py-0.5 rounded-full font-semibold border whitespace-nowrap ${statusClass(r.status)}`}>
-                            {label(r.status)}
+                          <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium border whitespace-nowrap ${statusClass(r.status)}`}>
+                            {label(r.status, kind)}
                           </span>
                         </td>
                         <td className="py-2 px-3 text-right">

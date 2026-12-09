@@ -184,22 +184,22 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
         {hasPermission("quotations:create") && (
           <Link
             href="/quotations/create"
-            className="flex items-center gap-2 h-9 text-sm font-medium px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition-colors"
+            className="flex items-center gap-2 h-10 text-[15px] font-medium px-3.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition-colors"
           >
             <Plus className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
-            <span className="hidden sm:inline">New quotation</span>
+            <span className="hidden sm:inline">New order</span>
             <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">{shortcutHint("q")}</kbd>
-            <span className="sm:hidden">Quote</span>
+            <span className="sm:hidden">Order</span>
           </Link>
         )}
 
         {hasPermission("bills:create") && (
           <Link
             href="/bills/create"
-            className="flex items-center gap-2 h-9 text-sm font-medium px-3 rounded-lg bg-blue-700 hover:bg-blue-800 text-white transition-colors"
+            className="flex items-center gap-2 h-10 text-[15px] font-medium px-3.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white transition-colors"
           >
             <Plus className="w-4 h-4" strokeWidth={1.75} />
-            <span className="hidden sm:inline">New bill</span>
+            <span className="hidden sm:inline">New bill entry</span>
             <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-white/25 text-blue-100">{shortcutHint("b")}</kbd>
             <span className="sm:hidden">Bill</span>
           </Link>

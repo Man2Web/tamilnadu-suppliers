@@ -158,10 +158,10 @@ export default function SearchableSelect({
             openPopup();
           }
         }}
-        className="w-full flex items-center justify-between gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 text-left text-slate-900 disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        className="w-full min-h-11 flex items-center justify-between gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 text-left text-base text-slate-900 disabled:opacity-60 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
       >
         <span className={`truncate ${selected ? "" : "text-slate-500"}`}>{selected ? selected.label : placeholder}</span>
-        <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
       </button>
 
       {/* Lets the browser's required-field check work with a custom control */}
@@ -187,10 +187,10 @@ export default function SearchableSelect({
             ...(rect.up ? { bottom: window.innerHeight - rect.top + 8 } : { top: rect.top }),
             zIndex: 1000,
           }}
-          className="bg-white border border-slate-300 rounded-lg shadow-xl text-xs"
+          className="bg-white border border-slate-300 rounded-lg shadow-xl text-base"
         >
-          <div className="flex items-center gap-2 px-2.5 py-2 border-b border-slate-200">
-            <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          <div className="flex items-center gap-2 px-3 h-11 border-b border-slate-200">
+            <Search className="w-4 h-4 text-slate-500 shrink-0" />
             <input
               ref={searchRef}
               type="text"
@@ -218,7 +218,7 @@ export default function SearchableSelect({
                 aria-selected={value === ""}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => choose("")}
-                className="px-3 py-1.5 cursor-pointer text-slate-500 hover:bg-slate-100"
+                className="px-3 py-2.5 cursor-pointer text-slate-500 hover:bg-slate-100"
               >
                 {clearLabel}
               </li>
@@ -235,18 +235,18 @@ export default function SearchableSelect({
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => choose(o.value)}
-                  className={`px-3 py-1.5 cursor-pointer ${i === active ? "bg-blue-50" : ""} ${
-                    o.value === value ? "font-semibold text-blue-700" : "text-slate-800"
+                  className={`px-3 py-2.5 cursor-pointer ${i === active ? "bg-blue-50" : ""} ${
+                    o.value === value ? "font-medium text-blue-800" : "text-slate-800"
                   }`}
                 >
                   <div className="truncate">{o.label}</div>
-                  {o.hint && <div className="text-2xs text-slate-500 truncate">{o.hint}</div>}
+                  {o.hint && <div className="text-sm text-slate-500 truncate">{o.hint}</div>}
                 </li>
               ))
             )}
             {filtered.length > MAX_VISIBLE && (
-              <li className="px-3 py-1.5 text-center text-2xs text-slate-500">
-                Showing first {MAX_VISIBLE} of {filtered.length} - keep typing to narrow the list
+              <li className="px-3 py-2 text-center text-sm text-slate-500">
+                Showing {MAX_VISIBLE} of {filtered.length}. Type more of the name to find it
               </li>
             )}
           </ul>

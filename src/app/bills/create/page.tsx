@@ -5,17 +5,7 @@ import NumberInput from "@/components/ui/NumberInput";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import CustomerNameInput from "@/components/ui/CustomerNameInput";
 import { useRouter } from "next/navigation";
-import {
-  Receipt,
-  Plus,
-  Trash2,
-  Building2,
-  Calendar,
-  ArrowRight,
-  ArrowUp,
-  ArrowDown,
-  Layers,
-} from "lucide-react";
+import { Plus, Trash2, ArrowUp, ArrowDown, ChevronRight, Loader2, StickyNote, X } from "lucide-react";
 import { Company, Product, Customer } from "@/lib/types";
 import {
   calculateRentalDays,
@@ -27,6 +17,14 @@ import {
   INDIAN_STATES,
 } from "@/lib/calculations/financial";
 import { generateUuid } from "@/lib/utils/uuid";
+
+// Today's date in India (the server and browser clocks may be in UTC).
+const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+
+const fieldCls =
+  "w-full h-11 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100";
+const labelCls = "block text-base text-slate-800 mb-1.5";
+const optional = <span className="text-sm text-slate-500">(if any)</span>;
 
 export interface FormLine {
   id: string;
@@ -63,19 +61,13 @@ export default function CreateBillPage() {
   // State of the place of supply decides CGST+SGST (same state) or IGST (other state). Empty = company's state.
   const [supplyState, setSupplyState] = useState("");
   const [eventName, setEventName] = useState("");
-  const [deliveryDate, setDeliveryDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [deliveryDate, setDeliveryDate] = useState(todayInIndia);
   const [deliveryTime, setDeliveryTime] = useState("");
   // Special rates agreed with the picked customer (productId -> rate)
   const [customerRates, setCustomerRates] = useState<Record<string, number>>({});
-  const [billDate, setBillDate] = useState(new Date().toISOString().split("T")[0]);
-  const [rentalStartDate, setRentalStartDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
-  const [rentalEndDate, setRentalEndDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [billDate, setBillDate] = useState(todayInIndia);
+  const [rentalStartDate, setRentalStartDate] = useState(todayInIndia);
+  const [rentalEndDate, setRentalEndDate] = useState(todayInIndia);
   const [rentalDays, setRentalDays] = useState(1);
 
   // Single unified ordered sequence of products and document notes
@@ -245,26 +237,6 @@ export default function CreateBillPage() {
     ]);
   };
 
-  // A note can come before the first product (e.g. venue or event heading): insert it at the top and renumber
-  const handleAddNoteAtTop = () => {
-    setLines((prev) =>
-      [
-        {
-          id: generateUuid(),
-          entryType: "note" as const,
-          position: 1,
-          text: "",
-          itemName: "",
-          quantity: 0,
-          days: 0,
-          unitPrice: 0,
-          amount: 0,
-        },
-        ...prev,
-      ].map((l, i) => ({ ...l, position: i + 1 }))
-    );
-  };
-
   const handleRemoveLine = (lineId: string) => {
     if (lines.length <= 1) return;
     setLines((prev) => {
@@ -348,18 +320,18 @@ export default function CreateBillPage() {
     setFormError(null);
 
     if (!selectedCompanyId) {
-      setFormError("Issuing company is required.");
+      setFormError("Choose which company the bill is from.");
       return;
     }
 
     if (!customerName.trim() || !customerPhone.trim()) {
-      setFormError("Customer name and phone number are required.");
+      setFormError("Type the customer name and phone number.");
       return;
     }
 
     const dateError = getRentalDateError(rentalStartDate, rentalEndDate);
     if (dateError) {
-      setFormError(dateError);
+      setFormError("The \"To date\" cannot be before the \"From date\".");
       return;
     }
 
@@ -387,7 +359,7 @@ export default function CreateBillPage() {
       }));
 
     if (!validItems.some((it) => it.entryType === "product")) {
-      setFormError("Please add at least one valid rental item with quantity > 0.");
+      setFormError("Add at least one item and its quantity.");
       return;
     }
 
@@ -435,663 +407,392 @@ export default function CreateBillPage() {
       if (res.ok && data?.id) {
         router.push(`/bills/${data.id}`);
       } else {
-        const errorMsg = data.error || "Failed to create bill in database.";
+        const errorMsg = data.error || "Could not save the bill entry. Please try again.";
         setFormError(errorMsg);
         console.error("Bill creation failed:", data);
       }
     } catch (e: any) {
-      setFormError(e.message || "An unexpected network or system error occurred.");
+      setFormError(e.message || "Could not save. Check the internet connection and try again.");
     } finally {
       setSaving(false);
     }
   };
 
+  const isGst = isGstRegistered(selectedCompany?.gstType);
+  const productCount = lines.filter((l) => l.entryType === "product").length;
+  const extrasFilled =
+    transportCharges > 0 || loadingCharges > 0 || laborCharges > 0 || discountAmount > 0 ||
+    !!customerAddress || !!customerGstin || !!eventName || billDate !== rentalStartDate ||
+    (!!supplyState && supplyState !== selectedCompany?.state);
+  const showItemHall = lines.some((l) => l.entryType === "product" && !!l.deliveryLocation);
+  const [itemHallOn, setItemHallOn] = useState(false);
+  const hallColumn = showItemHall || itemHallOn;
+
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-12">
-      {/* Page Title */}
-      <div className="border-b border-slate-200 pb-4">
-        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
-          <Receipt className="w-5 h-5 text-blue-600" />
-          Create New Rental Bill
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Issue a live rental bill with ordered equipment and document notes. Enter advance payment to automatically update the remaining balance.
-        </p>
+    <div className="max-w-[1200px] mx-auto pb-32">
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold text-slate-900">New bill entry</h1>
+        <p className="text-sm text-slate-600 mt-1">Fill in the customer, dates and items. Then press &ldquo;Save bill entry&rdquo; at the bottom.</p>
       </div>
 
-      {formError && (
-        <div className="p-3 bg-rose-50 border border-rose-300 rounded-lg text-rose-800 text-xs font-semibold flex items-center justify-between">
-          <span>{formError}</span>
-          <button
-            type="button"
-            onClick={() => setFormError(null)}
-            className="text-rose-600 hover:text-rose-800 font-semibold ml-2"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-6 text-xs">
-        {/* Section 1: Company & Customer Details */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
-          <div className="font-semibold text-slate-800 border-b border-slate-200 pb-2 flex items-center justify-between">
-            <span className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-blue-600" />
-              1. Issuing Company & Customer Information
-            </span>
-            {selectedCompany && (
-              <span className={`text-2xs font-semibold px-2 py-0.5 rounded border ${
-                isGstRegistered(selectedCompany.gstType)
-                  ? "bg-purple-50 text-purple-700 border-purple-200"
-                  : "bg-amber-50 text-amber-800 border-amber-200"
-              }`}>
-                {isGstRegistered(selectedCompany.gstType) ? "GST Registered (18%)" : "Non-GST Rental"}
-              </span>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {/* Customer */}
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-slate-900">Customer</h2>
+            {companies.length > 1 && (
+              <label className="flex items-center gap-2 text-sm text-slate-600">
+                Bill from
+                <select
+                  value={selectedCompanyId}
+                  onChange={(e) => setSelectedCompanyId(e.target.value)}
+                  className="h-10 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600"
+                  required
+                >
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.displayName || c.name} {isGstRegistered(c.gstType) ? "(GST)" : "(no GST)"}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Issuing Company Profile *
-              </label>
-              <select
-                value={selectedCompanyId}
-                onChange={(e) => setSelectedCompanyId(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-medium"
-                required
-              >
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.displayName || c.name} ({isGstRegistered(c.gstType) ? "GST" : "Non-GST"})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Customer Name *</label>
+              <label className={labelCls}>Customer name</label>
               <CustomerNameInput
                 customers={customers}
                 value={customerName}
                 onChange={handleCustomerNameChange}
                 onPick={handleCustomerPick}
                 pickedCustomerId={selectedCustomerId}
-                placeholder="e.g. CMC Hospital"
+                placeholder="Start typing the name"
                 required
               />
               {Object.keys(customerRates).length > 0 && (
-                <div className="mt-1 text-2xs font-semibold text-indigo-700">
-                  Special rates applied for {Object.keys(customerRates).length} product(s)
-                </div>
+                <p className="mt-1 text-sm text-blue-800">This customer&rsquo;s own rates are used for {Object.keys(customerRates).length} item(s).</p>
               )}
             </div>
-
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Mobile Contact *</label>
+              <label className={labelCls} htmlFor="bill-phone">Phone</label>
               <input
-                type="text"
+                id="bill-phone"
+                type="tel"
+                inputMode="numeric"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="10-digit mobile"
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
+                className={`${fieldCls} tabular-nums`}
                 required
               />
             </div>
-
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Billing Address</label>
+              <label className={labelCls} htmlFor="bill-place">Place (hall / venue)</label>
               <input
-                type="text"
-                value={customerAddress}
-                onChange={(e) => setCustomerAddress(e.target.value)}
-                placeholder="Billing address"
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
-              />
-            </div>
-
-            {isGstRegistered(selectedCompany?.gstType) && (
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Customer GSTIN</label>
-              <input
-                type="text"
-                value={customerGstin}
-                onChange={(e) => setCustomerGstin(e.target.value)}
-                placeholder="GSTIN (optional)"
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono uppercase"
-              />
-            </div>
-            )}
-          </div>
-        </div>
-
-        {/* Section 2: Dates & Schedule */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
-          <div className="font-semibold text-slate-800 border-b border-slate-200 pb-2 flex items-center justify-between">
-            <span className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-blue-600" />
-              2. Rental Dates & Event Schedule
-            </span>
-            <span className="text-xs font-mono font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
-              {rentalDays} {rentalDays === 1 ? "Chargeable Day" : "Chargeable Days"}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Bill Date</label>
-              <input
-                type="date"
-                value={billDate}
-                onChange={(e) => setBillDate(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Rental Start Date *</label>
-              <input
-                type="date"
-                value={rentalStartDate}
-                onChange={(e) => setRentalStartDate(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Rental End Date *</label>
-              <input
-                type="date"
-                value={rentalEndDate}
-                onChange={(e) => setRentalEndDate(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono"
-                required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-            <div className="lg:col-span-2">
-              <label className="block text-slate-700 font-semibold mb-1">Place of Supply</label>
-              <input
+                id="bill-place"
                 type="text"
                 value={placeOfSupply}
                 onChange={(e) => setPlaceOfSupply(e.target.value)}
                 placeholder="e.g. VIT Auditorium, Vellore"
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Supply State</label>
-              <select
-                value={effectiveSupplyState}
-                onChange={(e) => setSupplyState(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
-              >
-                {!effectiveSupplyState && <option value="">Select state</option>}
-                {effectiveSupplyState && !INDIAN_STATES.includes(effectiveSupplyState) && (
-                  <option value={effectiveSupplyState}>{effectiveSupplyState}</option>
-                )}
-                {INDIAN_STATES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-              {isGstRegistered(selectedCompany?.gstType) && (
-                <div className={`mt-1 text-2xs font-semibold ${interState ? "text-amber-700" : "text-slate-500"}`}>
-                  {interState ? "Other state: IGST applies" : "Same state: CGST + SGST"}
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Event Name / Reference</label>
-              <input
-                type="text"
-                value={eventName}
-                onChange={(e) => setEventName(e.target.value)}
-                placeholder="e.g. Convocation 2026"
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Delivery Date</label>
-              <input
-                type="date"
-                value={deliveryDate}
-                onChange={(e) => setDeliveryDate(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Delivery Time</label>
-              <input
-                type="time"
-                value={deliveryTime}
-                onChange={(e) => setDeliveryTime(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                className={fieldCls}
               />
             </div>
           </div>
-        </div>
+        </section>
 
-        {/* Section 3: Rental Items & Document Notes */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+        {/* Dates */}
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-slate-900">Dates</h2>
+            <span className="text-base text-slate-700">
+              Rent for <span className="font-semibold tabular-nums text-slate-900">{rentalDays}</span> {rentalDays === 1 ? "day" : "days"}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <div className="text-xs font-semibold text-slate-800 flex items-center gap-2">
-                <Layers className="w-4 h-4 text-blue-600" />
-                <span>Rental Items & Document Notes</span>
-                <span className="text-xs font-normal text-slate-500">
-                  ({lines.filter((l) => l.entryType === "product").length} products, {lines.filter((l) => l.entryType === "note").length} notes)
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Add equipment lines and single-line document notes in any alternating order. The exact sequence is saved and printed on the PDF.
-              </p>
+              <label className={labelCls} htmlFor="bill-from">From date</label>
+              <input id="bill-from" type="date" value={rentalStartDate} onChange={(e) => setRentalStartDate(e.target.value)} className={fieldCls} required />
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={handleAddNoteAtTop}
-                className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded-lg border border-slate-300 transition"
-                title="Add a note above the first product"
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-                <span>Note at Top</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleAddNote}
-                className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded-lg border border-slate-300 transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>+ Add Note</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleAddItem}
-                className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg shadow-xs transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>+ Add Item / Product</span>
-              </button>
+            <div>
+              <label className={labelCls} htmlFor="bill-to">To date</label>
+              <input id="bill-to" type="date" value={rentalEndDate} onChange={(e) => setRentalEndDate(e.target.value)} className={fieldCls} required />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="bill-deliv">Delivery date</label>
+              <input id="bill-deliv" type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={fieldCls} />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="bill-time">Delivery time {optional}</label>
+              <input id="bill-time" type="time" value={deliveryTime} onChange={(e) => setDeliveryTime(e.target.value)} className={fieldCls} />
             </div>
           </div>
+        </section>
 
-          {/* Unified Items & Notes Sequence Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border border-slate-200 rounded-lg overflow-hidden">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
-                <tr>
-                  <th className="py-2.5 px-3 w-10 text-center">#</th>
-                  <th className="py-2.5 px-3 min-w-[200px]">Product / Document Line Description</th>
-                  <th className="py-2.5 px-3 w-28">Size / Spec</th>
-                  <th className="py-2.5 px-3 min-w-[140px]">Delivery Loc / Dept</th>
-                  <th className="py-2.5 px-3 w-20 text-center">Qty</th>
-                  <th className="py-2.5 px-3 w-20 text-center">Days</th>
-                  <th className="py-2.5 px-3 w-24 text-right">Rate (₹)</th>
-                  <th className="py-2.5 px-3 w-24 text-right">Amount (₹)</th>
-                  <th className="py-2.5 px-2 w-20 text-center">Actions</th>
+        {/* Items */}
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Items <span className="text-base font-normal text-slate-500 tabular-nums">({productCount})</span>
+            </h2>
+            {!showItemHall && (
+              <label className="inline-flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+                <input type="checkbox" className="w-4 h-4 accent-blue-700" checked={itemHallOn} onChange={(e) => setItemHallOn(e.target.checked)} />
+                Items go to different halls
+              </label>
+            )}
+          </div>
+
+          <div className="overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-left text-base">
+              <thead className="text-sm text-slate-600 border-b border-slate-200">
+                <tr className="[&_th]:font-medium [&_th]:pb-2">
+                  <th className="w-8 text-center">#</th>
+                  <th className="px-2 min-w-[260px]">Item</th>
+                  <th className="px-2 w-28">Size</th>
+                  {hallColumn && <th className="px-2 min-w-[160px]">Hall / room</th>}
+                  <th className="px-2 w-24 text-center">Qty</th>
+                  <th className="px-2 w-20 text-center">Days</th>
+                  <th className="px-2 w-28 text-right">Rate (₹)</th>
+                  <th className="px-2 w-32 text-right">Amount</th>
+                  <th className="w-28"><span className="sr-only">Move or remove</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {lines.map((line, idx) => {
+                  const moveButtons = (
+                    <div className="flex items-center justify-end gap-0.5">
+                      <button type="button" disabled={idx === 0} onClick={() => handleMoveLine(idx, "up")} className="p-2 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-20" title="Move up" aria-label="Move up">
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                      <button type="button" disabled={idx === lines.length - 1} onClick={() => handleMoveLine(idx, "down")} className="p-2 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-20" title="Move down" aria-label="Move down">
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
+                      {lines.length > 1 && (
+                        <button type="button" onClick={() => handleRemoveLine(line.id)} className="p-2 rounded-md text-slate-500 hover:text-rose-700 hover:bg-rose-50" title="Remove" aria-label="Remove line">
+                          <Trash2 className="w-[18px] h-[18px]" />
+                        </button>
+                      )}
+                    </div>
+                  );
+
                   if (line.entryType === "note") {
                     return (
-                      <tr key={line.id} className="bg-amber-50/40 hover:bg-amber-50/70 border-y border-amber-200/50">
-                        <td className="p-2 text-center text-amber-800 font-mono font-semibold">
-                          {idx + 1}
-                        </td>
-                        <td colSpan={7} className="p-2">
+                      <tr key={line.id} className="bg-amber-50/50">
+                        <td className="py-2 text-center text-sm text-slate-500 tabular-nums">{idx + 1}</td>
+                        <td colSpan={hallColumn ? 7 : 6} className="py-2 px-2">
                           <div className="flex items-center gap-2">
-                            <span className="text-2xs font-semibold bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded shrink-0">
-                              Note
-                            </span>
+                            <StickyNote className="w-4 h-4 text-amber-700 shrink-0" />
                             <input
                               type="text"
                               value={line.text || ""}
                               onChange={(e) => handleNoteTextChange(line.id, e.target.value)}
-                              placeholder="e.g. VIT College — Main Auditorium or Deliver before 8:00 AM"
-                              className="w-full bg-white border border-amber-300 rounded px-2.5 py-1 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+                              placeholder="Note printed on the bill, e.g. Deliver before 8 am"
+                              className={`${fieldCls} border-amber-300`}
                             />
                           </div>
                         </td>
-                        <td className="p-2 text-center">
-                          <div className="flex items-center justify-center gap-1">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => handleMoveLine(idx, "up")}
-                              className="p-1 text-slate-500 hover:text-slate-700 disabled:opacity-20"
-                              title="Move Up"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === lines.length - 1}
-                              onClick={() => handleMoveLine(idx, "down")}
-                              className="p-1 text-slate-500 hover:text-slate-700 disabled:opacity-20"
-                              title="Move Down"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveLine(line.id)}
-                              className="p-1 text-slate-500 hover:text-rose-600 transition"
-                              title="Remove Note"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
+                        <td className="py-2">{moveButtons}</td>
                       </tr>
                     );
                   }
 
-                  // Product Row
                   return (
-                    <tr key={line.id} className="hover:bg-slate-50/50">
-                      <td className="p-2 text-center text-slate-500 font-mono">
-                        {idx + 1}
-                      </td>
-                      <td className="p-2">
+                    <tr key={line.id}>
+                      <td className="py-2 text-center text-sm text-slate-500 tabular-nums">{idx + 1}</td>
+                      <td className="py-2 px-2">
                         <SearchableSelect
-                          ariaLabel="Select product"
+                          ariaLabel="Item"
                           required
                           value={line.productId}
                           onChange={(v) => handleProductSelect(line.id, v)}
-                          placeholder="-- Select Product --"
-                          searchPlaceholder="Search product by name or size..."
-                          emptyText="No products match your search"
+                          placeholder="Choose item"
+                          searchPlaceholder="Type item name or size"
+                          emptyText="No item with that name"
                           options={productOptions}
                         />
                       </td>
-                      <td className="p-2">
-                        <input
-                          type="text"
-                          value={line.sizeSpec}
-                          onChange={(e) => handleItemChange(line.id, "sizeSpec", e.target.value)}
-                          placeholder="e.g. 4*18"
-                          className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-slate-800"
-                        />
+                      <td className="py-2 px-2">
+                        <input type="text" value={line.sizeSpec} onChange={(e) => handleItemChange(line.id, "sizeSpec", e.target.value)} className={fieldCls} aria-label="Size" />
                       </td>
-                      <td className="p-2">
-                        <input
-                          type="text"
-                          value={line.deliveryLocation || ""}
-                          onChange={(e) => handleItemChange(line.id, "deliveryLocation", e.target.value)}
-                          placeholder="Specific hall / room"
-                          className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-slate-800"
-                        />
+                      {hallColumn && (
+                        <td className="py-2 px-2">
+                          <input type="text" value={line.deliveryLocation || ""} onChange={(e) => handleItemChange(line.id, "deliveryLocation", e.target.value)} className={fieldCls} aria-label="Hall or room" />
+                        </td>
+                      )}
+                      <td className="py-2 px-2">
+                        <NumberInput min="1" value={line.quantity || ""} onChange={(e) => handleItemChange(line.id, "quantity", e.target.value)} className={`${fieldCls} text-center tabular-nums font-medium`} aria-label="Quantity" required />
                       </td>
-                      <td className="p-2 text-center">
-                        <NumberInput
-                          
-                          min="1"
-                          value={line.quantity || ""}
-                          onChange={(e) => handleItemChange(line.id, "quantity", e.target.value)}
-                          className="w-16 bg-white border border-slate-300 rounded px-2 py-1 text-slate-900 font-semibold text-center"
-                          required
-                        />
+                      <td className="py-2 px-2">
+                        <NumberInput min="1" value={line.days || ""} onChange={(e) => handleItemChange(line.id, "days", e.target.value)} className={`${fieldCls} text-center tabular-nums`} aria-label="Days" required />
                       </td>
-                      <td className="p-2 text-center">
-                        <NumberInput
-                          
-                          min="1"
-                          value={line.days || ""}
-                          onChange={(e) => handleItemChange(line.id, "days", e.target.value)}
-                          className="w-14 bg-white border border-slate-300 rounded px-2 py-1 text-slate-900 font-semibold text-center"
-                          required
-                        />
+                      <td className="py-2 px-2">
+                        <NumberInput min="0" step="0.01" value={line.unitPrice || ""} onChange={(e) => handleItemChange(line.id, "unitPrice", e.target.value)} className={`${fieldCls} text-right tabular-nums`} aria-label="Rate" required />
                       </td>
-                      <td className="p-2 text-right">
-                        <NumberInput
-                          
-                          min="0"
-                         step="0.01"
-                          value={line.unitPrice || ""}
-                          onChange={(e) => handleItemChange(line.id, "unitPrice", e.target.value)}
-                          className="w-20 bg-white border border-slate-300 rounded px-2 py-1 text-slate-900 font-mono text-right"
-                          required
-                        />
-                      </td>
-                      <td className="p-2 text-right font-mono font-semibold text-slate-900">
-                        ₹{(line.amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                      </td>
-                      <td className="p-2 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => handleMoveLine(idx, "up")}
-                            className="p-1 text-slate-500 hover:text-slate-700 disabled:opacity-20"
-                            title="Move Up"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === lines.length - 1}
-                            onClick={() => handleMoveLine(idx, "down")}
-                            className="p-1 text-slate-500 hover:text-slate-700 disabled:opacity-20"
-                            title="Move Down"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                          {lines.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveLine(line.id)}
-                              className="p-1 text-slate-500 hover:text-red-600 transition"
-                              title="Remove item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
+                      <td className="py-2 px-2 text-right tabular-nums text-slate-900">{formatINR(line.amount || 0)}</td>
+                      <td className="py-2">{moveButtons}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        </div>
 
-        {/* Section 4: Charges, Single Advance Paid Field & Financial Summary */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Left: Logistics & Single Advance Paid Field */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-3 text-xs">
-            <div className="font-semibold text-slate-800 border-b border-slate-100 pb-1.5">
-              4. Logistics & Advance Payment
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-slate-600 mb-1">Transport Charges (₹)</label>
-                <NumberInput
-                  
-                  min="0"
-                  step="0.01"
-                  value={transportCharges || ""}
-                  onChange={(e) => setTransportCharges(Number(e.target.value) || 0)}
-                  placeholder="0.00"
-                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-slate-900 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-600 mb-1">Loading Charges (₹)</label>
-                <NumberInput
-                  
-                  min="0"
-                  step="0.01"
-                  value={loadingCharges || ""}
-                  onChange={(e) => setLoadingCharges(Number(e.target.value) || 0)}
-                  placeholder="0.00"
-                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-slate-900 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-600 mb-1">Labor Charges (₹)</label>
-                <NumberInput
-                  
-                  min="0"
-                  step="0.01"
-                  value={laborCharges || ""}
-                  onChange={(e) => setLaborCharges(Number(e.target.value) || 0)}
-                  placeholder="0.00"
-                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-slate-900 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-600 mb-1">Discount (₹)</label>
-                <NumberInput
-                  
-                  min="0"
-                  step="0.01"
-                  value={discountAmount || ""}
-                  onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)}
-                  placeholder="0.00"
-                  className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-slate-900 font-mono text-rose-600"
-                />
-              </div>
-
-              {/* Requirement 5: Single Input Field Labelled "Advance Paid (₹)" */}
-              <div className="col-span-2 pt-2 border-t border-slate-100">
-                <label className="block text-slate-800 font-semibold mb-1 text-xs">
-                  Advance Paid (₹)
-                </label>
-                <NumberInput
-                  
-                  min="0"
-                  step="0.01"
-                  max={financials.grandTotal}
-                  value={advancePaid || ""}
-                  placeholder="0.00"
-                  onChange={(e) => setAdvancePaid(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full bg-white border-2 border-emerald-300 rounded-lg px-3 py-2 text-slate-900 font-mono font-semibold text-sm text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs"
-                />
-                <p className="text-xs text-slate-500 mt-1">
-                  Automatically deducted from the grand total to calculate the remaining balance.
-                </p>
-              </div>
-            </div>
+          <div className="flex flex-wrap gap-3 pt-1">
+            <button type="button" onClick={handleAddItem} className="inline-flex items-center gap-2 h-11 px-5 rounded-lg border-2 border-blue-700 text-blue-800 bg-white hover:bg-blue-50 text-base font-medium transition-colors">
+              <Plus className="w-5 h-5" /> Add another item
+            </button>
+            <button type="button" onClick={handleAddNote} className="inline-flex items-center gap-2 h-11 px-4 rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 text-base transition-colors">
+              <StickyNote className="w-4 h-4" /> Add a note line
+            </button>
           </div>
+        </section>
 
-          {/* Right: Financial Totals (NO duplicate advance input field) */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-2 text-xs">
-            <div className="font-semibold text-slate-800 border-b border-slate-200 pb-1.5 flex justify-between">
-              <span>Financial Summary</span>
-              <span className="text-blue-700">{selectedCompany?.displayName || selectedCompany?.name}</span>
+        {/* Money */}
+        <section className="bg-white border border-slate-200 rounded-xl p-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-2">
+              <h2 className="text-lg font-semibold text-slate-900">Advance</h2>
+              <label className={labelCls} htmlFor="bill-adv">Advance paid now (₹) {optional}</label>
+              <NumberInput
+                id="bill-adv"
+                min="0"
+                step="0.01"
+                max={financials.grandTotal}
+                value={advancePaid || ""}
+                placeholder="0"
+                onChange={(e) => setAdvancePaid(Math.max(0, Number(e.target.value) || 0))}
+                className="w-full h-14 bg-white border border-slate-300 rounded-lg px-4 text-2xl tabular-nums text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+              />
             </div>
 
-            <div className="space-y-1.5 pt-1 text-slate-700">
+            <dl className="space-y-2 text-base text-slate-700 md:border-l md:border-slate-100 md:pl-6">
               <div className="flex justify-between">
-                <span>Products Subtotal:</span>
-                <span className="font-mono font-semibold">₹{itemsSubtotal.toFixed(2)}</span>
+                <dt>Items</dt>
+                <dd className="tabular-nums">{formatINR(itemsSubtotal)}</dd>
               </div>
-              {transportCharges > 0 && (
+              {transportCharges + loadingCharges + laborCharges > 0 && (
                 <div className="flex justify-between">
-                  <span>Transport:</span>
-                  <span className="font-mono">₹{transportCharges.toFixed(2)}</span>
-                </div>
-              )}
-              {loadingCharges > 0 && (
-                <div className="flex justify-between">
-                  <span>Loading:</span>
-                  <span className="font-mono">₹{loadingCharges.toFixed(2)}</span>
-                </div>
-              )}
-              {laborCharges > 0 && (
-                <div className="flex justify-between">
-                  <span>Labor:</span>
-                  <span className="font-mono">₹{laborCharges.toFixed(2)}</span>
+                  <dt>Transport, loading, labour</dt>
+                  <dd className="tabular-nums">{formatINR(transportCharges + loadingCharges + laborCharges)}</dd>
                 </div>
               )}
               {discountAmount > 0 && (
-                <div className="flex justify-between text-rose-600">
-                  <span>Discount:</span>
-                  <span className="font-mono">-₹{discountAmount.toFixed(2)}</span>
+                <div className="flex justify-between">
+                  <dt>Discount</dt>
+                  <dd className="tabular-nums">−{formatINR(discountAmount)}</dd>
                 </div>
               )}
-
-              {isGstRegistered(selectedCompany?.gstType) && (
-                <>
-                  <div className="flex justify-between text-slate-600 pt-1 border-t border-slate-200">
-                    <span>Taxable Value:</span>
-                    <span className="font-mono">₹{financials.taxableAmount.toFixed(2)}</span>
-                  </div>
-                  {interState ? (
-                    <div className="flex justify-between text-slate-600">
-                      <span>IGST ({financials.igstRate}%):</span>
-                      <span className="font-mono">₹{financials.igstAmount.toFixed(2)}</span>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex justify-between text-slate-600">
-                        <span>CGST ({financials.cgstRate}%):</span>
-                        <span className="font-mono">₹{financials.cgstAmount.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between text-slate-600">
-                        <span>SGST ({financials.sgstRate}%):</span>
-                        <span className="font-mono">₹{financials.sgstAmount.toFixed(2)}</span>
-                      </div>
-                    </>
-                  )}
-                </>
+              {isGst && (
+                <div className="flex justify-between text-slate-600">
+                  <dt>{interState ? `IGST ${financials.igstRate}%` : `GST ${financials.cgstRate + financials.sgstRate}% (CGST + SGST)`}</dt>
+                  <dd className="tabular-nums">{formatINR(interState ? financials.igstAmount : financials.cgstAmount + financials.sgstAmount)}</dd>
+                </div>
               )}
-
-              <div className="flex justify-between text-sm font-semibold text-slate-900 pt-2 border-t border-slate-200">
-                <span>Grand Total:</span>
-                <span className="font-mono text-blue-700">₹{financials.grandTotal.toFixed(2)}</span>
+              <div className="flex justify-between pt-2 border-t border-slate-200 text-lg text-slate-900">
+                <dt className="font-medium">Total</dt>
+                <dd className="tabular-nums font-semibold">{formatINR(financials.grandTotal)}</dd>
               </div>
-
               {advancePaid > 0 && (
-                <div className="flex justify-between text-xs font-semibold text-emerald-700">
-                  <span>Advance Paid:</span>
-                  <span className="font-mono">-₹{advancePaid.toFixed(2)}</span>
+                <div className="flex justify-between">
+                  <dt>Advance paid</dt>
+                  <dd className="tabular-nums">−{formatINR(advancePaid)}</dd>
                 </div>
               )}
-
-              <div className="flex justify-between text-sm font-semibold text-slate-900 pt-2 border-t-2 border-slate-300">
-                <span>Remaining Balance:</span>
-                <span className={`font-mono text-base ${financials.balanceDue === 0 ? "text-emerald-700" : "text-amber-800"}`}>
-                  ₹{financials.balanceDue.toFixed(2)}
-                </span>
+              <div className="flex justify-between pt-2 border-t border-slate-200 text-lg">
+                <dt className="font-medium text-slate-900">Balance to pay</dt>
+                <dd className={`tabular-nums font-semibold ${financials.balanceDue > 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatINR(financials.balanceDue)}</dd>
               </div>
+            </dl>
+          </div>
+        </section>
+
+        {/* Less used fields */}
+        <details className="group bg-white border border-slate-200 rounded-xl" open={extrasFilled || undefined}>
+          <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-5 py-4">
+            <span>
+              <span className="block text-lg font-semibold text-slate-900">More details</span>
+              <span className="block text-sm text-slate-500">Function name, address, GST no., transport and other charges, discount</span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-slate-400 transition-transform group-open:rotate-90" />
+          </summary>
+          <div className="px-5 pb-5 pt-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 border-t border-slate-100">
+            <div className="pt-4">
+              <label className={labelCls} htmlFor="bill-event">Function name {optional}</label>
+              <input id="bill-event" type="text" value={eventName} onChange={(e) => setEventName(e.target.value)} placeholder="e.g. Wedding, Convocation" className={fieldCls} />
+            </div>
+            <div className="sm:pt-4">
+              <label className={labelCls} htmlFor="bill-addr">Customer address {optional}</label>
+              <input id="bill-addr" type="text" value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className={fieldCls} />
+            </div>
+            <div className="lg:pt-4">
+              <label className={labelCls} htmlFor="bill-date">Bill date</label>
+              <input id="bill-date" type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={fieldCls} required />
+            </div>
+            {isGst && (
+              <div>
+                <label className={labelCls} htmlFor="bill-gstin">Customer GST no. {optional}</label>
+                <input id="bill-gstin" type="text" value={customerGstin} onChange={(e) => setCustomerGstin(e.target.value)} className={`${fieldCls} font-mono uppercase`} />
+              </div>
+            )}
+            <div>
+              <label className={labelCls} htmlFor="bill-state">State of the place</label>
+              <select id="bill-state" value={effectiveSupplyState} onChange={(e) => setSupplyState(e.target.value)} className={fieldCls}>
+                {!effectiveSupplyState && <option value="">Choose state</option>}
+                {effectiveSupplyState && !INDIAN_STATES.includes(effectiveSupplyState) && <option value={effectiveSupplyState}>{effectiveSupplyState}</option>}
+                {INDIAN_STATES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+              {isGst && interState && <p className="mt-1 text-sm text-amber-800">Other state, so IGST is charged.</p>}
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="bill-transport">Transport (₹) {optional}</label>
+              <NumberInput id="bill-transport" min="0" step="0.01" value={transportCharges || ""} onChange={(e) => setTransportCharges(Number(e.target.value) || 0)} className={`${fieldCls} tabular-nums`} />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="bill-loading">Loading (₹) {optional}</label>
+              <NumberInput id="bill-loading" min="0" step="0.01" value={loadingCharges || ""} onChange={(e) => setLoadingCharges(Number(e.target.value) || 0)} className={`${fieldCls} tabular-nums`} />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="bill-labour">Labour (₹) {optional}</label>
+              <NumberInput id="bill-labour" min="0" step="0.01" value={laborCharges || ""} onChange={(e) => setLaborCharges(Number(e.target.value) || 0)} className={`${fieldCls} tabular-nums`} />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="bill-discount">Discount (₹) {optional}</label>
+              <NumberInput id="bill-discount" min="0" step="0.01" value={discountAmount || ""} onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)} className={`${fieldCls} tabular-nums`} />
             </div>
           </div>
-        </div>
+        </details>
 
-        {/* Action Button */}
-        <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
-          <button
-            type="button"
-            onClick={() => router.back()}
-            className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5"
-          >
-            <Receipt className="w-4 h-4" />
-            <span>{saving ? "Generating Bill..." : "Create Rental Bill"}</span>
-          </button>
+        {/* Save bar: always visible at the bottom of the screen */}
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
+            {formError ? (
+              <div className="flex-1 min-w-64 flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-base" role="alert">
+                <span className="flex-1">{formError}</span>
+                <button type="button" onClick={() => setFormError(null)} aria-label="Close message" className="p-1 text-rose-700 hover:text-rose-900">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex-1 min-w-48 text-base text-slate-700">
+                Total <span className="font-semibold text-slate-900 tabular-nums">{formatINR(financials.grandTotal)}</span>
+                <span className="mx-2 text-slate-300">|</span>
+                To pay <span className={`font-semibold tabular-nums ${financials.balanceDue > 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatINR(financials.balanceDue)}</span>
+              </div>
+            )}
+            <button type="button" onClick={() => router.back()} className="h-12 px-5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-base">
+              Cancel
+            </button>
+            <button type="submit" disabled={saving} className="inline-flex items-center gap-2 h-12 px-8 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-lg font-medium disabled:opacity-60 transition-colors">
+              {saving && <Loader2 className="w-5 h-5 animate-spin" />}
+              {saving ? "Saving…" : "Save bill entry"}
+            </button>
+          </div>
         </div>
       </form>
     </div>
