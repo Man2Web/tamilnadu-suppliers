@@ -635,61 +635,243 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
   return doc;
 }
 
-/**
- * Generates Gate Pass PDF
- */
-export function generateGatePassPDF(gp: GatePass): jsPDF {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+/** Extra details for the gate pass that live on the bill, not on the gate pass record. */
+export interface GatePassPrintInfo {
+  billNumber?: string | null;
+  customerPhone?: string | null;
+  place?: string | null;
+  eventName?: string | null;
+  deliveryDate?: string | null;
+  deliveryTime?: string | null;
+  returnBy?: string | null;
+  /** productId -> hall / room the item goes to */
+  hallByProduct?: Record<string, string>;
+}
+
+/** Gate pass details taken from the bill it belongs to. */
+export function gatePassInfoFromBill(bill: Bill | null | undefined): GatePassPrintInfo {
+  if (!bill) return {};
+  const hallByProduct: Record<string, string> = {};
+  for (const branch of bill.branches || []) {
+    for (const it of branch.items || []) {
+      const hall = String((it as { deliveryLocation?: string | null }).deliveryLocation || "").trim();
+      if (!it.productId || !hall || hall === (bill.placeOfSupply || "").trim()) continue;
+      const prev = hallByProduct[it.productId];
+      hallByProduct[it.productId] = prev && !prev.split(", ").includes(hall) ? `${prev}, ${hall}` : prev || hall;
+    }
+  }
+  return {
+    billNumber: bill.billNumber,
+    customerPhone: bill.customerPhone,
+    place: bill.placeOfSupply || bill.deliveryLocation || null,
+    eventName: bill.eventName,
+    deliveryDate: bill.deliveryDate,
+    deliveryTime: bill.deliveryTime,
+    returnBy: bill.expectedReturnDate || bill.rentalEndDate,
+    hallByProduct,
+  };
+}
+
+const ddmmyyyy = (iso?: string | null) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : String(iso || "");
+};
+
+const time12 = (t?: string | null) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ""));
+  if (!m) return "";
+  const h = Number(m[1]);
+  return `${((h + 11) % 12) + 1}:${m[2]} ${h < 12 ? "am" : "pm"}`;
+};
+
+const indiaDateTime = (iso?: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d
+    .toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    })
+    .replace(/\//g, "-");
+};
+
+/** Draws one gate pass starting on the current page. Staff copy: items and quantities only, never rates or amounts. */
+function drawGatePass(doc: jsPDF, gp: GatePass, info: GatePassPrintInfo) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 12;
   const contentWidth = pageWidth - 2 * margin;
-
   const comp = gp.companySnapshot || {};
 
   doc.setDrawColor(60, 60, 60);
   doc.setLineWidth(0.3);
   doc.rect(margin, margin, contentWidth, pageHeight - 2 * margin);
 
+  // Title and company
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.text("GATE PASS / DISPATCH SLIP", pageWidth / 2, margin + 10, { align: "center" });
-
-  doc.setFontSize(12);
-  doc.text((comp.name || "TAMILNADU SUPPLIERS").toUpperCase(), pageWidth / 2, margin + 16, {
-    align: "center",
-  });
-
+  doc.setFontSize(18);
+  doc.text("GATE PASS", pageWidth / 2, margin + 10, { align: "center" });
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
-  doc.text(`Gate Pass No: ${gp.gatePassNumber}   |   Dispatch Date: ${new Date(gp.dispatchDate).toLocaleString()}`, margin + 5, margin + 25);
-  doc.text(`Customer: ${gp.customerName}   |   Destination: ${gp.destinationBranch}`, margin + 5, margin + 30);
-  doc.text(`Vehicle No: ${gp.vehicleNumber || "N/A"}   |   Driver: ${gp.driverName || "N/A"} (${gp.driverPhone || "-"})`, margin + 5, margin + 35);
-  doc.text(`Expected Return Date: ${gp.expectedReturnDate}`, margin + 5, margin + 40);
+  doc.setFontSize(9);
+  doc.text("Goods going out. Staff copy - no rates.", pageWidth / 2, margin + 15, { align: "center" });
 
-  const rows = (gp.items || []).map((it, idx) => [
-    idx + 1,
-    (it as any).deliveryLocation ? `${it.itemName}\nLoc: ${(it as any).deliveryLocation}` : it.itemName,
-    it.sizeSpec || "-",
-    it.quantityDispatched,
-    it.quantityReturned || 0,
-    it.quantityDamaged || 0,
-    it.quantityMissing || 0,
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.text((comp.name || comp.displayName || "TAMILNADU SUPPLIERS").toUpperCase(), pageWidth / 2, margin + 22, { align: "center" });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  const contact = [comp.address, comp.phone ? `Ph: ${comp.phone}` : ""].filter(Boolean).join("  |  ");
+  if (contact) doc.text(doc.splitTextToSize(contact, contentWidth - 10)[0], pageWidth / 2, margin + 27, { align: "center" });
+
+  let y = margin + 31;
+  doc.line(margin, y, pageWidth - margin, y);
+
+  // Details: label / value pairs in two columns
+  const leftX = margin + 4;
+  const midX = pageWidth / 2 + 3;
+  const labelW = 30;
+  const colW = pageWidth / 2 - margin - labelW - 8;
+  const field = (x: number, rowY: number, label: string, value: string, bold = false) => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(90, 90, 90);
+    doc.text(label, x, rowY);
+    doc.setTextColor(0, 0, 0);
+    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.setFontSize(bold ? 11 : 10);
+    const lines = doc.splitTextToSize(value || "-", colW) as string[];
+    doc.text(lines.slice(0, 2), x + labelW, rowY);
+    return lines.length > 1 ? 5 : 0;
+  };
+
+  const deliveryWhen = [ddmmyyyy(info.deliveryDate), time12(info.deliveryTime)].filter(Boolean).join(", ");
+  const place = info.place || gp.destinationAddress || gp.destinationBranch || "";
+  const rows: [string, string, boolean, string, string, boolean][] = [
+    ["Gate pass no.", gp.gatePassNumber, true, "Sent on", indiaDateTime(gp.dispatchDate), false],
+    ["Bill no.", info.billNumber || "-", true, "Delivery", deliveryWhen || "-", false],
+    ["Customer", gp.customerName, true, "Place", place || "-", true],
+    ["Phone", info.customerPhone || "-", false, "Return by", ddmmyyyy(info.returnBy || gp.expectedReturnDate) || "-", false],
+  ];
+  y += 7;
+  for (const [l1, v1, b1, l2, v2, b2] of rows) {
+    const extra = Math.max(field(leftX, y, l1, v1, b1), field(midX, y, l2, v2, b2));
+    y += 7 + extra;
+  }
+  if (info.eventName) {
+    field(leftX, y, "Function", info.eventName);
+    y += 7;
+  }
+
+  // Vehicle and driver: printed when known, otherwise a line to write on
+  y += 1;
+  doc.line(margin, y - 4, pageWidth - margin, y - 4);
+  y += 3;
+  const writeOn = (x: number, label: string, value: string | null | undefined, width: number) => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(90, 90, 90);
+    doc.text(label, x, y);
+    doc.setTextColor(0, 0, 0);
+    const lx = x + doc.getTextWidth(label) + 2;
+    if (value) doc.text(value, lx, y);
+    else doc.line(lx, y + 0.8, x + width, y + 0.8);
+  };
+  const third = contentWidth / 3;
+  writeOn(leftX, "Vehicle no.", gp.vehicleNumber, third - 8);
+  writeOn(margin + third + 2, "Driver", gp.driverName, third - 6);
+  writeOn(margin + 2 * third + 2, "Driver phone", gp.driverPhone, third - 8);
+  y += 5;
+
+  // Items
+  const items = (gp.items || []).filter((it) => Number(it.quantityDispatched || 0) > 0);
+  const halls = info.hallByProduct || {};
+  const showHall = items.some((it) => halls[it.productId]);
+  const totalQty = items.reduce((sum, it) => sum + Number(it.quantityDispatched || 0), 0);
+
+  const head = ["No.", "Item", "Size", ...(showHall ? ["Hall / room"] : []), "Qty", "Loaded", "Received"];
+  const body = items.map((it, idx) => [
+    String(idx + 1),
+    it.itemName || "",
+    it.sizeSpec || "",
+    ...(showHall ? [halls[it.productId] || ""] : []),
+    String(Number(it.quantityDispatched || 0)),
+    "",
+    "",
   ]);
+  const qtyCol = showHall ? 4 : 3;
+  const foot = [["", "Total pieces", "", ...(showHall ? [""] : []), String(totalQty), "", ""]];
 
   autoTable(doc, {
-    startY: margin + 45,
-    margin: { left: margin, right: margin },
-    head: [["S.N.", "Item Name", "Size", "Dispatched", "Returned", "Damaged", "Missing"]],
-    body: rows,
+    startY: y,
+    margin: { left: margin + 2, right: margin + 2, bottom: 40 },
+    head: [head],
+    body,
+    foot,
+    showFoot: "lastPage",
     theme: "grid",
-    styles: { fontSize: 8.5 },
+    styles: { fontSize: 11, cellPadding: 2.6, textColor: [0, 0, 0], lineColor: [120, 120, 120], lineWidth: 0.2, valign: "middle" },
+    headStyles: { fillColor: [235, 235, 235], textColor: [0, 0, 0], fontStyle: "bold", fontSize: 10 },
+    footStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: "bold", fontSize: 11 },
+    columnStyles: {
+      0: { cellWidth: 11, halign: "center" },
+      [qtyCol]: { cellWidth: 18, halign: "right", fontStyle: "bold", fontSize: 12 },
+      [qtyCol + 1]: { cellWidth: 20 },
+      [qtyCol + 2]: { cellWidth: 22 },
+    },
+    didParseCell: (data) => {
+      if (data.section === "foot" && data.column.index === qtyCol) data.cell.styles.halign = "right";
+    },
   });
 
-  const finalY = (doc as any).lastAutoTable.finalY || margin + 80;
-  doc.setFontSize(9);
-  doc.text("Driver Signature: _______________________", margin + 5, finalY + 25);
-  doc.text("Store In-charge: _______________________", pageWidth - margin - 55, finalY + 25);
+  let endY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || y + 20) + 6;
 
+  if (gp.notes) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    const noteLines = doc.splitTextToSize(`Note: ${gp.notes}`, contentWidth - 8) as string[];
+    doc.text(noteLines, leftX, endY);
+    endY += noteLines.length * 5 + 2;
+  }
+
+  // Signatures at the bottom of the last page
+  const signY = Math.max(endY + 18, pageHeight - margin - 16);
+  if (signY > pageHeight - margin - 6) {
+    doc.addPage();
+    doc.rect(margin, margin, contentWidth, pageHeight - 2 * margin);
+  }
+  const sy = signY > pageHeight - margin - 6 ? margin + 30 : signY;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  const signs = ["Loaded by", "Driver", "Customer received"];
+  signs.forEach((label, i) => {
+    const x = margin + 6 + i * third;
+    doc.line(x, sy, x + third - 14, sy);
+    doc.text(label, x, sy + 5);
+    doc.setFontSize(8.5);
+    doc.setTextColor(110, 110, 110);
+    doc.text("Name and sign", x, sy + 9);
+    doc.setTextColor(0, 0, 0);
+    doc.setFontSize(10);
+  });
+}
+
+/** One gate pass, A4. Staff copy without rates. */
+export function generateGatePassPDF(gp: GatePass, info: GatePassPrintInfo = {}): jsPDF {
+  return generateGatePassesPDF([{ gatePass: gp, info }]);
+}
+
+/** Several gate passes (for example a bill sent in two trips), one after another in one PDF. */
+export function generateGatePassesPDF(list: { gatePass: GatePass; info?: GatePassPrintInfo }[]): jsPDF {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  list.forEach(({ gatePass, info }, i) => {
+    if (i > 0) doc.addPage();
+    drawGatePass(doc, gatePass, info || {});
+  });
   return doc;
 }

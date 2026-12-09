@@ -1,121 +1,156 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Truck } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Printer, Search } from "lucide-react";
 import { GatePass } from "@/lib/types";
 
+// Gate passes: one per trip of goods going out. Print gives the staff copy (items and quantities, no rates).
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  DISPATCHED: { label: "Goods out", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  PARTIALLY_RETURNED: { label: "Part returned", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  RETURNED: { label: "All back", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  CLOSED: { label: "All back", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+};
+
+const indiaDate = (iso?: string | null) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+};
+
+const ddmmyyyy = (iso?: string | null) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : iso || "—";
+};
+
 export default function GatePassesPage() {
-  const [gatePasses, setGatePasses] = useState<GatePass[]>([]);
+  const [gatePasses, setGatePasses] = useState<GatePass[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
     fetch("/api/operations/gate-passes")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setGatePasses(data);
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (!res.ok) throw new Error(data?.error || "Could not load gate passes.");
+        setGatePasses(Array.isArray(data) ? data : []);
       })
-      .catch(() => {});
+      .catch((e: Error) => {
+        if (cancelled) return;
+        setError(e.message);
+        setGatePasses([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (gatePasses || [])
+      .filter((gp) => !q || [gp.gatePassNumber, gp.customerName, gp.vehicleNumber, gp.driverName].some((v) => v && String(v).toLowerCase().includes(q)))
+      .sort((a, b) => String(b.dispatchDate || b.createdAt).localeCompare(String(a.dispatchDate || a.createdAt)));
+  }, [gatePasses, query]);
+
   return (
-    <div className="space-y-6 max-w-[1600px] mx-auto">
+    <div className="space-y-5 max-w-[1600px] mx-auto pb-12">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
-          <Truck className="w-6 h-6 text-blue-600" />
-          Gate Pass & Dispatch Management
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Track products leaving the warehouse for customer rentals, generate outbound dispatch slips, and allocate inventory.
+        <h1 className="text-2xl font-semibold text-slate-900">Gate passes</h1>
+        <p className="text-sm text-slate-600 mt-1">
+          A gate pass is made each time goods are sent. Print it for the staff loading the goods. It shows items and quantities only, no rates.
         </p>
       </div>
 
-      {/* Purpose & Workflow Explanation Card */}
-      <div className="bg-white border border-blue-200/80 rounded-xl p-4 shadow-xs text-xs space-y-3">
-        <div className="flex items-start gap-3">
-          <div className="p-2 rounded-lg bg-blue-50 text-blue-700 font-semibold shrink-0">
-            ℹ️
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-semibold text-slate-900 text-sm">Gate Passes & Dispatch Workflow</h2>
-            <p className="text-slate-600 leading-relaxed">
-              <strong>Purpose:</strong> Track products leaving the warehouse for a customer rental. The system updates rented and dispatched quantities accurately and prevents unavailable stock from being dispatched.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2 border-t border-slate-100">
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold text-2xs mb-1">Step 1</span>
-            <p className="font-semibold text-slate-800 text-xs">Open Bill / Order</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Locate the active rental bill or order requiring dispatch.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold text-2xs mb-1">Step 2</span>
-            <p className="font-semibold text-slate-800 text-xs">Verify Items</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Check product specifications, available stock, and line quantities.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold text-2xs mb-1">Step 3</span>
-            <p className="font-semibold text-slate-800 text-xs">Record Logistics</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Enter dispatch date, destination, vehicle number, and driver.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold text-2xs mb-1">Step 4</span>
-            <p className="font-semibold text-slate-800 text-xs">Generate Gate Pass</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Generate official printable pass with security & transit details.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold text-2xs mb-1">Step 5</span>
-            <p className="font-semibold text-slate-800 text-xs">Update Inventory</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Deduct available stock and mark items as actively out on rent.</p>
-          </div>
-        </div>
+      <div className="bg-white border border-slate-200 p-3 rounded-xl">
+        <label className="relative block max-w-xl">
+          <span className="sr-only">Search</span>
+          <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" strokeWidth={1.75} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Gate pass no., customer, vehicle or driver"
+            className="w-full h-11 pl-10 pr-3 bg-white border border-slate-300 rounded-lg text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+          />
+        </label>
       </div>
 
-      <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm">
-        <table className="w-full text-left text-xs">
-          <thead>
-            <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
-              <th className="py-3 px-4">Gate Pass #</th>
-              <th className="py-3 px-3">Customer</th>
-              <th className="py-3 px-3">Destination</th>
-              <th className="py-3 px-3">Dispatch Date</th>
-              <th className="py-3 px-3">Expected Return</th>
-              <th className="py-3 px-3">Vehicle / Driver</th>
-              <th className="py-3 px-3 text-center">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 bg-white">
-            {gatePasses.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-500">
-                  No gate passes created yet. Gate passes are generated when rental orders are dispatched.
-                </td>
+      {error && <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-base">{error}</div>}
+
+      <div className="bg-white rounded-xl overflow-hidden border border-slate-200">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="bg-slate-50 text-slate-600 border-b border-slate-200 [&_th]:font-medium">
+                <th className="py-3 px-4">Gate pass no.</th>
+                <th className="py-3 px-3">Customer</th>
+                <th className="py-3 px-3">Sent on</th>
+                <th className="py-3 px-3">Return by</th>
+                <th className="py-3 px-3 text-right">Pieces</th>
+                <th className="py-3 px-3">Vehicle / driver</th>
+                <th className="py-3 px-3">Status</th>
+                <th className="py-3 px-4">
+                  <span className="sr-only">Print</span>
+                </th>
               </tr>
-            ) : (
-              gatePasses.map((gp) => (
-                <tr key={gp.id} className="hover:bg-slate-50 transition">
-                  <td className="py-3 px-4 font-mono font-semibold text-blue-600">{gp.gatePassNumber}</td>
-                  <td className="py-3 px-3 text-slate-900 font-medium">{gp.customerName}</td>
-                  <td className="py-3 px-3 text-slate-600">{gp.destinationBranch}</td>
-                  <td className="py-3 px-3 text-slate-500 font-mono text-xs">{new Date(gp.dispatchDate).toLocaleDateString()}</td>
-                  <td className="py-3 px-3 text-slate-500 font-mono text-xs">{gp.expectedReturnDate}</td>
-                  <td className="py-3 px-3 text-slate-600">
-                    {gp.vehicleNumber || "N/A"} • {gp.driverName || "Driver"}
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <span className="text-2xs px-2 py-0.5 rounded font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                      {gp.status}
-                    </span>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {gatePasses === null ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-base text-slate-500">
+                    Loading…
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-base text-slate-500">
+                    {query ? "No gate pass found." : "No gate passes yet. One is made when goods are sent from a bill."}
+                  </td>
+                </tr>
+              ) : (
+                rows.map((gp) => {
+                  const st = STATUS[gp.status] || { label: gp.status, cls: "bg-slate-100 text-slate-700 border-slate-200" };
+                  const pieces = (gp.items || []).reduce((sum, it) => sum + Number(it.quantityDispatched || 0), 0);
+                  return (
+                    <tr key={gp.id} className="hover:bg-slate-50 transition-colors">
+                      <td className="py-3 px-4 font-mono text-slate-800">{gp.gatePassNumber}</td>
+                      <td className="py-3 px-3">
+                        <div className="text-slate-900">{gp.customerName}</div>
+                        {gp.billId && (
+                          <Link href={`/bills/${gp.billId}`} className="text-xs text-blue-800 hover:underline">
+                            Open bill
+                          </Link>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 tabular-nums whitespace-nowrap">{indiaDate(gp.dispatchDate)}</td>
+                      <td className="py-3 px-3 text-slate-700 tabular-nums whitespace-nowrap">{ddmmyyyy(gp.expectedReturnDate)}</td>
+                      <td className="py-3 px-3 text-right tabular-nums text-slate-900">{pieces}</td>
+                      <td className="py-3 px-3 text-slate-700">{[gp.vehicleNumber, gp.driverName].filter(Boolean).join(" · ") || "—"}</td>
+                      <td className="py-3 px-3">
+                        <span className={`inline-flex px-2.5 py-0.5 rounded-full border text-xs font-medium whitespace-nowrap ${st.cls}`}>{st.label}</span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <a
+                          href={`/api/documents/gate-pass/${gp.id}/pdf`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-medium"
+                        >
+                          <Printer className="w-4 h-4 text-slate-500" />
+                          Print
+                        </a>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

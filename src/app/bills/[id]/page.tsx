@@ -31,6 +31,7 @@ import {
   PackageCheck,
   Scale,
   Wallet,
+  Printer,
 } from "lucide-react";
 import { Bill, IncidentChargeStatus, Product } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
@@ -111,6 +112,9 @@ const primaryBtnCls =
   "inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
 const secondaryBtnCls =
   "inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
+// Shown after Send goods; the message then offers the gate pass to print
+const GOODS_SENT_MESSAGE = "Goods sent. Stock updated. Print the gate pass and give it to the staff loading the goods.";
+
 const smallBtnCls =
   "inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
 const cardCls = "bg-white rounded-xl border border-slate-200 p-5 space-y-4";
@@ -1069,7 +1073,7 @@ export default function BillWorkspacePage({
       });
       const data = await res.json();
       if (data.success) {
-        setActionSuccess("Goods sent. Stock updated.");
+        setActionSuccess(GOODS_SENT_MESSAGE);
         fetchBill();
       } else {
         setActionError(data.error || "The goods could not be sent.");
@@ -1196,6 +1200,12 @@ export default function BillWorkspacePage({
     window.setTimeout(() => setFlashSection((cur) => (cur === id ? null : cur)), 1800);
   };
   const flashCls = (id: string) => (flashSection === id ? "ring-2 ring-blue-700 ring-offset-2" : "");
+
+  // Gate pass (staff copy, no rates) exists once goods have been sent
+  const goodsSent =
+    (bill.totalDispatched || 0) > 0 ||
+    ["OUT_ON_RENT", "PARTIALLY_RETURNED", "RETURN_INSPECTION", "PENDING_SETTLEMENT", "CLOSED", "SETTLED", "PAID"].includes(bill.status);
+  const gatePassHref = `/api/documents/bill/${bill.id}/gate-pass`;
 
   // One main action for the current step. Each runs the same handler, with the same enabled/disabled rule, as before.
   type NextKind = "send" | "returns" | "decide" | "pay" | "finish";
@@ -1431,6 +1441,12 @@ export default function BillWorkspacePage({
             <Download className="w-4 h-4 text-blue-700" aria-hidden="true" />
             Print / PDF
           </a>
+          {goodsSent && (
+            <a href={gatePassHref} target="_blank" rel="noreferrer" className={smallBtnCls} title="Gate pass for staff, without rates">
+              <Printer className="w-4 h-4 text-slate-600" aria-hidden="true" />
+              Gate pass
+            </a>
+          )}
           <button type="button" onClick={() => setShowWhatsAppInput(!showWhatsAppInput)} className={smallBtnCls}>
             <Share2 className="w-4 h-4 text-emerald-600" aria-hidden="true" />
             Send on WhatsApp
@@ -1496,6 +1512,8 @@ export default function BillWorkspacePage({
           actionIcon={nextAction?.icon}
           actionDisabled={!!nextAction?.busyBlocks && submitting}
           onAction={nextStep.kind ? () => runNextStep(nextStep.kind as NextKind) : undefined}
+          secondaryHref={goodsSent && stepIndex === 1 ? gatePassHref : undefined}
+          secondaryLabel="Print gate pass"
         />
       )}
 
@@ -1508,6 +1526,17 @@ export default function BillWorkspacePage({
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
                 <span>{actionSuccess}</span>
               </div>
+              {actionSuccess === GOODS_SENT_MESSAGE && goodsSent && (
+                <a
+                  href={gatePassHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-auto shrink-0 inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium"
+                >
+                  <Printer className="w-4 h-4" aria-hidden="true" />
+                  Print gate pass
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => setActionSuccess(null)}

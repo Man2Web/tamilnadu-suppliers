@@ -90,8 +90,6 @@ export default function ReprintPage() {
   const [rowsByKind, setRowsByKind] = useState<Partial<Record<Kind, Row[]>>>({});
   const [errors, setErrors] = useState<Partial<Record<Kind, string>>>({});
   const [search, setSearch] = useState("");
-  const [printingId, setPrintingId] = useState<string | null>(null);
-  const [printError, setPrintError] = useState<string | null>(null);
 
   const rows = rowsByKind[kind];
   const loadError = errors[kind];
@@ -132,30 +130,13 @@ export default function ReprintPage() {
   }, [rows, search]);
   const shown = filtered.slice(0, SHOW_LIMIT);
 
-  const printGatePass = async (row: Row) => {
-    if (!row.gatePass) return;
-    setPrintError(null);
-    setPrintingId(row.id);
-    // Open the tab now (while the click is still "fresh") so the browser does not block it as a pop-up.
-    const tab = window.open("", "_blank");
-    try {
-      const { generateGatePassPDF } = await import("@/lib/pdf/generator");
-      const doc = generateGatePassPDF(row.gatePass);
-      if (tab) {
-        tab.location.href = String(doc.output("bloburl"));
-      } else {
-        doc.save(`${row.number.replace(/[^\w-]+/g, "_")}.pdf`);
-      }
-    } catch {
-      tab?.close();
-      setPrintError("Could not prepare the gate pass for printing. Please try again.");
-    } finally {
-      setPrintingId(null);
-    }
-  };
-
+  // Gate pass print comes from the server, so it includes the bill no., phone, place and hall for each item (no rates).
   const printHref = (row: Row) =>
-    kind === "BILL" ? `/api/documents/bill/${row.id}/pdf` : kind === "QUOTATION" ? `/api/documents/quotation/${row.id}/pdf` : "";
+    kind === "BILL"
+      ? `/api/documents/bill/${row.id}/pdf`
+      : kind === "QUOTATION"
+        ? `/api/documents/quotation/${row.id}/pdf`
+        : `/api/documents/gate-pass/${row.id}/pdf`;
   const openHref = (row: Row) => (kind === "BILL" ? `/bills/${row.id}` : kind === "QUOTATION" ? `/quotations/${row.id}` : null);
 
   return (
@@ -198,8 +179,6 @@ export default function ReprintPage() {
           />
         </div>
       </div>
-
-      {printError && <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800">{printError}</div>}
 
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
         {loading ? (
@@ -255,26 +234,14 @@ export default function ReprintPage() {
                           </span>
                         </td>
                         <td className="py-2 px-3 text-right">
-                          {kind === "GATE_PASS" ? (
-                            <button
-                              type="button"
-                              onClick={() => printGatePass(r)}
-                              disabled={printingId === r.id}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold border border-slate-300 disabled:opacity-60"
-                            >
-                              {printingId === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
-                              Print
-                            </button>
-                          ) : (
-                            <a
-                              href={printHref(r)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold border border-slate-300"
-                            >
-                              <Printer className="w-3.5 h-3.5" /> Print
-                            </a>
-                          )}
+                          <a
+                            href={printHref(r)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold border border-slate-300"
+                          >
+                            <Printer className="w-3.5 h-3.5" /> Print
+                          </a>
                         </td>
                       </tr>
                     );
