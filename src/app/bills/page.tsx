@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, Printer, Search, MessageCircle, ChevronRight } from "lucide-react";
+import { Plus, Printer, Search, MessageCircle, ChevronRight, Download } from "lucide-react";
 import { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { StatusPill } from "@/lib/statusLabels";
@@ -199,6 +199,15 @@ export default function BillsPage() {
                           aria-label={`Print bill ${b.billNumber}`}
                         >
                           <Printer className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                        </a>
+                        <a
+                          href={`/api/documents/bill/${b.id}/pdf?download=1`}
+                          download
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors"
+                          title="Download bill"
+                          aria-label={`Download bill ${b.billNumber}`}
+                        >
+                          <Download className="w-[18px] h-[18px]" strokeWidth={1.75} />
                         </a>
                         <button
                           type="button"

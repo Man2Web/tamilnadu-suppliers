@@ -123,8 +123,9 @@ function TakePayment() {
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return owing.slice(0, 8);
+    // Finished and cancelled bills cannot take money, so they are not offered
     return (bills || [])
-      .filter((b) => b.status !== "CANCELLED")
+      .filter((b) => !["CANCELLED", "CLOSED", "SETTLED", "PAID"].includes(String(b.status)))
       .filter((b) =>
         [b.billNumber, b.customerName, b.customerPhone].some((v) => v && String(v).toLowerCase().includes(q))
       )

@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { cleanExtraCharges, extraChargesTotal } from "../extraCharges";
+import { allocateRecordedReturns, applyRecordedReturnsToLines, chargesFromIncidents, type ReturnCounts } from "../billReturns";
 import bcrypt from "bcryptjs";
 import { friendlyDbError } from "./friendlyError";
 import crypto from "crypto";
@@ -60,6 +61,7 @@ import {
   AuditLog,
   ActivityNotification,
   BillItem,
+  DocumentLine,
   QuotationItem,
   BillAmendment,
   DamageMissingIncident,
@@ -1320,14 +1322,16 @@ export class SupabaseStore {
 
       bill.totalDispatched = totalDispatched;
 
-      if (returnedFromGps > 0 || (bill.totalReturnedGood || 0) === 0) {
-        bill.totalReturnedGood = Math.max(bill.totalReturnedGood || 0, returnedFromGps);
-      }
-      if (damagedFromGps > 0 || (bill.totalDamaged || 0) === 0) {
-        bill.totalDamaged = Math.max(bill.totalDamaged || 0, damagedFromGps);
-      }
-      if (missingFromGps > 0 || (bill.totalMissing || 0) === 0) {
-        bill.totalMissing = Math.max(bill.totalMissing || 0, missingFromGps);
+      if (hasGps) {
+        // Goods went out on gate passes, so those hold the real return counts
+        bill.totalReturnedGood = returnedFromGps;
+        bill.totalDamaged = damagedFromGps;
+        bill.totalMissing = missingFromGps;
+      } else if (["", "ACTIVE", "ISSUED", "DRAFT"].includes(String(bill.status || "").toUpperCase())) {
+        // Not sent yet: nothing can have come back
+        bill.totalReturnedGood = 0;
+        bill.totalDamaged = 0;
+        bill.totalMissing = 0;
       }
 
       bill.status = computeBillOperationalStatus({
@@ -1343,6 +1347,35 @@ export class SupabaseStore {
 
       return bill;
     });
+  }
+
+  /** Damage/missing records built from bill lines, for bills whose records were only kept on the lines */
+  private incidentsFromLines(billId: string, bill: Bill, lines: Array<DocumentLine | BillItem>): DamageMissingIncident[] {
+    const out: DamageMissingIncident[] = [];
+    const date = bill.actualReturnDate || bill.updatedAt?.split("T")[0] || new Date().toISOString().split("T")[0];
+    for (const line of lines || []) {
+      if (line.entryType === "note" || !line.productId) continue;
+      for (const type of ["DAMAGED", "MISSING"] as const) {
+        const qty = Math.max(0, Number(type === "DAMAGED" ? line.quantityDamaged : line.quantityMissing) || 0);
+        if (qty <= 0) continue;
+        const status: IncidentChargeStatus = (type === "DAMAGED" ? line.damageChargeDecision : line.missingChargeDecision) || "PENDING_DECISION";
+        const proposed = Math.max(0, Number(type === "DAMAGED" ? line.damageChargeAmount : line.missingChargeAmount) || 0);
+        out.push({
+          id: `inc-${type === "DAMAGED" ? "dam" : "mis"}-${line.id || line.productId}`,
+          billId,
+          productId: line.productId,
+          productName: line.itemName || "Rental Product",
+          quantityAffected: qty,
+          type,
+          description: (type === "DAMAGED" ? line.damageNotes : line.missingNotes) || line.notes || (type === "DAMAGED" ? "Damaged during rental" : "Missing during rental"),
+          inspectionDate: date,
+          proposedCharge: proposed,
+          finalApprovedCharge: status === "ADD_CHARGE" ? proposed : 0,
+          chargeApprovalStatus: status,
+        });
+      }
+    }
+    return out;
   }
 
   async getBill(id: string, options?: { forUpdate?: boolean }): Promise<Bill | undefined> {
@@ -1386,24 +1419,30 @@ export class SupabaseStore {
     let totalReturnedGood = 0;
     let totalDamaged = 0;
     let totalMissing = 0;
-    let approvedDamageCharges = 0;
-    let approvedMissingCharges = 0;
-
     const gpIds = (gatePasses || []).map((gp) => gp.id);
     let totalDispatchedFromGps = 0;
     let totalReturnedFromGps = 0;
     let totalDamagedFromGps = 0;
     let totalMissingFromGps = 0;
+    // Returned / damaged / missing pieces per item, as recorded on the gate passes
+    const recordedByProduct = new Map<string, ReturnCounts>();
     if (gpIds.length > 0) {
       const { data: allGpi } = await this.supabase
         .from("gate_pass_items")
-        .select("quantity_dispatched, quantity_returned, quantity_damaged, quantity_missing")
+        .select("product_id, quantity_dispatched, quantity_returned, quantity_damaged, quantity_missing")
         .in("gate_pass_id", gpIds);
       for (const gpi of allGpi || []) {
         totalDispatchedFromGps += Number(gpi.quantity_dispatched || 0);
         totalReturnedFromGps += Number(gpi.quantity_returned || 0);
         totalDamagedFromGps += Number(gpi.quantity_damaged || 0);
         totalMissingFromGps += Number(gpi.quantity_missing || 0);
+        if (gpi.product_id) {
+          const cur = recordedByProduct.get(gpi.product_id) || { good: 0, damaged: 0, missing: 0 };
+          cur.good += Number(gpi.quantity_returned || 0);
+          cur.damaged += Number(gpi.quantity_damaged || 0);
+          cur.missing += Number(gpi.quantity_missing || 0);
+          recordedByProduct.set(gpi.product_id, cur);
+        }
       }
 
       let totalReturnedFromReturns = 0;
@@ -1415,9 +1454,9 @@ export class SupabaseStore {
         .select("*")
         .in("gate_pass_id", gpIds);
 
+      // Charges are not added up from the returns: each return row stores the bill's running total,
+      // so adding them counted a charge once per later return. They come from the damage/missing records below.
       for (const ret of returnsData || []) {
-        approvedDamageCharges += Number(ret.damage_charges || 0);
-
         let hasItemQuantities = false;
         const { data: retItems } = await this.supabase
           .from("return_items")
@@ -1434,8 +1473,6 @@ export class SupabaseStore {
         if (ret.notes) {
           try {
             const parsed = JSON.parse(ret.notes);
-            if (parsed.approvedMissingCharges) approvedMissingCharges += Number(parsed.approvedMissingCharges);
-            if (parsed.missingCharges) approvedMissingCharges += Number(parsed.missingCharges);
             if (!hasItemQuantities) {
               if (parsed.totalReturnedGood) totalReturnedFromReturns += Number(parsed.totalReturnedGood);
               if (parsed.totalDamaged) totalDamagedFromReturns += Number(parsed.totalDamaged);
@@ -1456,14 +1493,58 @@ export class SupabaseStore {
     const bill = mapBillFromRow(data, mappedItems);
     bill.payments = (payments || []).map(mapPaymentFromRow);
 
-    if (totalReturnedGood > 0) bill.totalReturnedGood = totalReturnedGood;
-    if (totalDamaged > 0) bill.totalDamaged = totalDamaged;
-    if (totalMissing > 0) bill.totalMissing = totalMissing;
-    if (approvedDamageCharges > 0) bill.approvedDamageCharges = approvedDamageCharges;
-    if (approvedMissingCharges > 0) bill.approvedMissingCharges = approvedMissingCharges;
+    const isDispatched = gpIds.length > 0;
+    // Nothing has left the godown yet, so nothing can have come back
+    const notYetSent = !isDispatched && ["", "ACTIVE", "ISSUED", "DRAFT"].includes(String(bill.status || "").toUpperCase());
 
-    // Document lines aggregation for returns & incidents
-    if (bill.documentLines && Array.isArray(bill.documentLines) && bill.documentLines.length > 0) {
+    if (isDispatched) {
+      // The gate passes hold the real return counts and the damage/missing records hold the charge decisions.
+      // Older copies saved inside the bill lines (for example by an autosave before a return) are replaced,
+      // so the bill page, Make Bill, the printed bill and Finish all see the same figures.
+      bill.totalReturnedGood = totalReturnedGood;
+      bill.totalDamaged = totalDamaged;
+      bill.totalMissing = totalMissing;
+      if (bill.documentLines && bill.documentLines.length > 0) {
+        bill.documentLines = applyRecordedReturnsToLines(bill.documentLines, recordedByProduct, bill.incidents);
+      }
+      applyRecordedReturnsToLines(mappedItems, recordedByProduct, bill.incidents).forEach((it, i) => Object.assign(mappedItems[i], it));
+      if (!bill.incidents || bill.incidents.length === 0) {
+        bill.incidents = this.incidentsFromLines(id, bill, bill.documentLines && bill.documentLines.length > 0 ? bill.documentLines : mappedItems);
+      }
+    } else if (notYetSent) {
+      // Clear return counts an earlier screen saved by mistake before the goods went out
+      const clear = <T extends { entryType?: string }>(l: T): T =>
+        l.entryType === "note"
+          ? l
+          : {
+              ...l,
+              quantityReturnedGood: 0,
+              returnedGoodQuantity: 0,
+              quantityDamaged: 0,
+              quantityMissing: 0,
+              quantityPhysicallyReturned: 0,
+              damageChargeDecision: "NO_CHARGE",
+              damageChargeAmount: 0,
+              missingChargeDecision: "NO_CHARGE",
+              missingChargeAmount: 0,
+            };
+      if (bill.documentLines && bill.documentLines.length > 0) bill.documentLines = bill.documentLines.map(clear);
+      mappedItems.forEach((it, i) => Object.assign(mappedItems[i], clear(it)));
+      bill.totalReturnedGood = 0;
+      bill.totalDamaged = 0;
+      bill.totalMissing = 0;
+      bill.incidents = [];
+    }
+
+    // Damage and missing charges, counted once from the damage/missing records
+    if (bill.incidents && bill.incidents.length > 0) {
+      const charges = chargesFromIncidents(bill.incidents);
+      bill.approvedDamageCharges = charges.damage;
+      bill.approvedMissingCharges = charges.missing;
+    }
+
+    // Older bills returned without gate passes: their returns live only in the bill lines
+    if (!isDispatched && !notYetSent && bill.documentLines && Array.isArray(bill.documentLines) && bill.documentLines.length > 0) {
       let docGood = 0;
       let docDamaged = 0;
       let docMissing = 0;
@@ -1520,11 +1601,11 @@ export class SupabaseStore {
         }
       }
 
-      if (totalReturnedGood === 0 && docGood > 0) bill.totalReturnedGood = docGood;
-      if (totalDamaged === 0 && docDamaged > 0) bill.totalDamaged = docDamaged;
-      if (totalMissing === 0 && docMissing > 0) bill.totalMissing = docMissing;
-      if (approvedDamageCharges === 0 && docApprovedDamages > 0) bill.approvedDamageCharges = docApprovedDamages;
-      if (approvedMissingCharges === 0 && docApprovedMissing > 0) bill.approvedMissingCharges = docApprovedMissing;
+      if (docGood > 0) bill.totalReturnedGood = docGood;
+      if (docDamaged > 0) bill.totalDamaged = docDamaged;
+      if (docMissing > 0) bill.totalMissing = docMissing;
+      if (docApprovedDamages > 0 && !(bill.approvedDamageCharges > 0)) bill.approvedDamageCharges = docApprovedDamages;
+      if (docApprovedMissing > 0 && !(bill.approvedMissingCharges > 0)) bill.approvedMissingCharges = docApprovedMissing;
       if (!bill.incidents || bill.incidents.length === 0) bill.incidents = docIncidents;
 
       // Ensure bill.items (mappedItems) reflects saved return quantities from documentLines
@@ -2126,13 +2207,16 @@ export class SupabaseStore {
     if (!bill) throw new Error(`Bill ${billId} not found`);
 
     if (bill.status === "CLOSED") {
-      throw new Error("Cannot modify a closed bill.");
+      throw new Error("This bill is finished, so it cannot be changed. Open it again first.");
+    }
+    if (bill.status === "CANCELLED") {
+      throw new Error("This bill is cancelled, so it cannot be changed.");
     }
 
     const updates: Partial<Bill> = {};
-    if (payload.status) updates.status = payload.status;
     if (payload.notes !== undefined) updates.notes = payload.notes;
-    if (payload.actualReturnDate) updates.actualReturnDate = payload.actualReturnDate;
+    // The return date is set when returned goods are saved, not by this autosave (it used to save today's date
+    // before the goods had even left, and that date was then used for the real return)
     // The bill page's "Place of Supply" box: keep both columns in step (printed header + gate pass / alerts).
     if (payload.deliveryLocation) {
       updates.placeOfSupply = payload.deliveryLocation;
@@ -2160,7 +2244,7 @@ export class SupabaseStore {
       // quantities, and never moves stock.
       const { data: billGatePasses } = await this.supabase.from("gate_passes").select("id").eq("bill_id", billId);
       const dispatchedBill = Boolean(billGatePasses && billGatePasses.length > 0);
-      const recordedByProduct = new Map<string, { good: number; damaged: number; missing: number }>();
+      const recordedByProduct = new Map<string, ReturnCounts>();
       if (dispatchedBill) {
         const { data: gpItemRows } = await this.supabase
           .from("gate_pass_items")
@@ -2184,8 +2268,12 @@ export class SupabaseStore {
 
       const verifiedLines: any[] = [];
       const incidents: DamageMissingIncident[] = [];
+      // Recorded counts shared over the lines, so an item on two lines is not counted twice
+      const recordedPerLine = dispatchedBill ? allocateRecordedReturns(rawLines, recordedByProduct) : [];
+      let lineIndex = -1;
 
       for (const raw of rawLines) {
+        lineIndex++;
         if (raw.entryType === "note") {
           verifiedLines.push({
             ...raw,
@@ -2208,12 +2296,14 @@ export class SupabaseStore {
           if (damaged + missing > dispatched) missing = Math.max(0, dispatched - damaged);
         }
 
-        // Formula: Returned Good = Dispatched Quantity − Damaged Quantity − Missing Quantity
-        // Use the same calculation on the server as a validation rule. Never trust a client-submitted Returned Good value.
-        let returnedGood = Math.max(0, dispatched - damaged - missing);
-        let physicalReturned = returnedGood + damaged;
+        // Return counts are never taken from this screen. Before the goods go out nothing can have come back
+        // (counting them here used to add stock that never left); after that, the saved returns are the counts.
+        let returnedGood = 0;
+        let physicalReturned = 0;
+        damaged = 0;
+        missing = 0;
         if (dispatchedBill && raw.productId) {
-          const rec = recordedByProduct.get(raw.productId) || { good: 0, damaged: 0, missing: 0 };
+          const rec = recordedPerLine[lineIndex] || { good: 0, damaged: 0, missing: 0 };
           damaged = rec.damaged;
           missing = rec.missing;
           returnedGood = rec.good;
@@ -2224,9 +2314,12 @@ export class SupabaseStore {
         totalDamaged += damaged;
         totalMissing += missing;
 
+        // "Charge customer" with no amount typed yet is still undecided, so the bill cannot be finished at ₹0 by mistake
+        const chargeOrPending = (decision: IncidentChargeStatus | undefined, amount: unknown): IncidentChargeStatus =>
+          decision === "ADD_CHARGE" && !(Number(amount) > 0) ? "PENDING_DECISION" : decision || "PENDING_DECISION";
         const damageDecision: IncidentChargeStatus =
           damaged > 0
-            ? (raw.damageChargeDecision || "PENDING_DECISION")
+            ? chargeOrPending(raw.damageChargeDecision, raw.damageChargeAmount)
             : "NO_CHARGE";
         const damageAmount =
           damaged > 0 && damageDecision === "ADD_CHARGE"
@@ -2235,7 +2328,7 @@ export class SupabaseStore {
 
         const missingDecision: IncidentChargeStatus =
           missing > 0
-            ? (raw.missingChargeDecision || "PENDING_DECISION")
+            ? chargeOrPending(raw.missingChargeDecision, raw.missingChargeAmount)
             : "NO_CHARGE";
         const missingAmount =
           missing > 0 && missingDecision === "ADD_CHARGE"
@@ -2275,92 +2368,6 @@ export class SupabaseStore {
             finalApprovedCharge: missingAmount,
             chargeApprovalStatus: missingDecision,
           });
-        }
-
-        // Idempotent delta stock restoration:
-        // Ensure stock is restored only for usable returned goods. Damaged goods must not be added to usable stock, and missing goods must not be restored to stock.
-        // Prevent repeated submissions from restoring stock or applying damage/missing charges twice.
-        if (raw.productId && !dispatchedBill) {
-          const prevLine = prevLinesMap.get(raw.id) || prevLinesMap.get(`prod-${raw.productId}`);
-          const prevGood =
-            prevLine && prevLine.quantityReturnedGood !== undefined
-              ? Math.max(0, Number(prevLine.quantityReturnedGood))
-              : 0;
-          const prevDamaged =
-            prevLine && prevLine.quantityDamaged !== undefined
-              ? Math.max(0, Number(prevLine.quantityDamaged))
-              : 0;
-          const prevMissing =
-            prevLine && prevLine.quantityMissing !== undefined
-              ? Math.max(0, Number(prevLine.quantityMissing))
-              : 0;
-
-          const deltaGood = returnedGood - prevGood;
-          const deltaDamaged = damaged - prevDamaged;
-          const deltaMissing = missing - prevMissing;
-          const deltaRented = (returnedGood + damaged + missing) - (prevGood + prevDamaged + prevMissing);
-
-          if (deltaGood !== 0 || deltaDamaged !== 0 || deltaMissing !== 0 || deltaRented !== 0) {
-            // Guard against bypassing formal return recording for dispatched bills
-            const { data: gps } = await this.supabase
-              .from("gate_passes")
-              .select("id")
-              .eq("bill_id", billId);
-            if (gps && gps.length > 0) {
-              throw new Error(
-                `Cannot alter physical return stock via workspace changes for dispatched Bill #${bill.billNumber}. Use formal Return Recording (/api/bills/${billId}/returns).`
-              );
-            }
-
-            const prod = await this.getProduct(raw.productId, { forUpdate: Boolean(this.executorOverride) });
-            if (prod) {
-              const newAvail = Math.max(0, (prod.availableQuantity || 0) + deltaGood);
-              const newRented = Math.max(0, (prod.rentedQuantity || 0) - deltaRented);
-              const newDamaged = Math.max(0, (prod.damagedQuantity || 0) + deltaDamaged);
-              const newMissing = Math.max(0, (prod.missingQuantity || 0) + deltaMissing);
-
-              await this.updateProduct(raw.productId, {
-                availableQuantity: newAvail,
-                rentedQuantity: newRented,
-                damagedQuantity: newDamaged,
-                missingQuantity: newMissing,
-              });
-
-              if (deltaGood !== 0) {
-                await this.supabase.from("inventory_movements").insert({
-                  product_id: raw.productId,
-                  movement_type: "RETURN_GOOD",
-                  quantity_change: deltaGood,
-                  reference_type: "BILL",
-                  reference_id: billId,
-                  balance_after: newAvail,
-                  notes: `Bill ${bill.billNumber} return adjustment: ${deltaGood > 0 ? "+" : ""}${deltaGood} good condition units restored to stock`,
-                });
-              }
-              if (deltaDamaged !== 0) {
-                await this.supabase.from("inventory_movements").insert({
-                  product_id: raw.productId,
-                  movement_type: "RETURN_DAMAGED",
-                  quantity_change: deltaDamaged,
-                  reference_type: "BILL",
-                  reference_id: billId,
-                  balance_after: newAvail,
-                  notes: `Bill ${bill.billNumber} damage inspection: ${deltaDamaged > 0 ? "+" : ""}${deltaDamaged} damaged units`,
-                });
-              }
-              if (deltaMissing !== 0) {
-                await this.supabase.from("inventory_movements").insert({
-                  product_id: raw.productId,
-                  movement_type: "RETURN_MISSING",
-                  quantity_change: -deltaMissing,
-                  reference_type: "BILL",
-                  reference_id: billId,
-                  balance_after: newAvail,
-                  notes: `Bill ${bill.billNumber} missing inspection: ${deltaMissing > 0 ? "+" : ""}${deltaMissing} missing units`,
-                });
-              }
-            }
-          }
         }
 
         verifiedLines.push({
@@ -2403,14 +2410,15 @@ export class SupabaseStore {
       bill.approvedMissingCharges = approvedMissing;
       bill.incidents = incidents;
 
-      const totalDispatched = bill.totalDispatched || verifiedLines.reduce((acc, l) => acc + (l.entryType === "note" ? 0 : Number(l.quantity || 0)), 0);
-      const totalAccounted = totalGood + totalDamaged + totalMissing;
       const hasPendingIncidents = incidents.some((i) => i.chargeApprovalStatus === "PENDING_DECISION");
-
-      if (totalDispatched > 0 && totalAccounted >= totalDispatched) {
-        updates.status = hasPendingIncidents ? "RETURN_INSPECTION" : "PENDING_SETTLEMENT";
-      } else if (totalAccounted > 0) {
-        updates.status = "PARTIALLY_RETURNED";
+      if (dispatchedBill) {
+        const totalDispatched = Number(bill.totalDispatched || 0);
+        const totalAccounted = totalGood + totalDamaged + totalMissing;
+        if (totalDispatched > 0 && totalAccounted >= totalDispatched) {
+          updates.status = hasPendingIncidents ? "RETURN_INSPECTION" : "PENDING_SETTLEMENT";
+        } else if (totalAccounted > 0) {
+          updates.status = "PARTIALLY_RETURNED";
+        }
       }
       bill.status = updates.status || bill.status;
 
@@ -2479,6 +2487,9 @@ export class SupabaseStore {
     if (bill.status === "CLOSED" && bill.balanceDue === 0) {
       return bill;
     }
+    if (bill.status === "CANCELLED") {
+      throw new Error("This bill is cancelled, so it cannot be finished.");
+    }
 
     // Preserve the existing decision and approval workflow for damage and missing charges.
     // Pending decisions must continue to block bill closure as intended.
@@ -2535,6 +2546,7 @@ export class SupabaseStore {
           amount: receivedAmt,
           paymentMethod: payload.paymentMethod || "CASH",
           paymentType: "RENTAL_PAYMENT",
+          paymentDate: payload.paymentDate || undefined,
           notes: payload.paymentNotes || payload.notes || "Final settlement at bill closure",
           actor: actor || payload.actor,
         });
@@ -2592,7 +2604,7 @@ export class SupabaseStore {
     if (dispatched > 0) {
       throw new Error("Goods have already been dispatched on this bill, so it cannot be cancelled. Record the returns instead.");
     }
-    const received = Number(bill.amountPaid || 0);
+    const received = round2(Number(bill.amountPaid || 0) + Number(bill.advancePaid || 0));
     if (received > 0) {
       throw new Error(
         `₹${received.toFixed(2)} has been received on this bill, so it cannot be cancelled. Settle the money with the customer first.`
@@ -2691,18 +2703,29 @@ export class SupabaseStore {
     const advancePayments = activePayments
       .filter((p) => p.paymentType === "ADVANCE")
       .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-    const regularPayments = activePayments
-      .filter((p) => p.paymentType !== "SECURITY_DEPOSIT" && p.paymentType !== "ADVANCE")
+    const notRent = (t: string) => t === "SECURITY_DEPOSIT" || t === "DEPOSIT_REFUND" || t === "ADVANCE";
+    const regularPayments = round2(
+      activePayments.filter((p) => !notRent(p.paymentType)).reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    );
+    const depositMoney = activePayments
+      .filter((p) => p.paymentType === "SECURITY_DEPOSIT" || p.paymentType === "DEPOSIT_REFUND")
       .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-    const recordedDeposits = activePayments
-      .filter((p) => p.paymentType === "SECURITY_DEPOSIT")
-      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const recordedDeposits = round2(
+      activePayments.filter((p) => p.paymentType === "SECURITY_DEPOSIT").reduce((sum, p) => sum + Number(p.amount || 0), 0) -
+        activePayments.filter((p) => p.paymentType === "DEPOSIT_REFUND").reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    );
 
     const effectiveAdvance = Math.max(bill.advancePaid || 0, advancePayments);
     bill.advancePaid = effectiveAdvance;
 
-    const actualAmountPaid = Math.max(bill.amountPaid || 0, regularPayments);
-    const actualDepositHeld = Math.max(bill.securityDepositHeld || 0, recordedDeposits);
+    // Earlier, deposits were added to the paid amount. If the saved paid amount is exactly rent + deposit
+    // payments, take the rent payments only; otherwise keep the larger figure as before.
+    const storedPaid = round2(bill.amountPaid || 0);
+    const actualAmountPaid =
+      depositMoney > 0 && Math.abs(storedPaid - round2(regularPayments + depositMoney)) < 0.01
+        ? regularPayments
+        : Math.max(storedPaid, regularPayments);
+    const actualDepositHeld = Math.max(0, recordedDeposits);
     bill.amountPaid = actualAmountPaid;
     bill.securityDepositHeld = actualDepositHeld;
 
@@ -2835,6 +2858,7 @@ export class SupabaseStore {
 
     if (decision.action === "ADD_CHARGE") {
       const charge = Number(decision.finalApprovedCharge) || incident.proposedCharge || 0;
+      if (!(charge > 0)) throw new Error("Type the charge amount, or choose No charge.");
       incident.chargeApprovalStatus = "ADD_CHARGE";
       incident.finalApprovedCharge = charge;
       incident.decisionNotes = decision.decisionNotes || "Charge approved and added to customer bill";
@@ -3121,6 +3145,8 @@ export class SupabaseStore {
     let newDamagedTotal = 0;
     let newMissingTotal = 0;
     const returnItems: any[] = [];
+    let thisReturnDamageCharges = 0;
+    let thisReturnMissingCharges = 0;
     const retItemRows: any[] = [];
 
     // 9. Execute Product Stock Updates & Inventory Movements
@@ -3211,7 +3237,7 @@ export class SupabaseStore {
         const rawDecision = it.damageChargeDecision || it.chargeApprovalStatus;
         const damageAmount = Number(it.repairCost ?? it.damageChargeAmount ?? it.damageCharge ?? 0) || 0;
         const damageDecision: IncidentChargeStatus =
-          rawDecision === "CHARGE_CUSTOMER" || rawDecision === "ADD_CHARGE"
+          (rawDecision === "CHARGE_CUSTOMER" || rawDecision === "ADD_CHARGE") && damageAmount > 0
             ? "ADD_CHARGE"
             : rawDecision === "NO_CHARGE" || rawDecision === "WAIVE" || rawDecision === "WAIVED"
             ? "NO_CHARGE"
@@ -3231,9 +3257,7 @@ export class SupabaseStore {
           chargeApprovalStatus: damageDecision,
         };
         bill.incidents.push(incident);
-        if (incident.chargeApprovalStatus === "ADD_CHARGE") {
-          bill.approvedDamageCharges = (bill.approvedDamageCharges || 0) + incident.finalApprovedCharge;
-        }
+        thisReturnDamageCharges += incident.finalApprovedCharge;
       }
 
       // Handle Missing Incident on Bill
@@ -3242,7 +3266,7 @@ export class SupabaseStore {
         const rawDecision = it.missingChargeDecision || it.chargeApprovalStatus;
         const missingAmount = Number(it.replacementCost ?? it.missingChargeAmount ?? it.missingCharge ?? 0) || 0;
         const missingDecision: IncidentChargeStatus =
-          rawDecision === "CHARGE_CUSTOMER" || rawDecision === "ADD_CHARGE"
+          (rawDecision === "CHARGE_CUSTOMER" || rawDecision === "ADD_CHARGE") && missingAmount > 0
             ? "ADD_CHARGE"
             : rawDecision === "NO_CHARGE" || rawDecision === "WAIVE" || rawDecision === "WAIVED"
             ? "NO_CHARGE"
@@ -3262,9 +3286,7 @@ export class SupabaseStore {
           chargeApprovalStatus: missingDecision,
         };
         bill.incidents.push(incident);
-        if (incident.chargeApprovalStatus === "ADD_CHARGE") {
-          bill.approvedMissingCharges = (bill.approvedMissingCharges || 0) + incident.finalApprovedCharge;
-        }
+        thisReturnMissingCharges += incident.finalApprovedCharge;
       }
 
       // Update bill.branches items
@@ -3327,6 +3349,11 @@ export class SupabaseStore {
       .eq("id", gatePassId);
     if (gpUpdateErr) throw new Error(friendlyDbError("updating gate pass status", gpUpdateErr));
 
+    // Charges for the whole bill, counted once from its damage/missing records
+    const billCharges = chargesFromIncidents(bill.incidents);
+    bill.approvedDamageCharges = billCharges.damage;
+    bill.approvedMissingCharges = billCharges.missing;
+
     // 10. Insert Return Header Record
     const returnRecord: ReturnRecord = {
       id: retId,
@@ -3337,7 +3364,8 @@ export class SupabaseStore {
       customerName: bill.customerName,
       returnDate,
       inspectedBy: data.inspectedBy || data.receivedBy || actor.name || "Store Executive",
-      damageCharges: bill.approvedDamageCharges || 0,
+      // This return's own charges (not the bill's running total)
+      damageCharges: round2(thisReturnDamageCharges + thisReturnMissingCharges),
       lateFeeCharges: bill.lateFeeCharges || 0,
       depositAdjustment: bill.depositAdjustment || 0,
       items: returnItems,
@@ -3346,8 +3374,8 @@ export class SupabaseStore {
         totalReturnedGood: newGoodTotal,
         totalDamaged: newDamagedTotal,
         totalMissing: newMissingTotal,
-        approvedDamageCharges: bill.approvedDamageCharges || 0,
-        approvedMissingCharges: bill.approvedMissingCharges || 0,
+        damageChargesThisReturn: round2(thisReturnDamageCharges),
+        missingChargesThisReturn: round2(thisReturnMissingCharges),
       }),
       createdAt: new Date().toISOString(),
     };
@@ -3460,25 +3488,33 @@ export class SupabaseStore {
 
     let customerId = data.customerId;
     let customerName = data.customerName;
-    if (!customerId && data.billId) {
+    let companyId = data.companyId;
+    const paymentType = data.paymentType || "RENTAL_PAYMENT";
+    const amount = round2(Number(data.amount || 0));
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error("Type an amount more than ₹0.");
+    if (data.billId) {
       const b = await this.getBill(data.billId);
-      if (b) {
-        customerId = b.customerId;
-        customerName = customerName || b.customerName;
+      if (!b) throw new Error("Bill not found.");
+      if (b.status === "CANCELLED") throw new Error("This bill is cancelled, so no money can be taken on it.");
+      if (b.status === "CLOSED" && paymentType !== "DEPOSIT_REFUND") {
+        throw new Error("This bill is finished, so no more money can be taken on it. Open it again first if this is needed.");
       }
+      customerId = customerId || b.customerId;
+      customerName = customerName || b.customerName;
+      companyId = companyId || b.companyId;
     }
 
-    const paymentType = data.paymentType || "RENTAL_PAYMENT";
     const paymentMethod = data.paymentMethod || "CASH";
     const newPayment: Payment = {
       ...data,
       id,
       paymentNumber,
+      companyId,
       customerId,
       customerName,
       paymentType,
       paymentMethod,
-      amount: Number(data.amount || 0),
+      amount,
       paymentDate: data.paymentDate || new Date().toISOString().split("T")[0],
       isReversed: false,
       createdAt: new Date().toISOString(),
@@ -3497,20 +3533,22 @@ export class SupabaseStore {
     if (data.billId) {
       const bill = await this.getBill(data.billId);
       if (bill) {
-        const isAdvance = data.paymentType === "ADVANCE";
-        const currentPaid = bill.amountPaid || 0;
-        const currentAdvance = bill.advancePaid || 0;
-
-        const newPaid = isAdvance ? currentPaid : currentPaid + newPayment.amount;
-        const newAdvance = isAdvance ? currentAdvance + newPayment.amount : currentAdvance;
-        const totalPaid = newPaid + newAdvance;
-        const newBalance = Math.max(0, round2(bill.grandTotal - totalPaid));
-        const paymentStatus = newBalance === 0 ? "FULLY_PAID" : totalPaid > 0 ? "PARTIALLY_PAID" : "UNPAID";
+        // Only rent payments and advances reduce the balance. A security deposit is held to be given back
+        // (it used to count as rent paid, so the balance went down and a refund was still owed).
+        const isAdvance = paymentType === "ADVANCE";
+        const towardsRent = !isAdvance && paymentType !== "SECURITY_DEPOSIT" && paymentType !== "DEPOSIT_REFUND";
+        bill.amountPaid = round2((bill.amountPaid || 0) + (towardsRent ? newPayment.amount : 0));
+        bill.advancePaid = round2((bill.advancePaid || 0) + (isAdvance ? newPayment.amount : 0));
+        this.recalculateBillFinancials(bill, await this.getPayments(data.billId));
+        const newBalance = bill.balanceDue;
+        const paymentStatus = bill.paymentStatus;
 
         await this.updateBill(data.billId, {
-          amountPaid: newPaid,
-          advancePaid: newAdvance,
-          balanceDue: newBalance,
+          amountPaid: bill.amountPaid,
+          advancePaid: bill.advancePaid,
+          securityDepositHeld: bill.securityDepositHeld,
+          balanceDue: bill.balanceDue,
+          customerCredit: bill.customerCredit,
           paymentStatus,
         });
 

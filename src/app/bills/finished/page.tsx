@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Loader2, Printer, Search } from "lucide-react";
+import { CheckCircle2, Download, Loader2, Printer, Search } from "lucide-react";
 import type { Bill } from "@/lib/types";
 import type { FinancialYear } from "@/lib/types/modules";
 import { formatINR } from "@/lib/calculations/financial";
@@ -65,7 +65,7 @@ export default function FinishedBillsPage() {
       filtered.reduce(
         (acc, b) => {
           acc.grand += Number(b.grandTotal || 0);
-          acc.collected += Number(b.amountPaid || 0);
+          acc.collected += Number(b.amountPaid || 0) + Number(b.advancePaid || 0);
           acc.balance += Number(b.balanceDue || 0);
           return acc;
         },
@@ -191,7 +191,7 @@ export default function FinishedBillsPage() {
                     <td className="py-2 px-3 font-mono whitespace-nowrap">{b.billDate}</td>
                     <td className="py-2 px-3 font-mono whitespace-nowrap">{b.actualReturnDate || "—"}</td>
                     <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
-                    <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0))}</td>
+                    <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0) + Number(b.advancePaid || 0))}</td>
                     <td className={`py-2 px-3 text-right font-mono ${Number(b.balanceDue || 0) > 0 ? "text-rose-700 font-semibold" : ""}`}>
                       {formatINR(Number(b.balanceDue || 0))}
                     </td>
@@ -209,6 +209,15 @@ export default function FinishedBillsPage() {
                         aria-label={`Print bill ${b.billNumber}`}
                       >
                         <Printer className="w-3.5 h-3.5" />
+                      </a>
+                      <a
+                        href={`/api/documents/bill/${b.id}/pdf?download=1`}
+                        download
+                        className="ml-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold border border-slate-300"
+                        aria-label={`Download bill ${b.billNumber}`}
+                        title="Download bill"
+                      >
+                        <Download className="w-3.5 h-3.5" />
                       </a>
                     </td>
                   </tr>

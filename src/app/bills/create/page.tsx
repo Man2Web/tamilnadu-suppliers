@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import NumberInput from "@/components/ui/NumberInput";
+import AddItemDialog from "@/components/ui/AddItemDialog";
 import ChargesEditor, { chargeMissingAmount } from "@/components/ui/ChargesEditor";
 import { cleanExtraCharges, extraChargesTotal, type ExtraCharge } from "@/lib/extraCharges";
 import { enterMovesToNextField } from "@/lib/utils/formKeys";
@@ -50,6 +51,8 @@ export default function CreateBillPage() {
 
   const [companies, setCompanies] = useState<Company[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  // "Add new item" from the item list: which line it is for and the name typed so far
+  const [addItemFor, setAddItemFor] = useState<{ lineId: string; name: string } | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
 
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
@@ -150,6 +153,7 @@ export default function CreateBillPage() {
         value: p.id,
         label: `${p.name}${p.sizeSpec ? ` (${p.sizeSpec})` : ""} - ₹${p.defaultRentalRate}/${p.unit}`,
         searchText: p.sizeSpec || "",
+        hint: `${Number(p.availableQuantity || 0)} in stock`,
       })),
     [products]
   );
@@ -271,8 +275,8 @@ export default function CreateBillPage() {
     );
   };
 
-  const handleProductSelect = (lineId: string, prodId: string) => {
-    const prod = products.find((p) => p.id === prodId);
+  const handleProductSelect = (lineId: string, prodId: string, newProduct?: Product) => {
+    const prod = newProduct || products.find((p) => p.id === prodId);
     setLines((prev) =>
       prev.map((it) => {
         if (it.id !== lineId) return it;
@@ -623,6 +627,7 @@ export default function CreateBillPage() {
                           required
                           value={line.productId}
                           onChange={(v) => handleProductSelect(line.id, v)}
+                          onCreate={(typed) => setAddItemFor({ lineId: line.id, name: typed })}
                           placeholder="Choose item"
                           searchPlaceholder="Type item name or size"
                           emptyText="No item with that name"
@@ -697,12 +702,20 @@ export default function CreateBillPage() {
                 <dt>Items</dt>
                 <dd className="tabular-nums">{formatINR(itemsSubtotal)}</dd>
               </div>
-              {transportCharges + loadingCharges + laborCharges > 0 && (
-                <div className="flex justify-between">
-                  <dt>Transport, loading, labour</dt>
-                  <dd className="tabular-nums">{formatINR(transportCharges + loadingCharges + laborCharges)}</dd>
-                </div>
-              )}
+              {(
+                [
+                  ["Transport", transportCharges],
+                  ["Loading", loadingCharges],
+                  ["Labour", laborCharges],
+                ] as const
+              )
+                .filter(([, amount]) => amount > 0)
+                .map(([label, amount]) => (
+                  <div key={label} className="flex justify-between">
+                    <dt>{label}</dt>
+                    <dd className="tabular-nums">{formatINR(amount)}</dd>
+                  </div>
+                ))}
               {cleanExtraCharges(extraCharges).map((c) => (
                 <div key={c.id} className="flex justify-between gap-3">
                   <dt className="truncate">{c.label}</dt>
@@ -810,6 +823,18 @@ export default function CreateBillPage() {
           </div>
         </div>
       </form>
+
+      {addItemFor && (
+        <AddItemDialog
+          initialName={addItemFor.name}
+          onClose={() => setAddItemFor(null)}
+          onAdded={(product) => {
+            setProducts((prev) => (prev.some((x) => x.id === product.id) ? prev : [...prev, product]));
+            handleProductSelect(addItemFor.lineId, product.id, product);
+            setAddItemFor(null);
+          }}
+        />
+      )}
     </div>
   );
 }

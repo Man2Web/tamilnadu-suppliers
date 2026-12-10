@@ -64,7 +64,7 @@ export default function PendingBillsPage() {
       filtered.reduce(
         (acc, b) => {
           acc.grand += Number(b.grandTotal || 0);
-          acc.paid += Number(b.amountPaid || 0);
+          acc.paid += Number(b.amountPaid || 0) + Number(b.advancePaid || 0);
           acc.balance += Number(b.balanceDue || 0);
           return acc;
         },
@@ -81,7 +81,7 @@ export default function PendingBillsPage() {
       g.bills.push(b);
       if (String(b.billDate) < g.oldestDate) g.oldestDate = b.billDate;
       g.grand += Number(b.grandTotal || 0);
-      g.paid += Number(b.amountPaid || 0);
+      g.paid += Number(b.amountPaid || 0) + Number(b.advancePaid || 0);
       g.balance += Number(b.balanceDue || 0);
       map.set(key, g);
     }
@@ -221,7 +221,7 @@ export default function PendingBillsPage() {
                       <td className="py-2 px-3 font-mono whitespace-nowrap">{b.billDate}</td>
                       <td className={`py-2 px-3 text-right font-mono ${ageClass(days)}`}>{days}</td>
                       <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
-                      <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0))}</td>
+                      <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0) + Number(b.advancePaid || 0))}</td>
                       <td className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{formatINR(Number(b.balanceDue || 0))}</td>
                       <td className="py-2 px-3 text-right whitespace-nowrap">
                         {canRecordPayment && (

@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { AlertTriangle, CreditCard, Printer } from "lucide-react";
+import { AlertTriangle, CreditCard, Download, Printer } from "lucide-react";
 import type { Bill, DamageMissingIncident } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
+import { otherChargeLines } from "@/lib/extraCharges";
 import { card, primaryBtn, productLines, secondaryBtn } from "./shared";
 
 const n = (v: unknown) => {
@@ -40,7 +41,8 @@ export default function FinalBill({
     { label: "Transport", amount: n(bill.transportCharges) },
     { label: "Loading", amount: n(bill.loadingCharges) },
     { label: "Labour", amount: n(bill.laborCharges) },
-    { label: "Other charges", amount: n(bill.otherCharges) },
+    // Charges named by staff (e.g. "Generator rent"), each on its own line
+    ...otherChargeLines(bill),
     { label: "Discount", amount: -n(bill.discountAmount) },
     { label: "GST", amount: n(bill.totalTax) },
     { label: "Extra days", amount: n(bill.additionalRentalCharges) },
@@ -180,6 +182,12 @@ export default function FinalBill({
               Customer has paid <span className="tabular-nums font-medium">{formatINR(credit)}</span> more than the total.
             </p>
           )}
+          {n(bill.securityDepositHeld) > 0 && (
+            <p className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900">
+              Security deposit held: <span className="tabular-nums font-medium">{formatINR(n(bill.securityDepositHeld))}</span>. Give it back
+              to the customer. It is not part of the bill.
+            </p>
+          )}
         </dl>
       </div>
 
@@ -197,6 +205,12 @@ export default function FinalBill({
           >
             <Printer className="w-5 h-5" strokeWidth={1.75} />
             Print bill
+          </a>
+        )}
+        {canPrint && (
+          <a href={`/api/documents/bill/${bill.id}/pdf?download=1`} download className={secondaryBtn}>
+            <Download className="w-5 h-5" strokeWidth={1.75} />
+            Download bill
           </a>
         )}
         {showPayment && (

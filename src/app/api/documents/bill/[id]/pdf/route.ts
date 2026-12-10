@@ -1,21 +1,21 @@
-import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { generateBillPDF } from "@/lib/pdf/generator";
 import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { documentDenied, documentErrorResponse, pdfFileResponse } from "@/lib/pdf/pdfResponse";
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.billPdf]);
-  if (denied) return denied;
+  if (denied) return documentDenied(req, denied);
   try {
     const { id } = await params;
     const bill = await store.getBill(id);
     if (!bill) {
-      return NextResponse.json({ error: "Bill not found" }, { status: 404 });
+      return documentErrorResponse(req, 404, "This bill was not found. It may have been deleted.");
     }
 
     const doc = generateBillPDF(bill);
@@ -35,14 +35,8 @@ export async function GET(
       },
     });
 
-    return new NextResponse(pdfBuffer, {
-      status: 200,
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `inline; filename="Bill_${bill.billNumber}.pdf"`,
-      },
-    });
+    return pdfFileResponse(req, pdfBuffer, `Bill_${bill.billNumber}`);
   } catch (err: any) {
-    return NextResponse.json({ error: friendlyApiError(err) }, { status: 500 });
+    return documentErrorResponse(req, 500, friendlyApiError(err));
   }
 }

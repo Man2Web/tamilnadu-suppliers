@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, Plus, Search, X } from "lucide-react";
 
 export interface SearchableOption {
   value: string;
@@ -25,6 +25,9 @@ interface SearchableSelectProps {
   clearLabel?: string;
   className?: string;
   ariaLabel?: string;
+  /** Shows "+ Add new item" at the bottom of the list; called with what was typed in the search box */
+  onCreate?: (typed: string) => void;
+  createLabel?: string;
 }
 
 const MAX_VISIBLE = 100; // keeps very large lists responsive; the search narrows them
@@ -45,6 +48,8 @@ export default function SearchableSelect({
   clearLabel,
   className = "",
   ariaLabel,
+  onCreate,
+  createLabel = "Add new item",
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -250,6 +255,22 @@ export default function SearchableSelect({
               </li>
             )}
           </ul>
+          {onCreate && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const typed = query.trim();
+                setOpen(false);
+                setQuery("");
+                onCreate(typed);
+              }}
+              className="w-full flex items-center gap-2 px-3 h-11 border-t border-slate-200 text-left text-blue-800 font-medium hover:bg-blue-50 rounded-b-lg"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="truncate">{query.trim() ? `${createLabel}: "${query.trim()}"` : createLabel}</span>
+            </button>
+          )}
         </div>
       )}
     </div>

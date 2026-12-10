@@ -6,6 +6,7 @@ import type { Bill, GatePass } from "@/lib/types";
 import NumberInput from "@/components/ui/NumberInput";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { card, primaryBtn, productLines, todayISO } from "./shared";
+import { formatINR } from "@/lib/calculations/financial";
 
 /**
  * One dispatched line that still has goods out. Built from the bill's gate pass (dispatch) lines,
@@ -53,7 +54,13 @@ export function buildOutRows(bill: Bill, gatePasses: GatePass[]): { rows: OutRow
   return { rows, sentLines: sent.length };
 }
 
-type Entry = { ok: string; damaged: string; missing: string; okTouched: boolean };
+// damageCharge / missingCharge: the total charge for those pieces, typed by staff ("" = not typed yet, "0" = no charge)
+type Entry = { ok: string; damaged: string; missing: string; okTouched: boolean; damageCharge: string; missingCharge: string };
+
+const toMoney = (v: string) => {
+  const n = Math.round(Number(v || 0) * 100) / 100;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
 
 const toCount = (v: string) => {
   const n = Math.floor(Number(v || 0));
@@ -77,7 +84,9 @@ export default function ReturnsForm({
 }) {
   const { fetchWithAuth } = useAuth();
   const [entries, setEntries] = useState<Record<string, Entry>>(() =>
-    Object.fromEntries(rows.map((r) => [r.gatePassItemId, { ok: String(r.stillOut), damaged: "0", missing: "0", okTouched: false }]))
+    Object.fromEntries(
+      rows.map((r) => [r.gatePassItemId, { ok: String(r.stillOut), damaged: "0", missing: "0", okTouched: false, damageCharge: "", missingCharge: "" }])
+    )
   );
   const [returnDate, setReturnDate] = useState(todayISO);
   const [saving, setSaving] = useState(false);
@@ -91,7 +100,9 @@ export default function ReturnsForm({
     const ok = toCount(e?.ok);
     const damaged = toCount(e?.damaged);
     const missing = toCount(e?.missing);
-    return { row: r, ok, damaged, missing, total: ok + damaged + missing };
+    const damageCharge = damaged > 0 ? toMoney(e?.damageCharge) : 0;
+    const missingCharge = missing > 0 ? toMoney(e?.missingCharge) : 0;
+    return { row: r, ok, damaged, missing, total: ok + damaged + missing, damageCharge, missingCharge };
   });
   const totals = counts.reduce(
     (t, c) => ({
@@ -99,18 +110,21 @@ export default function ReturnsForm({
       damaged: t.damaged + c.damaged,
       missing: t.missing + c.missing,
       stayOut: t.stayOut + Math.max(0, c.row.stillOut - c.total),
+      charges: t.charges + c.damageCharge + c.missingCharge,
     }),
-    { ok: 0, damaged: 0, missing: 0, stayOut: 0 }
+    { ok: 0, damaged: 0, missing: 0, stayOut: 0, charges: 0 }
   );
   const tooMany = counts.filter((c) => c.total > c.row.stillOut);
   const nothingEntered = totals.ok + totals.damaged + totals.missing === 0;
 
-  const update = (row: OutRow, field: "ok" | "damaged" | "missing", value: string) => {
+  const update = (row: OutRow, field: "ok" | "damaged" | "missing" | "damageCharge" | "missingCharge", value: string) => {
     setError(null);
     setEntries((prev) => {
-      const cur = prev[row.gatePassItemId] ?? { ok: "0", damaged: "0", missing: "0", okTouched: false };
+      const cur = prev[row.gatePassItemId] ?? { ok: "0", damaged: "0", missing: "0", okTouched: false, damageCharge: "", missingCharge: "" };
       const next: Entry = { ...cur, [field]: value };
-      if (field === "ok") {
+      if (field === "damageCharge" || field === "missingCharge") {
+        // money only: counts stay as they are
+      } else if (field === "ok") {
         next.okTouched = true;
       } else if (!cur.okTouched) {
         // Until "Came back OK" is typed by hand, it is the rest of what is out.
@@ -131,6 +145,17 @@ export default function ReturnsForm({
       setError(`"${tooMany[0].row.itemName}": more entered than what is out. Please correct it.`);
       return;
     }
+    // Every damaged or missing piece needs a charge typed in (0 means no charge), so the bill total is right
+    const noCharge = counts.find(
+      (c) =>
+        (c.damaged > 0 && !String(entries[c.row.gatePassItemId]?.damageCharge ?? "").trim()) ||
+        (c.missing > 0 && !String(entries[c.row.gatePassItemId]?.missingCharge ?? "").trim())
+    );
+    if (noCharge) {
+      const which = noCharge.damaged > 0 && !String(entries[noCharge.row.gatePassItemId]?.damageCharge ?? "").trim() ? "damaged" : "missing";
+      setError(`"${noCharge.row.itemName}": type the charge for the ${which} pieces. Type 0 if the customer will not be charged.`);
+      return;
+    }
 
     // Same item shape the bill page sends. One save per dispatch (gate pass), as the server expects.
     const groups = new Map<string, object[]>();
@@ -144,6 +169,11 @@ export default function ReturnsForm({
         goodQuantity: c.ok,
         damagedQuantity: c.damaged,
         missingQuantity: c.missing,
+        // The charge typed here goes straight onto the bill (0 = no charge), so the total includes it at once
+        damageChargeAmount: c.damageCharge,
+        damageChargeDecision: c.damaged > 0 ? (c.damageCharge > 0 ? "ADD_CHARGE" : "NO_CHARGE") : undefined,
+        missingChargeAmount: c.missingCharge,
+        missingChargeDecision: c.missing > 0 ? (c.missingCharge > 0 ? "ADD_CHARGE" : "NO_CHARGE") : undefined,
         damageNotes: "",
         missingNotes: "",
       });
@@ -186,7 +216,7 @@ export default function ReturnsForm({
             Goods coming back
           </h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Count what came back. Change the numbers if some items are damaged or missing.
+            Count what came back. If some are damaged or missing, type how many and the charge for them.
           </p>
         </div>
         <label className="flex flex-col gap-1 text-sm text-slate-600">
@@ -243,7 +273,7 @@ export default function ReturnsForm({
                       className={qtyInput}
                     />
                   </td>
-                  <td className="py-2.5 px-3 text-right">
+                  <td className="py-2.5 px-3 text-right align-top">
                     <NumberInput
                       value={e?.damaged ?? ""}
                       onChange={(ev) => update(row, "damaged", ev.target.value)}
@@ -251,8 +281,23 @@ export default function ReturnsForm({
                       aria-label={`${label}: damaged`}
                       className={qtyInput}
                     />
+                    {toCount(e?.damaged) > 0 && (
+                      <label className="mt-2 flex flex-col items-end gap-1 text-sm text-rose-800">
+                        Charge for them (₹)
+                        <NumberInput
+                          step="0.01"
+                          min="0"
+                          value={e?.damageCharge ?? ""}
+                          placeholder="0"
+                          onChange={(ev) => update(row, "damageCharge", ev.target.value)}
+                          disabled={!editable}
+                          aria-label={`${label}: charge for damaged pieces`}
+                          className={`${qtyInput} w-28 border-rose-300`}
+                        />
+                      </label>
+                    )}
                   </td>
-                  <td className="py-2.5 px-4 text-right">
+                  <td className="py-2.5 px-4 text-right align-top">
                     <NumberInput
                       value={e?.missing ?? ""}
                       onChange={(ev) => update(row, "missing", ev.target.value)}
@@ -260,6 +305,21 @@ export default function ReturnsForm({
                       aria-label={`${label}: missing`}
                       className={qtyInput}
                     />
+                    {toCount(e?.missing) > 0 && (
+                      <label className="mt-2 flex flex-col items-end gap-1 text-sm text-rose-800">
+                        Charge for them (₹)
+                        <NumberInput
+                          step="0.01"
+                          min="0"
+                          value={e?.missingCharge ?? ""}
+                          placeholder="0"
+                          onChange={(ev) => update(row, "missingCharge", ev.target.value)}
+                          disabled={!editable}
+                          aria-label={`${label}: charge for missing pieces`}
+                          className={`${qtyInput} w-28 border-rose-300`}
+                        />
+                      </label>
+                    )}
                   </td>
                 </tr>
               );
@@ -294,6 +354,12 @@ export default function ReturnsForm({
                   </>
                 )}
                 .
+                {totals.charges > 0 && (
+                  <>
+                    {" "}
+                    <span className="font-medium">{formatINR(totals.charges)}</span> damage / missing charge will be added to the bill.
+                  </>
+                )}
                 {totals.stayOut > 0 && (
                   <>
                     {" "}

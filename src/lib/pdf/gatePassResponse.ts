@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { pdfFileResponse } from "@/lib/pdf/pdfResponse";
 import store from "@/lib/db/store";
 import type { Bill, GatePass } from "@/lib/types";
 import { generateGatePassesPDF, gatePassInfoFromBill } from "@/lib/pdf/generator";
@@ -35,11 +35,5 @@ export async function gatePassPdfResponse(req: Request, gatePasses: GatePass[], 
   }
 
   const name = gatePasses.length === 1 ? gatePasses[0].gatePassNumber : bill?.billNumber || "gate-pass";
-  return new NextResponse(pdfBuffer, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="Gate_Pass_${String(name).replace(/[^A-Za-z0-9_-]+/g, "_")}.pdf"`,
-    },
-  });
+  return pdfFileResponse(req, pdfBuffer, `Gate_Pass_${name}`);
 }

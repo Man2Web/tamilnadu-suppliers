@@ -33,7 +33,8 @@ import {
   Wallet,
   Printer,
 } from "lucide-react";
-import { Bill, IncidentChargeStatus, Product } from "@/lib/types";
+import { Bill, IncidentChargeStatus } from "@/lib/types";
+import { otherChargeLines } from "@/lib/extraCharges";
 import { formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { DocumentActivityHistory } from "@/components/history/DocumentActivityHistory";
@@ -41,6 +42,8 @@ import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
 import type { EwayBill } from "@/lib/types/modules";
 import BillStepBar, { getBillStepIndex } from "@/components/bill/BillStepBar";
 import NextStepCard from "@/components/bill/NextStepCard";
+
+const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
 interface RowState {
   returnedGood: number;
@@ -126,7 +129,7 @@ export default function BillWorkspacePage({
 }) {
   const resolvedParams = use(params);
   const billId = resolvedParams.id;
-  const { isSuperAdmin, hasPermission, fetchWithAuth } = useAuth();
+  const { isSuperAdmin, isAdmin, hasPermission, fetchWithAuth } = useAuth();
 
   const [bill, setBill] = useState<Bill | null>(null);
   const [loading, setLoading] = useState(true);
@@ -160,7 +163,7 @@ export default function BillWorkspacePage({
   }, []);
 
   // Return Date, Delivery Location, Event Name
-  const [returnDate, setReturnDate] = useState(new Date().toISOString().split("T")[0]);
+  const [returnDate, setReturnDate] = useState(todayInIndia());
   const [deliveryLocation, setDeliveryLocation] = useState("");
   const [eventName, setEventName] = useState("");
   const [deliveryDate, setDeliveryDate] = useState("");
@@ -176,7 +179,6 @@ export default function BillWorkspacePage({
   const [rowStates, setRowStates] = useState<Record<string, RowState>>({});
 
   // Products reference for adding items
-  const [availableProducts, setAvailableProducts] = useState<Product[]>([]);
 
   // Ref to hold live state for debounced auto-save
   const stateRef = React.useRef({
@@ -219,7 +221,7 @@ export default function BillWorkspacePage({
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
   const [paymentType, setPaymentType] = useState("RENTAL_PAYMENT");
   const [paymentMethod, setPaymentMethod] = useState("CASH");
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split("T")[0]);
+  const [paymentDate, setPaymentDate] = useState(todayInIndia());
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
 
@@ -227,7 +229,7 @@ export default function BillWorkspacePage({
   const [closePaymentInFull, setClosePaymentInFull] = useState(false);
   const [closePaymentMethod, setClosePaymentMethod] = useState("CASH");
   const [closeAmountReceived, setCloseAmountReceived] = useState<number>(0);
-  const [closePaymentDate, setClosePaymentDate] = useState(new Date().toISOString().split("T")[0]);
+  const [closePaymentDate, setClosePaymentDate] = useState(todayInIndia());
   const [closePaymentNotes, setClosePaymentNotes] = useState("");
   const [closureNotes, setClosureNotes] = useState("");
 
@@ -261,9 +263,6 @@ export default function BillWorkspacePage({
 
       if (data.expectedReturnDate) {
         setAmendReturnDate(data.expectedReturnDate);
-      }
-      if (data.actualReturnDate) {
-        setReturnDate(data.actualReturnDate);
       }
       // The box is labelled Place of Supply; older bills may only have one of the two columns filled.
       if (data.placeOfSupply || data.deliveryLocation) {
@@ -358,7 +357,7 @@ export default function BillWorkspacePage({
       setRowStates(initialStates);
       stateRef.current.rowStates = initialStates;
       stateRef.current.billLines = flat;
-      stateRef.current.returnDate = data.actualReturnDate || new Date().toISOString().split("T")[0];
+      stateRef.current.returnDate = todayInIndia();
       stateRef.current.deliveryLocation = data.placeOfSupply || data.deliveryLocation || "";
       stateRef.current.eventName = data.eventName || "";
       stateRef.current.deliveryDate = data.deliveryDate || "";
@@ -391,10 +390,11 @@ export default function BillWorkspacePage({
           days: it.entryType === "note" ? 0 : it.days,
           unitPrice: it.entryType === "note" ? 0 : it.unitPrice,
           amount: it.entryType === "note" ? 0 : it.amount,
-          quantityPhysicallyReturned: state.physicalReturned,
-          quantityReturnedGood: it.entryType === "note" ? 0 : state.returnedGood,
-          quantityDamaged: it.entryType === "note" ? 0 : state.damaged,
-          quantityMissing: it.entryType === "note" ? 0 : state.missing,
+          // Return counts are only changed by "Save returned goods"; the autosave sends back what was loaded
+          quantityPhysicallyReturned: it.entryType === "note" ? 0 : it.quantityPhysicallyReturned ?? 0,
+          quantityReturnedGood: it.entryType === "note" ? 0 : it.quantityReturnedGood ?? 0,
+          quantityDamaged: it.entryType === "note" ? 0 : it.quantityDamaged ?? 0,
+          quantityMissing: it.entryType === "note" ? 0 : it.quantityMissing ?? 0,
           damageChargeDecision: state.damageChargeDecision,
           damageChargeAmount: state.damageChargeAmount,
           missingChargeDecision: state.missingChargeDecision,
@@ -408,7 +408,6 @@ export default function BillWorkspacePage({
       });
 
       lastSavedPayloadRef.current = JSON.stringify({
-        actualReturnDate: stateRef.current.returnDate,
         deliveryLocation: stateRef.current.deliveryLocation,
         eventName: stateRef.current.eventName,
         deliveryDate: stateRef.current.deliveryDate,
@@ -458,11 +457,6 @@ export default function BillWorkspacePage({
 
   useEffect(() => {
     fetchBill();
-    fetch("/api/products")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setAvailableProducts(data);
-      });
   }, [billId]);
 
   if (loading) {
@@ -535,9 +529,12 @@ export default function BillWorkspacePage({
   const hasPendingDecisions = productLines.some((it) => {
     const state = rowStates[it.id];
     if (!state) return false;
+    // "Charge customer" without an amount is not decided yet
+    const open = (decision: IncidentChargeStatus, amount: number) =>
+      decision === "PENDING_DECISION" || (decision === "ADD_CHARGE" && !(Number(amount) > 0));
     return (
-      (state.damaged > 0 && state.damageChargeDecision === "PENDING_DECISION") ||
-      (state.missing > 0 && state.missingChargeDecision === "PENDING_DECISION")
+      (state.damaged > 0 && open(state.damageChargeDecision, state.damageChargeAmount)) ||
+      (state.missing > 0 && open(state.missingChargeDecision, state.missingChargeAmount))
     );
   });
 
@@ -654,11 +651,12 @@ export default function BillWorkspacePage({
         days: it.entryType === "note" ? 0 : it.days,
         unitPrice: it.entryType === "note" ? 0 : it.unitPrice,
         amount: it.entryType === "note" ? 0 : it.amount,
-        // Once dispatched, send what the server has already recorded; new returns go through "Save returned goods"
-        quantityPhysicallyReturned: dispatchedRef.current ? it.quantityPhysicallyReturned : state.physicalReturned,
-        quantityReturnedGood: it.entryType === "note" ? 0 : dispatchedRef.current ? it.quantityReturnedGood ?? 0 : state.returnedGood,
-        quantityDamaged: it.entryType === "note" ? 0 : dispatchedRef.current ? it.quantityDamaged ?? 0 : state.damaged,
-        quantityMissing: it.entryType === "note" ? 0 : dispatchedRef.current ? it.quantityMissing ?? 0 : state.missing,
+        // Return counts are only changed by "Save returned goods" (before the goods went out this used to
+        // mark every piece as returned and add stock); the autosave sends back what was loaded
+        quantityPhysicallyReturned: it.entryType === "note" ? 0 : it.quantityPhysicallyReturned ?? 0,
+        quantityReturnedGood: it.entryType === "note" ? 0 : it.quantityReturnedGood ?? 0,
+        quantityDamaged: it.entryType === "note" ? 0 : it.quantityDamaged ?? 0,
+        quantityMissing: it.entryType === "note" ? 0 : it.quantityMissing ?? 0,
         damageChargeDecision: state.damageChargeDecision,
         damageChargeAmount: state.damageChargeAmount,
         missingChargeDecision: state.missingChargeDecision,
@@ -672,7 +670,6 @@ export default function BillWorkspacePage({
     });
 
     const payload = {
-      actualReturnDate: cur.returnDate,
       deliveryLocation: cur.deliveryLocation,
       eventName: cur.eventName,
       deliveryDate: cur.deliveryDate,
@@ -824,43 +821,6 @@ export default function BillWorkspacePage({
     };
     setBillLines((prev) => [...prev, newNote]);
     updateRowState(newNote.id, { notes: "" }, true);
-  };
-
-  const handleAddBillProduct = () => {
-    if (!bill || isLocked) return;
-    const prod = availableProducts[0];
-    const newProd = {
-      id: `it-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      entryType: "product",
-      position: billLines.length + 1,
-      productId: prod?.id || "",
-      itemName: prod?.name || "Rental Product",
-      sizeSpec: prod?.sizeSpec || "",
-      quantity: 1,
-      days: bill.rentalDays || 1,
-      unitPrice: prod?.defaultRentalRate || 0,
-      amount: prod?.defaultRentalRate || 0,
-      deliveryLocation: bill.deliveryLocation || "",
-    };
-    setBillLines((prev) => [...prev, newProd]);
-    updateRowState(
-      newProd.id,
-      {
-        returnedGood: 0,
-        damaged: 0,
-        missing: 0,
-        damageChargeDecision: "NO_CHARGE",
-        damageChargeAmount: 0,
-        missingChargeDecision: "NO_CHARGE",
-        missingChargeAmount: 0,
-        damageNotes: "",
-        missingNotes: "",
-        deliveryLocation: newProd.deliveryLocation,
-        pickupLocation: newProd.deliveryLocation,
-        notes: "",
-      },
-      true
-    );
   };
 
   const handleRemoveBillLine = (lineId: string) => {
@@ -1098,39 +1058,67 @@ export default function BillWorkspacePage({
       const gpItems: any[] = gatePasses.flatMap((g: any) => g.items || []);
       if (gpItems.length === 0) throw new Error("No goods have been sent on this bill yet. Send goods first.");
 
-      const used = new Set<string>();
-      const items: any[] = [];
+      // Pieces still out on each gate pass line
+      const num = (v: unknown) => Math.max(0, Number(v) || 0);
+      const left = new Map<string, number>(
+        gpItems.map((g) => [g.id, Math.max(0, num(g.quantityDispatched) - num(g.quantityReturned) - num(g.quantityDamaged) - num(g.quantityMissing))])
+      );
+      // One save per gate pass (the server keeps each return to one gate pass)
+      const byGatePass = new Map<string, any[]>();
       for (const line of billLines) {
         if (line.entryType === "note" || !line.productId) continue;
         const st = rowStates[line.id];
         if (!st) continue;
-        const goodNow = Math.max(0, (st.returnedGood || 0) - (line.quantityReturnedGood ?? 0));
-        const damagedNow = Math.max(0, (st.damaged || 0) - (line.quantityDamaged ?? 0));
-        const missingNow = Math.max(0, (st.missing || 0) - (line.quantityMissing ?? 0));
-        if (goodNow + damagedNow + missingNow === 0) continue;
-        const gpItem = gpItems.find((g) => g.productId === line.productId && !used.has(g.id));
-        if (!gpItem) throw new Error(`"${line.itemName}" was not sent on this bill.`);
-        used.add(gpItem.id);
-        items.push({
-          gatePassItemId: gpItem.id,
-          productId: line.productId,
-          itemName: line.itemName,
-          goodQuantity: goodNow,
-          damagedQuantity: damagedNow,
-          missingQuantity: missingNow,
-          damageNotes: st.damageNotes || "",
-          missingNotes: st.missingNotes || "",
-        });
+        const need = {
+          good: Math.max(0, (st.returnedGood || 0) - (line.quantityReturnedGood ?? 0)),
+          damaged: Math.max(0, (st.damaged || 0) - (line.quantityDamaged ?? 0)),
+          missing: Math.max(0, (st.missing || 0) - (line.quantityMissing ?? 0)),
+        };
+        if (need.good + need.damaged + need.missing === 0) continue;
+        const candidates = gpItems.filter((g) => g.productId === line.productId && (left.get(g.id) || 0) > 0);
+        if (candidates.length === 0) throw new Error(`All "${line.itemName}" pieces sent on this bill are already back.`);
+        for (const g of candidates) {
+          let room = left.get(g.id) || 0;
+          const take = (k: keyof typeof need) => {
+            const t = Math.min(room, need[k]);
+            need[k] -= t;
+            room -= t;
+            return t;
+          };
+          const damagedQuantity = take("damaged");
+          const missingQuantity = take("missing");
+          const goodQuantity = take("good");
+          if (goodQuantity + damagedQuantity + missingQuantity === 0) continue;
+          left.set(g.id, room);
+          const list = byGatePass.get(g.gatePassId) || [];
+          list.push({
+            gatePassItemId: g.id,
+            productId: line.productId,
+            itemName: line.itemName,
+            goodQuantity,
+            damagedQuantity,
+            missingQuantity,
+            damageNotes: st.damageNotes || "",
+            missingNotes: st.missingNotes || "",
+          });
+          byGatePass.set(g.gatePassId, list);
+        }
+        if (need.good + need.damaged + need.missing > 0) {
+          throw new Error(`"${line.itemName}": that is more pieces than are still out. Check the numbers.`);
+        }
       }
+      const items = [...byGatePass.values()].flat();
       if (items.length === 0) throw new Error("Nothing new to save. Type any damaged or missing pieces first. The rest are counted as good.");
 
-      const res = await fetchWithAuth(`/api/bills/${bill.id}/returns`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ returnDate: stateRef.current.returnDate, items }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Returned goods could not be saved (error ${res.status}).`);
+      for (const [gatePassId, gpLines] of byGatePass) {
+        const res = await fetchWithAuth(`/api/bills/${bill.id}/returns`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ returnDate: stateRef.current.returnDate || todayInIndia(), gatePassId, items: gpLines }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Returned goods could not be saved (error ${res.status}).`);
+      }
       setActionSuccess(
         items.some((it) => it.damagedQuantity + it.missingQuantity > 0)
           ? "Returned goods saved. Stock updated. Now decide the damage charges."
@@ -1181,7 +1169,7 @@ export default function BillWorkspacePage({
     (bill.totalDispatched || 0) > 0 || !["ACTIVE", "ISSUED", "DRAFT", "CANCELLED"].includes(String(bill.status));
   // The "Finish bill" form sits in the main flow once the goods are back; before that it is kept under "More options"
   const finishInMain = !isLocked && !isFinished && stepIndex >= 2;
-  const canReopen = isSuperAdmin || hasPermission("bills:update");
+  const canReopen = isSuperAdmin || isAdmin;
 
   const stepHint =
     bill.status === "PARTIALLY_RETURNED"
@@ -1438,8 +1426,12 @@ export default function BillWorkspacePage({
 
         <div className="flex items-center gap-2 flex-wrap">
           <a href={`/api/documents/bill/${bill.id}/pdf`} target="_blank" rel="noreferrer" className={smallBtnCls}>
+            <Printer className="w-4 h-4 text-blue-700" aria-hidden="true" />
+            Print bill
+          </a>
+          <a href={`/api/documents/bill/${bill.id}/pdf?download=1`} download className={smallBtnCls} title="Save the bill as a PDF file">
             <Download className="w-4 h-4 text-blue-700" aria-hidden="true" />
-            Print / PDF
+            Download
           </a>
           {goodsSent && (
             <a href={gatePassHref} target="_blank" rel="noreferrer" className={smallBtnCls} title="Gate pass for staff, without rates">
@@ -1740,10 +1732,6 @@ export default function BillWorkspacePage({
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   Add note
                 </button>
-                <button type="button" onClick={handleAddBillProduct} className={smallBtnCls}>
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  Add item
-                </button>
               </>
             )}
           </div>
@@ -1873,19 +1861,7 @@ export default function BillWorkspacePage({
                         className={inputCls}
                       />
                     </td>
-                    {!isLocked && (
-                      <td className="py-2.5 px-2 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveBillLine(item.id)}
-                          className="h-10 w-10 inline-flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                          title="Remove item"
-                          aria-label={`Remove ${item.itemName}`}
-                        >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      </td>
-                    )}
+                    {!isLocked && <td className="py-2.5 px-2" aria-hidden="true" />}
                   </tr>
                 );
               })}
@@ -1928,7 +1904,6 @@ export default function BillWorkspacePage({
                   onChange={(e) => {
                     setReturnDate(e.target.value);
                     stateRef.current.returnDate = e.target.value;
-                    triggerAutoSave(true);
                   }}
                   disabled={isLocked}
                   className={`${inputCls} w-44`}
@@ -2097,6 +2072,9 @@ export default function BillWorkspacePage({
                                   />
                                 </div>
                               )}
+                              {state.damageChargeDecision === "ADD_CHARGE" && !(state.damageChargeAmount > 0) && (
+                                <span className="text-xs text-amber-800 block">Type the amount. Until then this is not decided.</span>
+                              )}
 
                               {state.damageChargeDecision === "PENDING_DECISION" && (
                                 <span className="text-xs text-amber-800 block">Choose before finishing the bill</span>
@@ -2150,6 +2128,9 @@ export default function BillWorkspacePage({
                                     className={`${inputCls} font-medium`}
                                   />
                                 </div>
+                              )}
+                              {state.missingChargeDecision === "ADD_CHARGE" && !(state.missingChargeAmount > 0) && (
+                                <span className="text-xs text-amber-800 block">Type the amount. Until then this is not decided.</span>
                               )}
 
                               {state.missingChargeDecision === "PENDING_DECISION" && (
@@ -2251,9 +2232,22 @@ export default function BillWorkspacePage({
             <div className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">
               +{formatINR((bill.transportCharges || 0) + (bill.loadingCharges || 0) + (bill.laborCharges || 0) + (bill.otherCharges || 0))}
             </div>
-            {(bill.extraCharges || []).length > 0 && (
-              <div className="text-xs text-slate-500 mt-0.5">{(bill.extraCharges || []).map((c) => c.label).join(", ")}</div>
-            )}
+            {/* Each charge on its own line */}
+            <dl className="mt-1 space-y-0.5 text-xs text-slate-600">
+              {[
+                { label: "Transport", amount: bill.transportCharges || 0 },
+                { label: "Loading", amount: bill.loadingCharges || 0 },
+                { label: "Labour", amount: bill.laborCharges || 0 },
+                ...otherChargeLines(bill),
+              ]
+                .filter((c) => c.amount > 0)
+                .map((c, i) => (
+                  <div key={`${c.label}-${i}`} className="flex justify-between gap-2">
+                    <dt className="truncate">{c.label}</dt>
+                    <dd className="tabular-nums">{formatINR(c.amount)}</dd>
+                  </div>
+                ))}
+            </dl>
           </div>
           <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
             <div className="text-slate-600">Advance paid</div>
