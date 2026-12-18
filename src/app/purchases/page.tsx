@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { PAID_THROUGH } from "@/lib/books/expenseCategories";
 import { Camera, Loader2, PackagePlus, Plus, Search, ShoppingCart, Trash2, Truck, X } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
@@ -31,6 +32,8 @@ const EMPTY_FORM = {
   otherCharges: "",
   addToStock: true,
   notes: "",
+  paidNow: "",
+  paidThrough: "CASH",
 };
 
 export default function PurchasesPage() {
@@ -50,7 +53,7 @@ function PurchasesFromUrl() {
 }
 
 function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string; initialOpenId: string }) {
-  const { hasPermission, loading: authLoading } = useAuth();
+  const { hasPermission, loading: authLoading, isAdmin } = useAuth();
   const canView = [...ROUTE_PERMISSIONS.purchaseRead, ...ROUTE_PERMISSIONS.purchaseManage].some((p) => hasPermission(p));
   const canManage = ROUTE_PERMISSIONS.purchaseManage.some((p) => hasPermission(p));
 
@@ -194,6 +197,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           otherCharges: Number(form.otherCharges) || 0,
           addToStock: form.addToStock && hasCatalogItems,
           notes: form.notes.trim() || null,
+          paidNow: isAdmin && Number(form.paidNow) > 0 ? { amount: Number(form.paidNow), paidThrough: form.paidThrough } : null,
           items: rows
             .filter((r) => r.itemName.trim() && Number(r.quantity) > 0)
             .map((r) => ({
@@ -493,6 +497,47 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                 <span className="font-semibold text-slate-800">Total</span>
                 <span className="font-semibold text-slate-900">{formatINR(totals.total)}</span>
               </div>
+              {isAdmin && (
+                <div className="border-t border-slate-200 pt-2 mt-1 space-y-1.5">
+                  <label className="flex justify-between items-center gap-2">
+                    <span className="text-slate-600">Paid now (₹)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={form.paidNow}
+                      placeholder="0"
+                      onChange={(e) => setForm((f) => ({ ...f, paidNow: e.target.value }))}
+                      className="w-28 bg-white border border-slate-300 rounded-lg px-2 py-1 text-right"
+                    />
+                  </label>
+                  <div className="flex justify-between items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, paidNow: String(totals.total) }))}
+                      className="text-blue-700 hover:underline"
+                    >
+                      Paid in full
+                    </button>
+                    <select
+                      aria-label="Paid through"
+                      value={form.paidThrough}
+                      onChange={(e) => setForm((f) => ({ ...f, paidThrough: e.target.value }))}
+                      className="bg-white border border-slate-300 rounded-lg px-2 py-1"
+                    >
+                      {PAID_THROUGH.map((pt) => (
+                        <option key={pt.key} value={pt.key}>
+                          {pt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Still to pay</span>
+                    <span className="font-semibold text-slate-900">{formatINR(Math.max(0, totals.total - (Number(form.paidNow) || 0)))}</span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -533,6 +578,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
               <th className="py-3 px-3">Vendor bill no.</th>
               <th className="py-3 px-3">Items</th>
               <th className="py-3 px-3 text-right">Total</th>
+              <th className="py-3 px-3">Payment</th>
               <th className="py-3 px-3">Stock</th>
               <th className="py-3 px-3 text-center">Photos</th>
             </tr>
@@ -540,13 +586,13 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-slate-500">
+                <td colSpan={9} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-slate-500">
+                <td colSpan={9} className="py-8 text-center text-slate-500">
                   {purchases.length === 0 ? "No purchases yet." : "No purchases match the search."}
                 </td>
               </tr>
@@ -561,6 +607,24 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                     {p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ")}
                   </td>
                   <td className="py-3 px-3 text-right font-semibold text-slate-900">{formatINR(p.totalAmount)}</td>
+                  <td className="py-3 px-3 whitespace-nowrap">
+                    {p.paymentStatus === "PAID" ? (
+                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Paid</span>
+                    ) : (
+                      <span className="inline-flex items-center gap-2">
+                        <span className="text-rose-700 font-semibold">{formatINR(p.balanceDue ?? p.totalAmount)} to pay</span>
+                        {isAdmin && (
+                          <Link
+                            href={`/purchases/payments?purchase=${p.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-2xs font-semibold px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                          >
+                            Pay
+                          </Link>
+                        )}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-3 px-3">
                     {p.addedToStock ? (
                       <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Added</span>
@@ -623,6 +687,32 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                 <div className="text-xs text-slate-500 font-semibold">Notes</div>
                 <div className="text-slate-700">{selected.notes || "—"}</div>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+              <span className="text-slate-700">
+                Paid <span className="font-semibold text-slate-900">{formatINR(selected.amountPaid ?? 0)}</span>
+                {" · "}
+                {selected.paymentStatus === "PAID" ? (
+                  <span className="font-semibold text-emerald-700">Fully paid</span>
+                ) : (
+                  <>
+                    Still to pay <span className="font-semibold text-rose-700">{formatINR(selected.balanceDue ?? selected.totalAmount)}</span>
+                  </>
+                )}
+              </span>
+              {isAdmin && (
+                <span className="flex gap-3">
+                  {selected.paymentStatus !== "PAID" && (
+                    <Link href={`/purchases/payments?purchase=${selected.id}`} className="font-semibold text-blue-700 hover:underline">
+                      Record payment
+                    </Link>
+                  )}
+                  <Link href="/purchases/payments" className="text-blue-700 hover:underline">
+                    Payments made
+                  </Link>
+                </span>
+              )}
             </div>
 
             <div className="border border-slate-200 rounded-lg overflow-x-auto">

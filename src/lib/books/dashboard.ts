@@ -5,6 +5,9 @@
 // ============================================================================
 
 import type { Bill, Payment } from "@/lib/types";
+import type { Expense, Purchase, VendorPayment } from "@/lib/types/modules";
+import { expenseCategoryLabel } from "./expenseCategories";
+import { computePayables } from "./payables";
 
 export type FinancialYearChoice = "current" | "previous";
 
@@ -14,14 +17,27 @@ export interface BooksMonth {
   billed: number;
   received: number;
   refunded: number;
+  /** Expenses plus money paid to vendors. */
+  spent: number;
 }
 
 export interface BooksDashboard {
   today: string;
   financialYear: { label: string; start: string; end: string; choice: FinancialYearChoice };
   months: BooksMonth[];
-  yearTotals: { billed: number; received: number; refunded: number; billCount: number };
-  thisMonth: { label: string; billed: number; received: number; previousLabel: string; previousBilled: number; previousReceived: number };
+  yearTotals: { billed: number; received: number; refunded: number; spent: number; billCount: number };
+  thisMonth: {
+    label: string;
+    billed: number;
+    received: number;
+    spent: number;
+    previousLabel: string;
+    previousBilled: number;
+    previousReceived: number;
+    previousSpent: number;
+  };
+  payables: { total: number; vendorCount: number; top: Array<{ key: string; name: string; amount: number; unpaid: number }> };
+  spending: Array<{ key: string; label: string; amount: number }>;
   receivables: { total: number; billCount: number; buckets: Array<{ label: string; amount: number; count: number }> };
   depositsHeld: { total: number; billCount: number };
   topCustomers: Array<{ key: string; customerId: string | null; name: string; amount: number; bills: number }>;
@@ -88,11 +104,21 @@ const isLiveBill = (b: Bill) => b.status !== "CANCELLED" && b.status !== "DRAFT"
 const moneyIn = (p: Payment) => !p.isReversed && p.paymentType !== "DEPOSIT_REFUND";
 const moneyOut = (p: Payment) => !p.isReversed && p.paymentType === "DEPOSIT_REFUND";
 
+export interface BooksExtras {
+  expenses?: Expense[];
+  vendorPayments?: VendorPayment[];
+  purchases?: Purchase[];
+}
+
 export function buildBooksDashboard(
   bills: Bill[],
   payments: Payment[],
-  options: { today?: string; financialYear?: FinancialYearChoice } = {}
+  options: { today?: string; financialYear?: FinancialYearChoice } = {},
+  extras: BooksExtras = {}
 ): BooksDashboard {
+  const expenses = extras.expenses || [];
+  const vendorPayments = extras.vendorPayments || [];
+  const purchases = extras.purchases || [];
   const today = options.today || todayInIndia();
   const choice: FinancialYearChoice = options.financialYear === "previous" ? "previous" : "current";
   const fy = financialYearOf(today, choice);
@@ -103,7 +129,7 @@ export function buildBooksDashboard(
   const lastKey = choice === "current" ? monthKey(today) : `${fy.startYear + 1}-03`;
   const months: BooksMonth[] = [];
   for (let k = firstKey; k <= lastKey && months.length < 12; k = shiftMonth(k, 1)) {
-    months.push({ key: k, label: monthLabel(k), billed: 0, received: 0, refunded: 0 });
+    months.push({ key: k, label: monthLabel(k), billed: 0, received: 0, refunded: 0, spent: 0 });
   }
   const byKey = new Map(months.map((m) => [m.key, m]));
 
@@ -120,16 +146,26 @@ export function buildBooksDashboard(
     if (moneyIn(p)) m.received += num(p.amount);
     else if (moneyOut(p)) m.refunded += num(p.amount);
   }
+  for (const e of expenses) {
+    const m = byKey.get(monthKey(e.expenseDate));
+    if (m) m.spent += num(e.amount);
+  }
+  for (const vp of vendorPayments) {
+    const m = byKey.get(monthKey(vp.paymentDate));
+    if (m) m.spent += num(vp.amount);
+  }
   for (const m of months) {
     m.billed = round2(m.billed);
     m.received = round2(m.received);
     m.refunded = round2(m.refunded);
+    m.spent = round2(m.spent);
   }
 
   const yearTotals = {
     billed: round2(months.reduce((s, m) => s + m.billed, 0)),
     received: round2(months.reduce((s, m) => s + m.received, 0)),
     refunded: round2(months.reduce((s, m) => s + m.refunded, 0)),
+    spent: round2(months.reduce((s, m) => s + m.spent, 0)),
     billCount,
   };
 
@@ -139,6 +175,25 @@ export function buildBooksDashboard(
   const billedIn = (key: string) => round2(liveBills.filter((b) => monthKey(b.billDate) === key).reduce((s, b) => s + num(b.grandTotal), 0));
   const receivedIn = (key: string) =>
     round2(payments.filter((p) => moneyIn(p) && monthKey(p.paymentDate) === key).reduce((s, p) => s + num(p.amount), 0));
+
+  const spentIn = (key: string) =>
+    round2(
+      expenses.filter((e) => monthKey(e.expenseDate) === key).reduce((s, e) => s + num(e.amount), 0) +
+        vendorPayments.filter((vp) => monthKey(vp.paymentDate) === key).reduce((s, vp) => s + num(vp.amount), 0)
+    );
+
+  // Where the money went this financial year: expense categories, plus vendors paid.
+  const inYear = (d?: string | null) => !!d && d.slice(0, 10) >= fy.start && d.slice(0, 10) <= fy.end;
+  const spendMap = new Map<string, number>();
+  for (const e of expenses) if (inYear(e.expenseDate)) spendMap.set(e.category, (spendMap.get(e.category) || 0) + num(e.amount));
+  const vendorPaid = vendorPayments.filter((vp) => inYear(vp.paymentDate)).reduce((s, vp) => s + num(vp.amount), 0);
+  const spending = [...spendMap.entries()]
+    .map(([key, amount]) => ({ key, label: expenseCategoryLabel(key), amount: round2(amount) }))
+    .concat(vendorPaid > 0 ? [{ key: "VENDORS", label: "Paid to vendors", amount: round2(vendorPaid) }] : [])
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 6);
+
+  const owedToVendors = computePayables(purchases, vendorPayments);
 
   // Money to collect, by how long ago the bill was made.
   const owing = liveBills.filter((b) => num(b.balanceDue) > 0.005);
@@ -197,10 +252,21 @@ export function buildBooksDashboard(
       label: fullMonthLabel(thisKey),
       billed: billedIn(thisKey),
       received: receivedIn(thisKey),
+      spent: spentIn(thisKey),
       previousLabel: fullMonthLabel(prevKey),
       previousBilled: billedIn(prevKey),
       previousReceived: receivedIn(prevKey),
+      previousSpent: spentIn(prevKey),
     },
+    payables: {
+      total: owedToVendors.totalOwed,
+      vendorCount: owedToVendors.vendorsOwed,
+      top: owedToVendors.vendors
+        .filter((v) => v.balance > 0.005)
+        .slice(0, 4)
+        .map((v) => ({ key: v.key, name: v.name, amount: v.balance, unpaid: v.unpaidCount })),
+    },
+    spending,
     receivables: { total: round2(owing.reduce((s, b) => s + num(b.balanceDue), 0)), billCount: owing.length, buckets },
     depositsHeld: { total: round2(holding.reduce((s, b) => s + num(b.securityDepositHeld), 0)), billCount: holding.length },
     topCustomers,

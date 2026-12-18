@@ -22,6 +22,9 @@ import type {
   Vendor,
 } from "@/lib/types/modules";
 import { ALLOWED_ATTACHMENT_TYPES, MAX_ATTACHMENT_BYTES } from "@/lib/types/modules";
+import type { VendorPayment } from "@/lib/types/modules";
+import { insertVendorPayment } from "./booksStore";
+import { computePayables } from "@/lib/books/payables";
 
 type Exec = any;
 
@@ -425,10 +428,12 @@ export const modulesStore = {
   async deleteVendor(id: string): Promise<{ deleted: boolean; message: string }> {
     const { data: used, error } = await db().from("purchases").select("id").eq("vendor_id", id).limit(1);
     if (error) fail("checking purchases from this vendor", error);
-    if ((used || []).length > 0) {
+    const { data: paidTo, error: paidError } = await db().from("vendor_payments").select("id").eq("vendor_id", id).limit(1);
+    if (paidError) fail("checking payments to this vendor", paidError);
+    if ((used || []).length > 0 || (paidTo || []).length > 0) {
       const { error: offError } = await db().from("vendors").update({ is_active: false, updated_at: now() }).eq("id", id);
       if (offError) fail("deactivating the vendor", offError);
-      return { deleted: false, message: "This vendor has purchases, so it was marked inactive instead of deleted." };
+      return { deleted: false, message: "This vendor has purchases or payments, so it was marked inactive instead of deleted." };
     }
     const { error: delError } = await db().from("vendors").delete().eq("id", id);
     if (delError) fail("deleting the vendor", delError);
@@ -449,7 +454,29 @@ export const modulesStore = {
     if (photoError) fail("counting purchase photos", photoError);
     const counts = new Map<string, number>();
     for (const p of photos || []) counts.set(p.entity_id, (counts.get(p.entity_id) || 0) + 1);
-    return purchases.map((p: Purchase) => ({ ...p, photoCount: counts.get(p.id) || 0 }));
+    // Paid so far and still to pay, from the payments made to vendors.
+    const { data: payRows, error: payError } = await db().from("vendor_payments").select("*");
+    if (payError) fail("fetching payments made", payError);
+    const payments: VendorPayment[] = (payRows || []).map((r: any) => ({
+      id: r.id,
+      paymentNumber: r.payment_number,
+      vendorId: r.vendor_id,
+      vendorName: r.vendor_name,
+      purchaseId: r.purchase_id,
+      paymentDate: r.payment_date,
+      amount: num(r.amount),
+      paidThrough: r.paid_through,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+    const state = computePayables(purchases, payments).purchases;
+    return purchases.map((p: Purchase) => ({
+      ...p,
+      photoCount: counts.get(p.id) || 0,
+      amountPaid: state[p.id]?.paid ?? 0,
+      balanceDue: state[p.id]?.balance ?? p.totalAmount,
+      paymentStatus: state[p.id]?.status ?? "NOT_PAID",
+    }));
   },
 
   async getPurchase(id: string): Promise<Purchase | null> {
@@ -470,6 +497,8 @@ export const modulesStore = {
     addToStock?: boolean;
     notes?: string | null;
     createdBy?: string | null;
+    /** Money paid to the vendor right now, recorded as a payment against this purchase. */
+    paidNow?: { amount?: number | string | null; paidThrough?: string | null; reference?: string | null } | null;
   }): Promise<Purchase> {
     const vendorName = text(input.vendorName);
     if (!vendorName) throw new Error("Choose or enter the vendor.");
@@ -495,6 +524,8 @@ export const modulesStore = {
     const otherCharges = round2(Math.max(0, num(input.otherCharges)));
     const totalAmount = round2(subtotal + gstAmount + otherCharges);
     const addToStock = Boolean(input.addToStock) && items.some((it) => it.productId);
+    const paidNowAmount = round2(Math.max(0, num(input.paidNow?.amount)));
+    if (paidNowAmount > totalAmount + 0.005) throw new Error("The amount paid now is more than the purchase total.");
 
     return inTransaction(async (exec) => {
       const { data: numbers, error: numError } = await exec.from("purchases").select("purchase_number");
@@ -534,6 +565,18 @@ export const modulesStore = {
         .single();
       if (error) fail("saving the purchase", error);
 
+      if (paidNowAmount > 0) {
+        await insertVendorPayment(exec, {
+          purchaseId: id,
+          amount: paidNowAmount,
+          paymentDate: purchaseDate,
+          paidThrough: input.paidNow?.paidThrough || "CASH",
+          reference: input.paidNow?.reference || null,
+          notes: `Paid when ${purchaseNumber} was entered`,
+          createdBy: input.createdBy || null,
+        });
+      }
+
       if (addToStock) {
         for (const it of items) {
           if (!it.productId) continue;
@@ -559,6 +602,11 @@ export const modulesStore = {
     if (!purchase) throw new Error("Purchase not found.");
     if (purchase.addedToStock) {
       throw new Error("This purchase was added to stock, so it cannot be deleted. Use Stock Entry to remove stock if needed.");
+    }
+    const { data: paid, error: paidError } = await db().from("vendor_payments").select("id").eq("purchase_id", id).limit(1);
+    if (paidError) fail("checking payments for this purchase", paidError);
+    if ((paid || []).length > 0) {
+      throw new Error("Money was paid against this purchase. Delete its payments in Payments made first.");
     }
     await inTransaction(async (exec) => {
       const { error: attError } = await exec.from("attachments").delete().eq("entity_type", "PURCHASE").eq("entity_id", id);

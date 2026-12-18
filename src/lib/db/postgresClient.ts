@@ -99,6 +99,9 @@ export const KNOWN_APPLICATION_TABLES = new Set([
   "stock_entries",
   "eway_bills",
   "attachments",
+  // Expenses and payments made to vendors (20261218)
+  "expenses",
+  "vendor_payments",
 ]);
 
 // Allowlist of application RPC functions to prevent unauthorized function calls

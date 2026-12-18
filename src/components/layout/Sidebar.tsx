@@ -96,6 +96,9 @@ const SECTIONS: SideSection[] = [
     links: [
       { name: "Vendors", href: "/vendors", anyOf: ["products:view", "products:edit", "inventory:availability"] },
       { name: "Purchase entry", href: "/purchases", anyOf: ["products:view", "products:edit", "inventory:availability"] },
+      // Accounts screens: the sidebar is only shown to the owner and admins, who can always use these.
+      { name: "Payments made", href: "/purchases/payments", anyOf: [], create: { href: "/purchases/payments?new=1", anyOf: [], label: "Record payment to vendor" } },
+      { name: "Expenses", href: "/expenses", anyOf: [], create: { href: "/expenses?new=1", anyOf: [], label: "New expense" } },
     ],
   },
   {

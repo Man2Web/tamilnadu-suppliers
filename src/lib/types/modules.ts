@@ -69,6 +69,10 @@ export interface Purchase {
   notes?: string | null;
   createdBy?: string | null;
   photoCount?: number;
+  /** Filled by the purchases list: paid so far, still to pay, and status. */
+  amountPaid?: number;
+  balanceDue?: number;
+  paymentStatus?: "PAID" | "PART_PAID" | "NOT_PAID";
   createdAt: string;
   updatedAt: string;
 }
@@ -140,3 +144,44 @@ export const ALLOWED_ATTACHMENT_TYPES = [
   "image/heif",
   "application/pdf",
 ];
+
+// ---------------------------------------------------------------------------
+// Expenses and payments made to vendors (20261218)
+// ---------------------------------------------------------------------------
+export type PaidThrough = "CASH" | "UPI" | "BANK_TRANSFER" | "CHEQUE" | "CARD";
+
+export interface Expense {
+  id: string;
+  expenseNumber: string;
+  expenseDate: string;
+  category: string;
+  amount: number;
+  gstAmount: number;
+  paidThrough: PaidThrough;
+  vendorId?: string | null;
+  paidTo?: string | null;
+  vendorGstin?: string | null;
+  reference?: string | null;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VendorPayment {
+  id: string;
+  paymentNumber: string;
+  vendorId?: string | null;
+  vendorName: string;
+  purchaseId?: string | null;
+  paymentDate: string;
+  amount: number;
+  paidThrough: PaidThrough;
+  reference?: string | null;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PurchasePaymentStatus = "PAID" | "PART_PAID" | "NOT_PAID";

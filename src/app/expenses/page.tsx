@@ -1,0 +1,476 @@
+"use client";
+
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Loader2, Plus, Search } from "lucide-react";
+import NumberInput from "@/components/ui/NumberInput";
+import { enterMovesToNextField } from "@/lib/utils/formKeys";
+import { EXPENSE_CATEGORIES, expenseCategoryLabel, paidThroughLabel } from "@/lib/books/expenseCategories";
+import type { Expense, PaidThrough, Vendor } from "@/lib/types/modules";
+import {
+  Dialog,
+  OwnerOnly,
+  PaidThroughPicker,
+  dangerBtn,
+  dateLabel,
+  fieldCls,
+  labelCls,
+  primaryBtn,
+  rupees,
+  secondaryBtn,
+  todayInIndia,
+} from "@/components/books/ui";
+
+// ============================================================================
+// Expenses (Zoho Books style): every rupee the shop spends that is not a
+// purchase of stock - salary, diesel, rent, electricity, repairs, tea.
+// ============================================================================
+
+type Period = "this-month" | "last-month" | "this-year" | "all";
+
+interface FormState {
+  id: string | null;
+  expenseDate: string;
+  category: string;
+  amount: number | "";
+  paidThrough: PaidThrough;
+  paidTo: string;
+  vendorId: string | null;
+  reference: string;
+  showGst: boolean;
+  gstAmount: number | "";
+  vendorGstin: string;
+  notes: string;
+}
+
+const blankForm = (): FormState => ({
+  id: null,
+  expenseDate: todayInIndia(),
+  category: "",
+  amount: "",
+  paidThrough: "CASH",
+  paidTo: "",
+  vendorId: null,
+  reference: "",
+  showGst: false,
+  gstAmount: "",
+  vendorGstin: "",
+  notes: "",
+});
+
+function periodRange(period: Period, today: string): [string, string] | null {
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const lastDay = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  if (period === "this-month") return [`${y}-${pad(m)}-01`, `${y}-${pad(m)}-${lastDay(y, m)}`];
+  if (period === "last-month") {
+    const py = m === 1 ? y - 1 : y;
+    const pm = m === 1 ? 12 : m - 1;
+    return [`${py}-${pad(pm)}-01`, `${py}-${pad(pm)}-${lastDay(py, pm)}`];
+  }
+  if (period === "this-year") {
+    const start = m >= 4 ? y : y - 1;
+    return [`${start}-04-01`, `${start + 1}-03-31`];
+  }
+  return null;
+}
+
+function ExpensesScreen() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [expenses, setExpenses] = useState<Expense[] | null>(null);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [period, setPeriod] = useState<Period>("this-month");
+  const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
+  const [form, setForm] = useState<FormState | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [eRes, vRes] = await Promise.all([
+        fetch("/api/expenses", { credentials: "include", cache: "no-store" }),
+        fetch("/api/vendors", { credentials: "include" }),
+      ]);
+      const eData = await eRes.json().catch(() => null);
+      if (!eRes.ok) throw new Error(eData?.error || "Could not load expenses.");
+      setExpenses(Array.isArray(eData) ? eData : []);
+      const vData = await vRes.json().catch(() => []);
+      setVendors(Array.isArray(vData) ? vData.filter((v: Vendor) => v.isActive) : []);
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : "Could not load expenses.");
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  // Opened from the sidebar "+": show a blank form, then tidy the address.
+  const wantNew = params.get("new");
+  useEffect(() => {
+    if (!wantNew) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setForm(blankForm());
+    router.replace("/expenses");
+  }, [wantNew, router]);
+
+  const today = todayInIndia();
+  const shown = useMemo(() => {
+    if (!expenses) return [];
+    const range = periodRange(period, today);
+    const q = search.trim().toLowerCase();
+    return expenses.filter((e) => {
+      if (range && (e.expenseDate < range[0] || e.expenseDate > range[1])) return false;
+      if (category && e.category !== category) return false;
+      if (q) {
+        const hay = `${e.expenseNumber} ${e.paidTo || ""} ${e.reference || ""} ${e.notes || ""} ${expenseCategoryLabel(e.category)}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [expenses, period, category, search, today]);
+  const total = shown.reduce((s, e) => s + e.amount, 0);
+
+  const openNew = () => {
+    setFormError(null);
+    setNotice(null);
+    setForm(blankForm());
+  };
+  const openEdit = (e: Expense) => {
+    setFormError(null);
+    setNotice(null);
+    setForm({
+      id: e.id,
+      expenseDate: e.expenseDate,
+      category: e.category,
+      amount: e.amount,
+      paidThrough: e.paidThrough,
+      paidTo: e.paidTo || "",
+      vendorId: e.vendorId || null,
+      reference: e.reference || "",
+      showGst: e.gstAmount > 0 || Boolean(e.vendorGstin),
+      gstAmount: e.gstAmount > 0 ? e.gstAmount : "",
+      vendorGstin: e.vendorGstin || "",
+      notes: e.notes || "",
+    });
+  };
+  const close = () => setForm(null);
+
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
+
+  const onPaidTo = (value: string) => {
+    const match = vendors.find((v) => v.name.toLowerCase() === value.trim().toLowerCase());
+    setForm((f) => (f ? { ...f, paidTo: value, vendorId: match ? match.id : null, vendorGstin: f.vendorGstin || match?.gstin || "" } : f));
+  };
+
+  const save = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!form) return;
+    setFormError(null);
+    if (!form.category) return setFormError("Choose what the money was spent on.");
+    if (form.amount === "" || Number(form.amount) <= 0) return setFormError("Type the amount spent.");
+    setSaving(true);
+    try {
+      const body = {
+        expenseDate: form.expenseDate,
+        category: form.category,
+        amount: Number(form.amount),
+        paidThrough: form.paidThrough,
+        paidTo: form.paidTo,
+        vendorId: form.vendorId,
+        reference: form.reference,
+        gstAmount: form.showGst && form.gstAmount !== "" ? Number(form.gstAmount) : 0,
+        vendorGstin: form.showGst ? form.vendorGstin : "",
+        notes: form.notes,
+      };
+      const res = await fetch(form.id ? `/api/expenses/${form.id}` : "/api/expenses", {
+        method: form.id ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not save the expense.");
+      setNotice(form.id ? `${data.expenseNumber} saved` : `${data.expenseNumber} added: ${rupees(data.amount)} for ${expenseCategoryLabel(data.category)}`);
+      if (!form.id && data.expenseDate) {
+        // Make sure the new expense is visible in the list.
+        const range = periodRange(period, today);
+        if (range && (data.expenseDate < range[0] || data.expenseDate > range[1])) setPeriod("all");
+      }
+      close();
+      await load();
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Could not save the expense.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!form?.id) return;
+    if (!window.confirm("Delete this expense? This cannot be undone.")) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/expenses/${form.id}`, { method: "DELETE", credentials: "include" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not delete the expense.");
+      setNotice("Expense deleted");
+      close();
+      await load();
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Could not delete the expense.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="max-w-[1440px] mx-auto flex flex-col gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Expenses</h1>
+          <p className="mt-1 text-base text-slate-500">Money spent on running the business: salary, diesel, rent, repairs and more</p>
+        </div>
+        <button type="button" onClick={openNew} className={primaryBtn}>
+          <Plus className="w-4 h-4" strokeWidth={2} />
+          New expense
+        </button>
+      </header>
+
+      {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-base text-emerald-800">{notice}</div>}
+      {loadError && <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-base text-rose-800">{loadError}</div>}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value as Period)} className={`${fieldCls} w-auto h-10 text-sm`}>
+          <option value="this-month">This month</option>
+          <option value="last-month">Last month</option>
+          <option value="this-year">This financial year</option>
+          <option value="all">All dates</option>
+        </select>
+        <select aria-label="Spent on" value={category} onChange={(e) => setCategory(e.target.value)} className={`${fieldCls} w-auto h-10 text-sm`}>
+          <option value="">Everything</option>
+          {EXPENSE_CATEGORIES.map((c) => (
+            <option key={c.key} value={c.key}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+        <label className="relative flex-1 min-w-48 max-w-sm">
+          <span className="sr-only">Search</span>
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.5} />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className={`${fieldCls} h-10 pl-9 text-sm`} />
+        </label>
+        <p className="ml-auto text-base text-slate-600">
+          {shown.length} {shown.length === 1 ? "expense" : "expenses"} · <span className="font-semibold text-slate-900 tabular-nums">{rupees(total)}</span>
+        </p>
+      </div>
+
+      <section className="rounded-xl bg-white border border-slate-200 overflow-x-auto">
+        {expenses === null && !loadError ? (
+          <p className="px-5 py-12 text-center text-base text-slate-500">Loading expenses…</p>
+        ) : shown.length === 0 ? (
+          <div className="px-5 py-12 text-center">
+            <p className="text-base text-slate-600">{expenses && expenses.length > 0 ? "No expenses match" : "No expenses yet"}</p>
+            {expenses && expenses.length === 0 && (
+              <button type="button" onClick={openNew} className={`${primaryBtn} mt-4`}>
+                <Plus className="w-4 h-4" strokeWidth={2} />
+                Add the first expense
+              </button>
+            )}
+          </div>
+        ) : (
+          <table className="w-full min-w-[760px] text-sm">
+            <thead>
+              <tr className="text-left text-slate-500 border-b border-slate-200">
+                <th className="py-3 px-4 font-medium">Date</th>
+                <th className="py-3 px-4 font-medium">Spent on</th>
+                <th className="py-3 px-4 font-medium">Paid to</th>
+                <th className="py-3 px-4 font-medium">Paid through</th>
+                <th className="py-3 px-4 font-medium">Bill no.</th>
+                <th className="py-3 px-4 font-medium text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((e) => (
+                <tr
+                  key={e.id}
+                  onClick={() => openEdit(e)}
+                  className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50 cursor-pointer"
+                >
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <button type="button" onClick={() => openEdit(e)} className="text-left text-slate-900 hover:underline focus:outline-none focus:underline">
+                      {dateLabel(e.expenseDate)}
+                    </button>
+                    <span className="block text-xs text-slate-500">{e.expenseNumber}</span>
+                  </td>
+                  <td className="py-3 px-4 text-slate-900">
+                    {expenseCategoryLabel(e.category)}
+                    {e.notes && <span className="block text-xs text-slate-500 truncate max-w-64">{e.notes}</span>}
+                  </td>
+                  <td className="py-3 px-4 text-slate-700">{e.paidTo || "—"}</td>
+                  <td className="py-3 px-4 text-slate-700">{paidThroughLabel(e.paidThrough)}</td>
+                  <td className="py-3 px-4 text-slate-700">{e.reference || "—"}</td>
+                  <td className="py-3 px-4 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                    {rupees(e.amount)}
+                    {e.gstAmount > 0 && <span className="block text-xs font-normal text-slate-500">GST {rupees(e.gstAmount)}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      {form && (
+        <Dialog
+          title={form.id ? "Edit expense" : "New expense"}
+          labelId="expense-form-title"
+          onClose={close}
+          onSubmit={save}
+          onKeyDown={enterMovesToNextField}
+          footer={
+            <>
+              {form.id && (
+                <button type="button" onClick={remove} disabled={deleting || saving} className={`${dangerBtn} mr-auto`}>
+                  {deleting ? "Deleting…" : "Delete"}
+                </button>
+              )}
+              <button type="button" onClick={close} className={secondaryBtn}>
+                Cancel
+              </button>
+              <button type="submit" disabled={saving || deleting} className={primaryBtn}>
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {saving ? "Saving…" : "Save expense"}
+              </button>
+            </>
+          }
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className={labelCls} htmlFor="exp-category">
+                Spent on
+              </label>
+              <select id="exp-category" autoFocus value={form.category} onChange={(e) => set("category", e.target.value)} className={fieldCls}>
+                <option value="">Choose…</option>
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="exp-amount">
+                Amount (₹)
+              </label>
+              <NumberInput
+                id="exp-amount"
+                min="0"
+                step="0.01"
+                value={form.amount}
+                placeholder="0.00"
+                onChange={(e) => set("amount", e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0))}
+                className={`${fieldCls} tabular-nums`}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <span className={labelCls}>Paid through</span>
+              <PaidThroughPicker name="exp-paid-through" value={form.paidThrough} onChange={(v) => set("paidThrough", v)} />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="exp-date">
+                Date
+              </label>
+              <input id="exp-date" type="date" value={form.expenseDate} max={today} onChange={(e) => set("expenseDate", e.target.value)} className={fieldCls} />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="exp-paid-to">
+                Paid to <span className="font-normal text-slate-500">(if any)</span>
+              </label>
+              <input id="exp-paid-to" list="exp-vendors" value={form.paidTo} maxLength={255} onChange={(e) => onPaidTo(e.target.value)} placeholder="e.g. Indian Oil bunk" className={fieldCls} />
+              <datalist id="exp-vendors">
+                {vendors.map((v) => (
+                  <option key={v.id} value={v.name} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="exp-ref">
+                Bill or receipt no. <span className="font-normal text-slate-500">(if any)</span>
+              </label>
+              <input id="exp-ref" value={form.reference} maxLength={100} onChange={(e) => set("reference", e.target.value)} className={fieldCls} />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor="exp-notes">
+                Note <span className="font-normal text-slate-500">(if any)</span>
+              </label>
+              <input id="exp-notes" value={form.notes} maxLength={500} onChange={(e) => set("notes", e.target.value)} placeholder="e.g. December salary for Ravi" className={fieldCls} />
+            </div>
+
+            <div className="sm:col-span-2">
+              {!form.showGst ? (
+                <button type="button" onClick={() => set("showGst", true)} className="text-sm text-blue-700 hover:underline">
+                  + Add GST details (to claim GST back)
+                </button>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg bg-slate-50 border border-slate-200 p-4">
+                  <div>
+                    <label className={labelCls} htmlFor="exp-gst">
+                      GST in this amount (₹)
+                    </label>
+                    <NumberInput
+                      id="exp-gst"
+                      min="0"
+                      step="0.01"
+                      value={form.gstAmount}
+                      placeholder="0.00"
+                      onChange={(e) => set("gstAmount", e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0))}
+                      className={`${fieldCls} tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls} htmlFor="exp-gstin">
+                      Their GSTIN
+                    </label>
+                    <input
+                      id="exp-gstin"
+                      value={form.vendorGstin}
+                      maxLength={15}
+                      onChange={(e) => set("vendorGstin", e.target.value.toUpperCase())}
+                      placeholder="15 letters and numbers"
+                      className={`${fieldCls} uppercase`}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {formError && (
+              <div role="alert" className="sm:col-span-2 rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-base text-rose-800">
+                {formError}
+              </div>
+            )}
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+export default function ExpensesPage() {
+  return (
+    <OwnerOnly>
+      <Suspense fallback={<div className="py-16 text-center text-base text-slate-500">Loading…</div>}>
+        <ExpensesScreen />
+      </Suspense>
+    </OwnerOnly>
+  );
+}

@@ -21,6 +21,8 @@ export async function POST(req: Request) {
   try {
     const actor = await getActorFromRequestAsync(req);
     const body = await req.json();
+    // Paying the vendor is recorded only for the owner and admins (same as Payments made).
+    if (actor.role !== "ADMIN" && actor.role !== "SUPER_ADMIN") delete body.paidNow;
     const purchase = await modulesStore.createPurchase({ ...body, createdBy: actor.name || null });
     return NextResponse.json(purchase, { status: 201 });
   } catch (err) {
