@@ -177,7 +177,7 @@ function isItemActive(item: TopItem, pathname: string): boolean {
   return item.activeOn.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
-function useAlertCount(enabled: boolean): number {
+export function useAlertCount(enabled: boolean): number {
   const [count, setCount] = useState(0);
   const pathname = usePathname();
   useEffect(() => {

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { shortcutHint } from "@/components/layout/useGlobalShortcuts";
+import BooksHome from "@/components/books/BooksHome";
 
 // ============================================================================
 // Home: big buttons for the four steps of the shop's work, in order:
@@ -124,12 +125,13 @@ function SmallTile({
 
 export default function HomePage() {
   const router = useRouter();
-  const { hasPermission, hasAnyPermission, loading } = useAuth();
+  const { hasPermission, hasAnyPermission, loading, isAdmin } = useAuth();
   const [query, setQuery] = useState("");
   const [deliveries, setDeliveries] = useState<DeliveryRow[] | null>(null);
 
   const can = (perms: Perm[]) => hasAnyPermission(perms);
-  const canDeliveries = !loading && can([...QUOTE_VIEW, ...BILL_VIEW]);
+  // The owner and accountant get the Zoho-style dashboard instead of the step tiles.
+  const canDeliveries = !loading && !isAdmin && can([...QUOTE_VIEW, ...BILL_VIEW]);
 
   useEffect(() => {
     if (!canDeliveries) return;
@@ -146,6 +148,7 @@ export default function HomePage() {
   }, [canDeliveries]);
 
   if (loading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
+  if (isAdmin) return <BooksHome />;
 
   const todayLabel = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
