@@ -14,16 +14,19 @@ export async function GET(req: NextRequest) {
 
   try {
     const fy = req.nextUrl.searchParams.get("fy") === "previous" ? "previous" : "current";
-    const [bills, payments, expenses, payables] = await Promise.all([
+    const [bills, payments, expenses, payables, banking] = await Promise.all([
       store.getBills(),
       store.getPayments(),
       booksStore.getExpenses(),
       booksStore.getPayables(),
+      booksStore.getBankingData(),
     ]);
     const data = buildBooksDashboard(bills, payments, { financialYear: fy }, {
       expenses,
       vendorPayments: payables.payments,
       purchases: payables.purchases,
+      moneyAccounts: banking.accounts,
+      ledger: banking.lines,
     });
     return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

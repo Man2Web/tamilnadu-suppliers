@@ -202,9 +202,9 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
 
   return (
     <>
-      {/* Money to collect, and money we owe vendors */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <Card className="xl:col-span-2 pb-5">
+      {/* Money to collect, money we owe vendors, cash and bank */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-6">
+        <Card className="lg:col-span-2 pb-5">
           <CardHead
             title="Money to collect"
             meta={receivables.billCount === 0 ? "Nothing to collect" : `From ${receivables.billCount} ${receivables.billCount === 1 ? "bill" : "bills"}, by how old the bill is`}
@@ -257,6 +257,32 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
                   </li>
                 ))}
               </ul>
+            )}
+          </div>
+        </Card>
+
+        <Card className="pb-5">
+          <CardHead title="Cash and bank" meta="Money in hand and in the bank today" href="/banking" linkLabel="Open" />
+          <div className="px-5 mt-4">
+            <p className={`text-3xl font-semibold tabular-nums ${data.cashAndBank.total < 0 ? "text-rose-700" : "text-slate-900"}`}>
+              {rupees(data.cashAndBank.total)}
+            </p>
+            {data.cashAndBank.accounts.length > 0 ? (
+              <ul className="mt-4 flex flex-col gap-3">
+                {data.cashAndBank.accounts.map((a) => (
+                  <li key={a.id}>
+                    <Link href={`/banking/${a.id}`} className="flex items-baseline justify-between gap-4 hover:underline">
+                      <span className="text-[15px] text-slate-700 truncate">{a.name}</span>
+                      <span className={`text-[15px] font-medium tabular-nums shrink-0 ${a.balance < 0 ? "text-rose-700" : "text-slate-900"}`}>{rupees(a.balance)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-4 text-sm text-slate-500">No accounts yet</p>
+            )}
+            {Math.abs(data.cashAndBank.notInAnyAccount) > 0.005 && (
+              <p className="mt-3 text-sm text-amber-800">{rupees(data.cashAndBank.notInAnyAccount)} is not in any account</p>
             )}
           </div>
         </Card>

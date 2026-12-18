@@ -102,6 +102,9 @@ export const KNOWN_APPLICATION_TABLES = new Set([
   // Expenses and payments made to vendors (20261218)
   "expenses",
   "vendor_payments",
+  // Cash and bank books (20261218_cash_and_bank)
+  "money_accounts",
+  "money_entries",
 ]);
 
 // Allowlist of application RPC functions to prevent unauthorized function calls

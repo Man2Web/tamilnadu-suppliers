@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   ShoppingBag,
+  Wallet,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useAlertCount } from "./TopMenu";
@@ -101,6 +102,7 @@ const SECTIONS: SideSection[] = [
       { name: "Expenses", href: "/expenses", anyOf: [], create: { href: "/expenses?new=1", anyOf: [], label: "New expense" } },
     ],
   },
+  { key: "banking", name: "Cash and bank", icon: Wallet, href: "/banking", anyOf: [] },
   {
     key: "gst",
     name: "GST",
@@ -294,7 +296,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: { mobileOpen: boo
   return (
     <>
       {/* Laptops and desktops: always visible */}
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col bg-[#1c1f24] overflow-y-auto">{nav}</aside>
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col bg-[#1c1f24] overflow-y-auto print:hidden">{nav}</aside>
 
       {/* Phones and tablets: drawer under the top bar */}
       {mobileOpen && (

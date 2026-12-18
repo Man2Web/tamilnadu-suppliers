@@ -28,14 +28,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const mainClass = "flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6 min-w-0";
+  const mainClass = "flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6 min-w-0 print:overflow-visible print:p-0";
 
   // Owner and accountant: Zoho Books style left sidebar.
   if (!loading && isAdmin) {
     return (
-      <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#f6f7f9] text-slate-900">
+      <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#f6f7f9] text-slate-900 print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
         <Navbar onToggleSidebar={toggleMobileMenu} isSidebarOpen={isMobileMenuOpen} />
-        <div className="flex flex-1 min-h-0">
+        <div className="flex flex-1 min-h-0 print:block">
           <Sidebar mobileOpen={isMobileMenuOpen} onCloseMobile={closeMobileMenu} />
           <main className={mainClass}>{children}</main>
         </div>

@@ -9,9 +9,11 @@ import { friendlyDbError } from "./friendlyError";
 import { getSupabaseAdminClient } from "./supabaseClient";
 import { resolveDbProvider } from "./provider";
 import { postgresExecutor } from "./postgresClient";
-import type { Expense, Purchase, VendorPayment } from "@/lib/types/modules";
+import type { Payment } from "@/lib/types";
+import type { Expense, MoneyAccount, MoneyEntry, MoneyEntryType, MoneyMethod, Purchase, VendorPayment } from "@/lib/types/modules";
 import { isExpenseCategory, isPaidThrough } from "@/lib/books/expenseCategories";
 import { computePayables, type Payables } from "@/lib/books/payables";
+import { ENTRY_TYPES, buildLedger, isMoneyMethod, type LedgerLine } from "@/lib/books/banking";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Exec = any;
@@ -238,6 +240,62 @@ function expenseFields(input: ExpenseInput): Row {
   };
 }
 
+const mapAccount = (r: Row): MoneyAccount => ({
+  id: r.id,
+  name: r.name,
+  kind: r.kind === "BANK" ? "BANK" : "CASH",
+  bankName: r.bank_name,
+  accountLast4: r.account_last4,
+  usedFor: (Array.isArray(r.used_for) ? r.used_for : typeof r.used_for === "string" ? JSON.parse(r.used_for) : []).filter(isMoneyMethod),
+  openingBalance: num(r.opening_balance),
+  openingDate: r.opening_date,
+  isActive: r.is_active !== false,
+  notes: r.notes,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+const mapEntry = (r: Row): MoneyEntry => ({
+  id: r.id,
+  entryNumber: r.entry_number,
+  entryType: r.entry_type,
+  entryDate: r.entry_date,
+  amount: num(r.amount),
+  fromAccountId: r.from_account_id,
+  toAccountId: r.to_account_id,
+  notes: r.notes,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+export interface MoneyAccountInput {
+  name?: string | null;
+  kind?: string | null;
+  bankName?: string | null;
+  accountLast4?: string | null;
+  usedFor?: string[] | null;
+  openingBalance?: number | string | null;
+  openingDate?: string | null;
+  notes?: string | null;
+}
+
+export interface MoneyEntryInput {
+  entryType?: string | null;
+  entryDate?: string | null;
+  amount?: number | string | null;
+  fromAccountId?: string | null;
+  toAccountId?: string | null;
+  notes?: string | null;
+  createdBy?: string | null;
+}
+
+export interface BankingData {
+  accounts: MoneyAccount[];
+  entries: MoneyEntry[];
+  lines: LedgerLine[];
+}
+
 export const booksStore = {
   // -------------------------------------------------------------------------
   // Expenses
@@ -297,6 +355,183 @@ export const booksStore = {
     const { data, error } = await db().from("vendor_payments").delete().eq("id", id).select();
     if (error) fail("deleting the payment", error);
     if (!data || data.length === 0) throw new Error("That payment was not found.");
+  },
+
+  // -------------------------------------------------------------------------
+  // Cash and bank
+  // -------------------------------------------------------------------------
+  async getMoneyAccounts(): Promise<MoneyAccount[]> {
+    const { data, error } = await db().from("money_accounts").select("*").order("created_at", { ascending: true });
+    if (error) fail("fetching cash and bank accounts", error);
+    return (data || []).map(mapAccount);
+  },
+
+  /** Adds or changes an account. A payment method belongs to one account only, so ticking it here takes it off the others. */
+  async saveMoneyAccount(input: MoneyAccountInput, id?: string): Promise<MoneyAccount> {
+    const name = text(input.name);
+    if (!name) throw new Error("Type a name for the account, like Cash in hand or Indian Bank.");
+    const kind = input.kind === "BANK" ? "BANK" : input.kind === "CASH" ? "CASH" : null;
+    if (!kind) throw new Error("Choose Cash or Bank.");
+    const last4 = text(input.accountLast4);
+    if (last4 && !/^\d{4}$/.test(last4)) throw new Error("Type only the last 4 digits of the account number.");
+    const usedFor = [...new Set((Array.isArray(input.usedFor) ? input.usedFor : []).filter(isMoneyMethod))] as MoneyMethod[];
+    const opening = round2(num(input.openingBalance));
+    const openingDate = input.openingDate ? pickDate(input.openingDate, "opening balance") : todayInIndia();
+
+    return inTransaction(async (exec) => {
+      const { data: all, error: allErr } = await exec.from("money_accounts").select("*");
+      if (allErr) fail("checking accounts", allErr);
+      const others = (all || []).map(mapAccount).filter((a: MoneyAccount) => a.id !== id);
+      if (others.some((a: MoneyAccount) => a.isActive && a.name.trim().toLowerCase() === name.toLowerCase())) {
+        throw new Error("There is already an account with this name.");
+      }
+      for (const other of others) {
+        const keep = other.usedFor.filter((m) => !usedFor.includes(m));
+        if (keep.length !== other.usedFor.length) {
+          const { error } = await exec.from("money_accounts").update({ used_for: keep, updated_at: now() }).eq("id", other.id);
+          if (error) fail("moving the payment type from the other account", error);
+        }
+      }
+      const fields = {
+        name,
+        kind,
+        bank_name: kind === "BANK" ? text(input.bankName) : null,
+        account_last4: kind === "BANK" ? last4 : null,
+        used_for: usedFor,
+        opening_balance: opening,
+        opening_date: openingDate,
+        notes: text(input.notes),
+        updated_at: now(),
+      };
+      const res = id
+        ? await exec.from("money_accounts").update(fields).eq("id", id).select().maybeSingle()
+        : await exec.from("money_accounts").insert({ id: crypto.randomUUID(), is_active: true, created_at: now(), ...fields }).select().single();
+      if (res.error) fail("saving the account", res.error);
+      if (!res.data) throw new Error("That account was not found.");
+      return mapAccount(res.data);
+    });
+  },
+
+  /** Removes an account; one with money moved in or out of it by hand is only switched off, so the books stay right. */
+  async removeMoneyAccount(id: string): Promise<{ deleted: boolean; message: string }> {
+    const { data: entries, error } = await db().from("money_entries").select("*");
+    if (error) fail("checking money entries", error);
+    const used = (entries || []).some((e: Row) => e.from_account_id === id || e.to_account_id === id);
+    if (used) {
+      const { error: offErr } = await db().from("money_accounts").update({ is_active: false, used_for: [], updated_at: now() }).eq("id", id);
+      if (offErr) fail("switching off the account", offErr);
+      return { deleted: false, message: "This account has money moved in or out of it, so it was switched off instead of deleted." };
+    }
+    const { data, error: delErr } = await db().from("money_accounts").delete().eq("id", id).select();
+    if (delErr) fail("deleting the account", delErr);
+    if (!data || data.length === 0) throw new Error("That account was not found.");
+    return { deleted: true, message: "Account deleted." };
+  },
+
+  async getMoneyEntries(): Promise<MoneyEntry[]> {
+    const { data, error } = await db().from("money_entries").select("*").order("entry_date", { ascending: false });
+    if (error) fail("fetching money entries", error);
+    return (data || []).map(mapEntry);
+  },
+
+  async createMoneyEntry(input: MoneyEntryInput): Promise<MoneyEntry> {
+    const type = ENTRY_TYPES.find((t) => t.key === input.entryType);
+    if (!type) throw new Error("Choose what kind of entry this is.");
+    const amount = round2(num(input.amount));
+    if (!(amount > 0)) throw new Error("Type the amount.");
+    const entryDate = pickDate(input.entryDate, "entry");
+    const fromId = type.direction === "in" ? null : text(input.fromAccountId);
+    const toId = type.direction === "out" ? null : text(input.toAccountId);
+    if (type.direction !== "in" && !fromId) throw new Error("Choose the account the money goes out of.");
+    if (type.direction !== "out" && !toId) throw new Error("Choose the account the money goes into.");
+    if (fromId && toId && fromId === toId) throw new Error("Choose two different accounts.");
+
+    return inTransaction(async (exec) => {
+      const { data: accRows, error: accErr } = await exec.from("money_accounts").select("*");
+      if (accErr) fail("checking accounts", accErr);
+      const accounts = (accRows || []).map(mapAccount);
+      for (const accountId of [fromId, toId]) {
+        if (!accountId) continue;
+        const acc = accounts.find((a: MoneyAccount) => a.id === accountId);
+        if (!acc || !acc.isActive) throw new Error("That account was not found or is switched off.");
+      }
+      const entryNumber = await nextNumber(exec, "money_entries", "entry_number", "ME");
+      const { data, error } = await exec
+        .from("money_entries")
+        .insert({
+          id: crypto.randomUUID(),
+          entry_number: entryNumber,
+          entry_type: type.key as MoneyEntryType,
+          entry_date: entryDate,
+          amount,
+          from_account_id: fromId,
+          to_account_id: toId,
+          notes: text(input.notes),
+          created_by: input.createdBy || null,
+          created_at: now(),
+          updated_at: now(),
+        })
+        .select()
+        .single();
+      if (error) fail("saving the entry", error);
+      return mapEntry(data);
+    });
+  },
+
+  async deleteMoneyEntry(id: string): Promise<void> {
+    const { data, error } = await db().from("money_entries").delete().eq("id", id).select();
+    if (error) fail("deleting the entry", error);
+    if (!data || data.length === 0) throw new Error("That entry was not found.");
+  },
+
+  /** Customer payments with the bill's number and customer name (payment rows carry neither). */
+  async getCustomerPayments(): Promise<{ payments: Payment[]; billNumbers: Record<string, string> }> {
+    const [{ data: payRows, error: payErr }, { data: billRows, error: billErr }] = await Promise.all([
+      db().from("payments").select("*"),
+      db().from("bills").select("id, bill_number, customer_name"),
+    ]);
+    if (payErr) fail("fetching customer payments", payErr);
+    if (billErr) fail("fetching bill numbers", billErr);
+    const bills = new Map<string, Row>((billRows || []).map((b: Row) => [b.id, b]));
+    const billNumbers: Record<string, string> = {};
+    for (const b of billRows || []) billNumbers[b.id] = b.bill_number;
+    const payments: Payment[] = (payRows || []).map((r: Row) => ({
+      id: r.id,
+      paymentNumber: r.payment_number,
+      billId: r.bill_id,
+      companyId: r.company_id,
+      customerId: r.customer_id,
+      customerName: r.customer_name || (r.bill_id ? bills.get(r.bill_id)?.customer_name : null) || "Customer",
+      paymentType: r.payment_type,
+      amount: num(r.amount),
+      paymentDate: r.payment_date,
+      paymentMethod: r.payment_method,
+      referenceNumber: r.reference_number,
+      notes: r.notes,
+      isReversed: Boolean(r.is_reversed),
+      createdAt: r.created_at,
+    }));
+    return { payments, billNumbers };
+  },
+
+  /** Everything the cash and bank books need, as ledger lines. */
+  async getBankingData(): Promise<BankingData> {
+    const [accounts, entries, customer, expenses, vendorPayments] = await Promise.all([
+      this.getMoneyAccounts(),
+      this.getMoneyEntries(),
+      this.getCustomerPayments(),
+      this.getExpenses(),
+      this.getVendorPayments(),
+    ]);
+    const lines = buildLedger({
+      accounts,
+      payments: customer.payments,
+      expenses,
+      vendorPayments,
+      entries,
+      billNumbers: customer.billNumbers,
+    });
+    return { accounts, entries, lines };
   },
 
   /** Purchases, payments made, and what we owe each vendor. */

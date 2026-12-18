@@ -147,7 +147,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
   const canManageAccounts = isSuperAdmin || currentUser?.role === "ADMIN" || hasPermission("users:manage");
 
   return (
-    <header className="h-14 bg-white sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-3 shrink-0">
+    <header className="h-14 bg-white sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-3 shrink-0 print:hidden">
       {/* Left: Mobile Hamburger Menu & Clean Application Identity */}
       <div className="flex items-center gap-3 min-w-0">
         {/* Three-horizontal-line hamburger button: Strictly HIDDEN on laptops and desktops (lg:hidden) */}

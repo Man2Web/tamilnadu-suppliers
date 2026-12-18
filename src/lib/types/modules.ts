@@ -185,3 +185,40 @@ export interface VendorPayment {
 }
 
 export type PurchasePaymentStatus = "PAID" | "PART_PAID" | "NOT_PAID";
+
+// ---------------------------------------------------------------------------
+// Cash and bank books (20261218_cash_and_bank)
+// ---------------------------------------------------------------------------
+/** Payment methods an account can take: customer payments use CASH/UPI/BANK_TRANSFER/CHEQUE/ONLINE; expenses also CARD. */
+export type MoneyMethod = "CASH" | "UPI" | "BANK_TRANSFER" | "ONLINE" | "CHEQUE" | "CARD";
+
+export interface MoneyAccount {
+  id: string;
+  name: string;
+  kind: "CASH" | "BANK";
+  bankName?: string | null;
+  accountLast4?: string | null;
+  usedFor: MoneyMethod[];
+  openingBalance: number;
+  openingDate: string;
+  isActive: boolean;
+  notes?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MoneyEntryType = "TRANSFER" | "OWNER_IN" | "OWNER_OUT" | "OTHER_IN" | "OTHER_OUT";
+
+export interface MoneyEntry {
+  id: string;
+  entryNumber: string;
+  entryType: MoneyEntryType;
+  entryDate: string;
+  amount: number;
+  fromAccountId?: string | null;
+  toAccountId?: string | null;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -5,7 +5,8 @@
 // ============================================================================
 
 import type { Bill, Payment } from "@/lib/types";
-import type { Expense, Purchase, VendorPayment } from "@/lib/types/modules";
+import type { Expense, MoneyAccount, Purchase, VendorPayment } from "@/lib/types/modules";
+import { balanceOf, unassigned as unassignedMoney, type LedgerLine } from "./banking";
 import { expenseCategoryLabel } from "./expenseCategories";
 import { computePayables } from "./payables";
 
@@ -38,6 +39,11 @@ export interface BooksDashboard {
   };
   payables: { total: number; vendorCount: number; top: Array<{ key: string; name: string; amount: number; unpaid: number }> };
   spending: Array<{ key: string; label: string; amount: number }>;
+  cashAndBank: {
+    total: number;
+    accounts: Array<{ id: string; name: string; kind: "CASH" | "BANK"; balance: number }>;
+    notInAnyAccount: number;
+  };
   receivables: { total: number; billCount: number; buckets: Array<{ label: string; amount: number; count: number }> };
   depositsHeld: { total: number; billCount: number };
   topCustomers: Array<{ key: string; customerId: string | null; name: string; amount: number; bills: number }>;
@@ -108,6 +114,8 @@ export interface BooksExtras {
   expenses?: Expense[];
   vendorPayments?: VendorPayment[];
   purchases?: Purchase[];
+  moneyAccounts?: MoneyAccount[];
+  ledger?: LedgerLine[];
 }
 
 export function buildBooksDashboard(
@@ -195,6 +203,12 @@ export function buildBooksDashboard(
 
   const owedToVendors = computePayables(purchases, vendorPayments);
 
+  const ledger = extras.ledger || [];
+  const bankAccounts = (extras.moneyAccounts || [])
+    .filter((a) => a.isActive)
+    .map((a) => ({ id: a.id, name: a.name, kind: a.kind, balance: balanceOf(a, ledger, today) }));
+  const loose = unassignedMoney(ledger);
+
   // Money to collect, by how long ago the bill was made.
   const owing = liveBills.filter((b) => num(b.balanceDue) > 0.005);
   const bucketDefs = [
@@ -228,6 +242,8 @@ export function buildBooksDashboard(
 
   const holding = bills.filter((b) => b.status !== "CANCELLED" && num(b.securityDepositHeld) > 0.005);
 
+  // Payment rows carry no customer name; take it from the bill.
+  const billCustomer = new Map(bills.map((b) => [b.id, b.customerName]));
   const recentPayments = payments
     .filter((p) => !p.isReversed)
     .slice()
@@ -236,7 +252,7 @@ export function buildBooksDashboard(
     .map((p) => ({
       id: p.id,
       date: String(p.paymentDate || "").slice(0, 10),
-      customerName: p.customerName || "Customer",
+      customerName: p.customerName || (p.billId ? billCustomer.get(p.billId) : undefined) || "Customer",
       amount: round2(num(p.amount)),
       type: p.paymentType,
       method: p.paymentMethod,
@@ -267,6 +283,11 @@ export function buildBooksDashboard(
         .map((v) => ({ key: v.key, name: v.name, amount: v.balance, unpaid: v.unpaidCount })),
     },
     spending,
+    cashAndBank: {
+      total: round2(bankAccounts.reduce((s, a) => s + a.balance, 0)),
+      accounts: bankAccounts,
+      notInAnyAccount: round2(loose.moneyIn - loose.moneyOut),
+    },
     receivables: { total: round2(owing.reduce((s, b) => s + num(b.balanceDue), 0)), billCount: owing.length, buckets },
     depositsHeld: { total: round2(holding.reduce((s, b) => s + num(b.securityDepositHeld), 0)), billCount: holding.length },
     topCustomers,
