@@ -23,7 +23,7 @@ import BooksHome from "@/components/books/BooksHome";
 
 // ============================================================================
 // Home: big buttons for the four steps of the shop's work, in order:
-//   1 New order -> 2 Bill entry (goods go out) -> 3 Make bill (goods come back) -> 4 Take payment
+//   1 New quotation -> 2 Bill entry (goods go out) -> 3 Make bill (goods come back) -> 4 Take payment
 // plus today's deliveries. Business figures live on /overview.
 // ============================================================================
 
@@ -161,7 +161,7 @@ export default function HomePage() {
   const steps = [
     can(["quotations:create"]) && {
       step: 1,
-      title: "New order",
+      title: "New quotation",
       hint: "Customer books items for a function",
       href: "/quotations/create",
       icon: ClipboardPlus,
@@ -195,7 +195,7 @@ export default function HomePage() {
 
   const shortcuts = [
     canDeliveries && { title: "Deliveries due", href: "/alerts", icon: BellRing, count: dueToday.length },
-    can(QUOTE_VIEW) && { title: "Order list", href: "/orders", icon: ClipboardList },
+    can(QUOTE_VIEW) && { title: "Quotations", href: "/quotations", icon: ClipboardList },
     can([...BILL_VIEW, "payments:record"]) && { title: "Money to collect", href: "/bills/pending", icon: Wallet },
     can(BILL_VIEW) && { title: "Finished bills", href: "/bills/finished", icon: CheckCircle2 },
     can(["bills:pdf", "bills:view", "quotations:pdf", "quotations:view"]) && { title: "Reprint", href: "/reprint", icon: Printer },

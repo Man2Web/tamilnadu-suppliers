@@ -218,6 +218,10 @@ export default function StockEntryPage() {
           <p className="text-xs text-slate-500 mt-1">
             Add or remove stock, and sort out damaged or missing pieces. Purchases added to stock also appear here.
           </p>
+          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2">
+            Bought new items with a bill? Enter them in{" "}
+            <Link href="/purchases" className="font-semibold underline">Purchase entry</Link>. It adds them to stock for you, so do not add them here again.
+          </p>
         </div>
         <Link
           href="/inventory/availability"

@@ -22,7 +22,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 
 // ============================================================================
 // Top menu bar, in the order of the client's handwritten notes:
-// Home | Bill Entry | Make Bill | Order List | Alert | Reprint |
+// Home | Bill Entry | Make Bill | Quotations | Alert | Reprint |
 // Finished Bill Details | Amount Pending Bills | Shortage List | Account Entry | Search
 // "Home" holds the admin / stock / masters items from the first page of notes.
 // ============================================================================
@@ -101,7 +101,6 @@ const MENU: TopItem[] = [
         title: "Records",
         links: [
           { name: "Import Old Records", href: "/records/import", anyOf: ["bills:create"] },
-          { name: "Payments and deposits", href: "/finance/payments", anyOf: ["payments:record"] },
           { name: "Gate passes", href: "/operations/gate-passes", anyOf: ["bills:view"] },
           { name: "Returns and damages", href: "/operations/returns", anyOf: ["returns:process"] },
           { name: "Reports", href: "/reports", anyOf: ["bills:view"] },
@@ -129,16 +128,15 @@ const MENU: TopItem[] = [
   { key: "make-bill", name: "Make Bill", icon: FileCheck2, href: "/bills/make", anyOf: BILL_VIEW, activeOn: ["/bills/make"] },
   {
     key: "orders",
-    name: "Order List",
+    name: "Quotations",
     icon: ClipboardList,
     activeOn: ["/orders", "/quotations"],
     groups: [
       {
-        title: "Orders",
+        title: "Quotations",
         links: [
-          { name: "Order List", href: "/orders", anyOf: QUOTE_VIEW },
-          { name: "New order", href: "/quotations/create", anyOf: ["quotations:create"], hint: "Ctrl+Q" },
-          { name: "All orders (quotations)", href: "/quotations", anyOf: QUOTE_VIEW },
+          { name: "Quotations", href: "/quotations", anyOf: QUOTE_VIEW },
+          { name: "New quotation", href: "/quotations/create", anyOf: ["quotations:create"], hint: "Ctrl+Q" },
         ],
       },
     ],

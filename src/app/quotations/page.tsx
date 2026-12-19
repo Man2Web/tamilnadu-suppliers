@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Plus,
@@ -17,10 +17,28 @@ import { Quotation, QuotationRevision } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { StatusPill, isWaitingForOk } from "@/lib/statusLabels";
 
+// Not billed yet: waiting for the customer's OK, or OK'd and waiting for a bill entry
+const OPEN_STATUSES = new Set(["DRAFT", "ISSUED", "SENT", "ACCEPTED", "REQUIRES_REVISION"]);
+const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+const deliveryDay = (q: Quotation) => String(q.deliveryDate || q.rentalStartDate || q.quotationDate || "").slice(0, 10);
+
+function DueBadge({ daysAway }: { daysAway: number }) {
+  if (daysAway < 0)
+    return <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium">{-daysAway} day{daysAway === -1 ? "" : "s"} late</span>;
+  if (daysAway === 0)
+    return <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium">Today</span>;
+  if (daysAway === 1)
+    return <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-xs font-medium">Tomorrow</span>;
+  return <span className="text-xs text-slate-500">In {daysAway} days</span>;
+}
+
 export default function QuotationsPage() {
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  // Opens on the quotations still to be billed (what the old Order list showed)
+  const [statusFilter, setStatusFilter] = useState("OPEN");
   const [convertingId, setConvertingId] = useState<string | null>(null);
 
   // Conversion Modal with single Advance Paid (₹) input
@@ -32,7 +50,7 @@ export default function QuotationsPage() {
   const [historyQuote, setHistoryQuote] = useState<Quotation | null>(null);
 
   const loadQuotations = () => {
-    fetch(`/api/quotations?status=${encodeURIComponent(statusFilter)}`)
+    fetch(`/api/quotations?status=${encodeURIComponent(statusFilter === "OPEN" ? "" : statusFilter)}`)
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) setQuotations(data);
@@ -112,19 +130,28 @@ export default function QuotationsPage() {
     }
   };
 
-  const filtered = quotations.filter(
-    (q) =>
-      q.quotationNumber.toLowerCase().includes(search.toLowerCase()) ||
-      q.customerName.toLowerCase().includes(search.toLowerCase())
-  );
+  const today = todayInIndia();
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const rows = quotations.filter((q) => {
+      if (statusFilter === "OPEN" && (!OPEN_STATUSES.has(q.status) || q.convertedBillId)) return false;
+      if (!term) return true;
+      return [q.quotationNumber, q.customerName, q.customerPhone, q.deliveryLocation, q.eventName]
+        .some((v) => v && String(v).toLowerCase().includes(term));
+    });
+    // Not billed yet: nearest delivery first
+    return statusFilter === "OPEN" ? [...rows].sort((a, b) => deliveryDay(a).localeCompare(deliveryDay(b))) : rows;
+  }, [quotations, search, statusFilter]);
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">All orders</h1>
-          <p className="text-sm text-slate-600 mt-1">Every order and quotation, old and new. Open one to change, print or send it.</p>
+          <h1 className="text-2xl font-semibold text-slate-900">Quotations</h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Shows quotations not billed yet, nearest delivery first. When the customer agrees, press &ldquo;Customer OK&apos;d&rdquo;, then &ldquo;Make bill&rdquo;.
+          </p>
         </div>
 
         <Link
@@ -132,7 +159,7 @@ export default function QuotationsPage() {
           className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors"
         >
           <Plus className="w-5 h-5" strokeWidth={1.75} />
-          <span>New order</span>
+          <span>New quotation</span>
         </Link>
       </div>
 
@@ -142,7 +169,7 @@ export default function QuotationsPage() {
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
           <input
             type="text"
-            placeholder="Order no. or customer name"
+            placeholder="Quotation no., customer name or phone"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -154,7 +181,8 @@ export default function QuotationsPage() {
           onChange={(e) => setStatusFilter(e.target.value)}
           className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none"
         >
-          <option value="">All orders</option>
+          <option value="OPEN">Not billed yet</option>
+          <option value="">All quotations</option>
           <option value="ISSUED">Waiting for OK</option>
           <option value="SENT">Sent – waiting for OK</option>
           <option value="ACCEPTED">Customer OK&apos;d – make bill</option>
@@ -169,7 +197,7 @@ export default function QuotationsPage() {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
-                <th className="py-3 px-4">Order no.</th>
+                <th className="py-3 px-4">Quotation no.</th>
                 <th className="py-3 px-3">Company</th>
                 <th className="py-3 px-3">Customer</th>
                 <th className="py-3 px-3">From – to</th>
@@ -183,7 +211,7 @@ export default function QuotationsPage() {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-slate-500">
-                    No orders found.
+                    {statusFilter === "OPEN" ? "No quotations waiting. Choose “All quotations” to see old ones." : "No quotations found."}
                   </td>
                 </tr>
               ) : (
@@ -208,6 +236,11 @@ export default function QuotationsPage() {
                     <td className="py-3 px-3 font-medium text-slate-900">{q.customerName}</td>
                     <td className="py-3 px-3 text-slate-500 font-mono text-xs">
                       {q.rentalStartDate} to {q.rentalEndDate} ({q.rentalDays}d)
+                      {statusFilter === "OPEN" && deliveryDay(q) && (
+                        <div className="mt-1 font-sans">
+                          <DueBadge daysAway={daysBetween(today, deliveryDay(q))} />
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-center font-mono font-semibold text-blue-600">
                       {(q.items || (q.branches || []).flatMap((b) => b.items) || []).length}

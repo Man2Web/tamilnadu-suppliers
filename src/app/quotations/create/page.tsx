@@ -340,7 +340,7 @@ export default function CreateQuotationPage() {
     }
 
     if (!selectedCompanyId) {
-      setFormError("Choose which company the order is from.");
+      setFormError("Choose which company the quotation is from.");
       return;
     }
 
@@ -432,7 +432,7 @@ export default function CreateQuotationPage() {
       if (res.ok && data?.id) {
         router.push(`/quotations/${data.id}`);
       } else {
-        const errorMsg = data.error || "Could not save the order. Please try again.";
+        const errorMsg = data.error || "Could not save the quotation. Please try again.";
         setFormError(errorMsg);
         console.error("Quotation creation failed:", data);
       }
@@ -456,8 +456,8 @@ export default function CreateQuotationPage() {
   return (
     <div className="max-w-[1200px] mx-auto pb-32">
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-slate-900">New order</h1>
-        <p className="text-sm text-slate-600 mt-1">Fill in the customer, function dates and items. Then press &ldquo;Save order&rdquo; at the bottom.</p>
+        <h1 className="text-2xl font-semibold text-slate-900">New quotation</h1>
+        <p className="text-sm text-slate-600 mt-1">Fill in the customer, function dates and items. Then press &ldquo;Save quotation&rdquo; at the bottom.</p>
       </div>
 
       <form onSubmit={handleSubmit} onKeyDown={enterMovesToNextField} className="space-y-5">
@@ -765,7 +765,7 @@ export default function CreateQuotationPage() {
           <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-5 py-4">
             <span>
               <span className="block text-lg font-semibold text-slate-900">More details</span>
-              <span className="block text-sm text-slate-500">Function name, address, GST no., order date, state</span>
+              <span className="block text-sm text-slate-500">Function name, address, GST no., quotation date, state</span>
             </span>
             <ChevronRight className="w-5 h-5 text-slate-400 transition-transform group-open:rotate-90" />
           </summary>
@@ -824,7 +824,7 @@ export default function CreateQuotationPage() {
             </button>
             <button type="submit" disabled={saving} className="inline-flex items-center gap-2 h-12 px-8 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-lg font-medium disabled:opacity-60 transition-colors">
               {saving && <Loader2 className="w-5 h-5 animate-spin" />}
-              {saving ? "Saving…" : "Save order"}
+              {saving ? "Saving…" : "Save quotation"}
             </button>
           </div>
         </div>

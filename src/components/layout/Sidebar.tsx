@@ -79,8 +79,7 @@ const SECTIONS: SideSection[] = [
     icon: Receipt,
     links: [
       { name: "Customers", href: "/customers", anyOf: ["customers:view"] },
-      { name: "Orders", href: "/orders", anyOf: QUOTE_VIEW, create: { href: "/quotations/create", anyOf: ["quotations:create"], label: "New order" } },
-      { name: "Quotations", href: "/quotations", anyOf: QUOTE_VIEW },
+      { name: "Quotations", href: "/quotations", anyOf: QUOTE_VIEW, create: { href: "/quotations/create", anyOf: ["quotations:create"], label: "New quotation" } },
       { name: "Bills", href: "/bills", anyOf: BILL_VIEW, create: { href: "/bills/create", anyOf: ["bills:create"], label: "New bill entry" } },
       { name: "Deliveries due", href: "/alerts", anyOf: [...QUOTE_VIEW, ...BILL_VIEW], badge: "alerts" },
       { name: "Gate passes", href: "/operations/gate-passes", anyOf: ["bills:view"] },
@@ -174,8 +173,8 @@ function activeHref(sections: SideSection[], pathname: string): string | null {
     if (s.href) consider(s.href);
     s.links?.forEach((l) => consider(l.href));
   }
-  // New order and new bill pages belong to Orders and Bills.
-  if (pathname.startsWith("/quotations/create")) return "/orders";
+  // New quotation and new bill pages belong to Quotations and Bills.
+  if (pathname.startsWith("/quotations/create")) return "/quotations";
   return best;
 }
 

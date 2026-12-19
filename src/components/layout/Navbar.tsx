@@ -188,7 +188,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
             className="flex items-center gap-2 h-10 text-[15px] font-medium px-3.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition-colors"
           >
             <Plus className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
-            <span className="hidden sm:inline">New order</span>
+            <span className="hidden sm:inline">New quotation</span>
             <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">{shortcutHint("q")}</kbd>
             <span className="sm:hidden">Order</span>
           </Link>

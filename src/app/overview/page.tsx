@@ -354,7 +354,7 @@ export default function OverviewPage() {
         <Stat label="Bills out on rent" value={s.activeRentalBills} caption="Goods at customer sites" href="/bills" />
         <Stat label="Units on rent" value={s.productsAwaitingReturn} caption="To come back to the depot" href="/inventory/availability" />
         <Stat label="Overdue returns" value={s.overdueRentals} caption="Past the return date" href="/bills" alert />
-        <Stat label="Open quotations" value={s.quotationsAwaitingCustomerResponse} caption="Waiting for the customer" href="/orders" />
+        <Stat label="Open quotations" value={s.quotationsAwaitingCustomerResponse} caption="Waiting for the customer" href="/quotations" />
         <Stat label="Awaiting inspection" value={s.returnsAwaitingInspection} caption="Returned, not yet checked" href="/operations/returns" />
         <Stat label="Bills with balance due" value={s.billsAwaitingPaymentOrClosure} caption={`${rupees(pay.outstanding)} to collect`} href="/bills/pending" />
       </div>
@@ -518,8 +518,8 @@ export default function OverviewPage() {
             <CardHeader
               title="Open quotations"
               meta={plural(s.quotationsAwaitingCustomerResponse, "quotation")}
-              href="/orders"
-              linkLabel="Order list"
+              href="/quotations"
+              linkLabel="Quotations"
             />
             {a.quotationsAwaitingAction.length === 0 ? (
               <Empty>No quotations are waiting for a reply.</Empty>
