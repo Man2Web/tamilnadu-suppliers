@@ -3,6 +3,7 @@ import store from "@/lib/db/store";
 import { checkPermissionGuardAsync, checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { refuseStockChange } from "@/lib/inventory/productStock";
 
 export async function GET(
   req: Request,
@@ -32,7 +33,9 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await req.json();
-    // Live stock counts are kept by the server; only details, total owned and damaged can change here.
+    const stockRefusal = await refuseStockChange(id, body);
+    if (stockRefusal) return stockRefusal;
+    // Details only: stock changes go through Stock count / Stock entry so they show in the stock history.
     const actor = await getActorFromRequestAsync(req);
     const product = await store.updateProductDetails(id, body, actor.name || actor.username || null);
     return NextResponse.json(product);

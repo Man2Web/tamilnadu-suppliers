@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { addOpeningStock } from "@/lib/inventory/productStock";
 
 /**
  * Add a new stock item while filling a bill or order ("Add new item" in the item list).
@@ -40,12 +41,19 @@ export async function POST(req: Request) {
       defaultRentalRate: rate,
       rentalRateUnit: "PER_DAY",
       minRentalDuration: 1,
-      totalOwnedQuantity: quantity,
-      availableQuantity: quantity,
+      totalOwnedQuantity: 0,
+      availableQuantity: 0,
       isActive: true,
       notes: `Added from a bill or order by ${actor?.name || "staff"}`,
     });
-    return NextResponse.json({ product, existing: false }, { status: 201 });
+    // Starting stock saved as a Stock in entry so it shows in the stock history
+    try {
+      await addOpeningStock(product.id, quantity, 0, actor?.name || null);
+    } catch (stockErr) {
+      await store.deleteProduct(product.id).catch(() => undefined);
+      throw stockErr;
+    }
+    return NextResponse.json({ product: (await store.getProduct(product.id)) || product, existing: false }, { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }

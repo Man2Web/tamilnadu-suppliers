@@ -3,6 +3,7 @@ import store from "@/lib/db/store";
 import { checkPermissionGuardAsync, checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { addOpeningStock, refuseStockChange } from "@/lib/inventory/productStock";
 
 /** Blank means 0; anything else must be a whole number 0 or more (null when it is not). */
 function wholeCount(value: unknown): number | null {
@@ -57,17 +58,25 @@ export async function POST(req: Request) {
     if ((await store.getProducts()).some((p) => key(p.name, p.sizeSpec) === wanted)) {
       return NextResponse.json({ error: "An item with this name and size already exists. Add stock to it instead (Stock entry)." }, { status: 400 });
     }
+    // The item starts at 0; its opening stock is saved as a Stock in entry so it shows in the stock history.
     const product = await store.createProduct({
       ...body,
-      totalOwnedQuantity: owned,
-      damagedQuantity: damaged,
-      availableQuantity: owned - damaged,
+      totalOwnedQuantity: 0,
+      damagedQuantity: 0,
+      availableQuantity: 0,
       reservedQuantity: 0,
       rentedQuantity: 0,
       missingQuantity: 0,
       maintenanceQuantity: 0,
     });
-    return NextResponse.json(product, { status: 201 });
+    const actor = await getActorFromRequestAsync(req);
+    try {
+      await addOpeningStock(product.id, owned, damaged, actor.name || actor.username || null);
+    } catch (stockErr) {
+      await store.deleteProduct(product.id).catch(() => undefined);
+      throw stockErr;
+    }
+    return NextResponse.json((await store.getProduct(product.id)) || product, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
@@ -81,7 +90,9 @@ export async function PUT(req: Request) {
     const body = await req.json();
     const { id, ...updates } = body;
     if (!id) return NextResponse.json({ error: "Product ID is required" }, { status: 400 });
-    // Live stock counts are kept by the server; only details, total owned and damaged can change here.
+    const stockRefusal = await refuseStockChange(id, updates);
+    if (stockRefusal) return stockRefusal;
+    // Details only: stock changes go through Stock count / Stock entry so they show in the stock history.
     const actor = await getActorFromRequestAsync(req);
     const product = await store.updateProductDetails(id, updates, actor.name || actor.username || null);
     return NextResponse.json(product);

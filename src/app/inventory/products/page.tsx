@@ -100,7 +100,7 @@ export default function ProductsPage() {
     if (!editingProduct) return;
     setSaving(true);
     try {
-      // Send only what this form edits; the server keeps rented / missing / available counts itself.
+      // Only the item's details. Stock changes go through Stock count / Stock entry so they show in the stock history.
       const res = await fetchWithAuth("/api/products", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -108,8 +108,6 @@ export default function ProductsPage() {
           id: editingProduct.id,
           name: editingProduct.name,
           defaultRentalRate: editingProduct.defaultRentalRate,
-          totalOwnedQuantity: editingProduct.totalOwnedQuantity,
-          damagedQuantity: editingProduct.damagedQuantity,
         }),
       });
       if (res.ok) {
@@ -127,18 +125,9 @@ export default function ProductsPage() {
     }
   };
 
-  // Preview of "Available" in the edit form: owned minus everything that is not in the godown ready to rent.
-  const editTiedUp = editingProduct
-    ? (editingProduct.reservedQuantity || 0) +
-      (editingProduct.rentedQuantity || 0) +
-      (editingProduct.damagedQuantity || 0) +
-      (editingProduct.missingQuantity || 0) +
-      (editingProduct.maintenanceQuantity || 0)
-    : 0;
-  const editAvailable = editingProduct ? (editingProduct.totalOwnedQuantity || 0) - editTiedUp : 0;
 
   // Permission Guard: products:view required to view products catalog
-  if (!isSuperAdmin && !hasPermission("products:view")) {
+  if (!isSuperAdmin && !hasPermission("products:view") && !hasPermission("inventory:availability")) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4">
         <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-8 text-center space-y-4 shadow-sm">
@@ -164,10 +153,12 @@ export default function ProductsPage() {
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <Package className="w-6 h-6 text-blue-600" />
-            Centralized Product Master
+            Products and stock
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Single shared catalog and physical inventory pool across issuing companies. Add and edit products manually.
+          <p className="text-sm text-slate-600 mt-1">
+            Every item with its stock. Edit changes the name and rate. To change stock, use{" "}
+            <Link href="/inventory/stock-count" className="font-semibold text-blue-700 underline">Stock count</Link> or{" "}
+            <Link href="/inventory/stock-entry" className="font-semibold text-blue-700 underline">Stock entry</Link>.
           </p>
         </div>
 
@@ -228,6 +219,7 @@ export default function ProductsPage() {
                 <th className="py-3 px-3 text-center">Available</th>
                 <th className="py-3 px-3 text-center">Rented</th>
                 <th className="py-3 px-3 text-center">Damaged</th>
+                <th className="py-3 px-3 text-center">Missing</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -264,6 +256,7 @@ export default function ProductsPage() {
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-emerald-600">{p.availableQuantity}</td>
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-amber-600">{p.rentedQuantity}</td>
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600">{p.damagedQuantity}</td>
+                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-600">{p.missingQuantity || 0}</td>
                     <td className="py-2.5 px-4 text-right">
                       {(isSuperAdmin || hasPermission("products:edit")) && (
                         <button
@@ -371,7 +364,7 @@ export default function ProductsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-700 font-medium mb-1">Total Owned Quantity</label>
+                  <label className="block text-slate-700 font-medium mb-1">How many you have now</label>
                   <input
                     type="number"
                     min={0}
@@ -442,49 +435,31 @@ export default function ProductsPage() {
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Total Owned Physical Stock</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editingProduct.totalOwnedQuantity}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, totalOwnedQuantity: parseInt(e.target.value) || 0 })
-                    }
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700">
-                <div>
-                  <label className="block text-slate-500 text-2xs font-semibold">Rented</label>
-                  <div className="font-mono text-amber-600 text-sm font-semibold">{editingProduct.rentedQuantity}</div>
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 space-y-2">
+                <div className="grid grid-cols-5 gap-2 text-center">
+                  {(
+                    [
+                      ["Owned", editingProduct.totalOwnedQuantity, "text-slate-900"],
+                      ["In godown", editingProduct.availableQuantity, "text-emerald-600"],
+                      ["On rent", editingProduct.rentedQuantity, "text-amber-600"],
+                      ["Damaged", editingProduct.damagedQuantity, "text-rose-600"],
+                      ["Missing", editingProduct.missingQuantity || 0, "text-slate-600"],
+                    ] as [string, number, string][]
+                  ).map(([label, value, cls]) => (
+                    <div key={label}>
+                      <div className="text-slate-500 text-2xs font-semibold">{label}</div>
+                      <div className={`font-mono text-sm font-semibold ${cls}`}>{value}</div>
+                    </div>
+                  ))}
                 </div>
-                <div>
-                  <label className="block text-slate-500 text-2xs font-semibold">Damaged</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editingProduct.damagedQuantity}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, damagedQuantity: parseInt(e.target.value) || 0 })
-                    }
-                    className="w-full bg-white border border-slate-200 rounded px-2 py-1 text-rose-600 font-mono font-semibold focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-500 text-2xs font-semibold">Available</label>
-                  <div className={`font-mono text-sm font-semibold ${editAvailable < 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                    {editAvailable}
-                  </div>
-                </div>
-              </div>
-              {editAvailable < 0 && (
-                <p className="text-rose-700 font-medium">
-                  Total owned cannot be less than the pieces out on rent, damaged or missing ({editTiedUp}).
+                <p className="text-slate-600">
+                  To change stock, use{" "}
+                  <Link href="/inventory/stock-count" className="font-semibold text-blue-700 underline">Stock count</Link> or{" "}
+                  <Link href="/inventory/stock-entry" className="font-semibold text-blue-700 underline">Stock entry</Link>, so every change shows in the stock history.
                 </p>
-              )}
+              </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
                 <button
@@ -496,7 +471,7 @@ export default function ProductsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || editAvailable < 0}
+                  disabled={saving}
                   className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm disabled:opacity-60"
                 >
                   {saving ? "Saving..." : "Update Product"}

@@ -352,7 +352,7 @@ export default function OverviewPage() {
       {/* Key figures */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         <Stat label="Bills out on rent" value={s.activeRentalBills} caption="Goods at customer sites" href="/bills" />
-        <Stat label="Units on rent" value={s.productsAwaitingReturn} caption="To come back to the depot" href="/inventory/availability" />
+        <Stat label="Units on rent" value={s.productsAwaitingReturn} caption="To come back to the depot" href="/inventory/products" />
         <Stat label="Overdue returns" value={s.overdueRentals} caption="Past the return date" href="/bills" alert />
         <Stat label="Open quotations" value={s.quotationsAwaitingCustomerResponse} caption="Waiting for the customer" href="/quotations" />
         <Stat label="Awaiting inspection" value={s.returnsAwaitingInspection} caption="Returned, not yet checked" href="/operations/returns" />
@@ -456,7 +456,7 @@ export default function OverviewPage() {
           />
         </Card>
         <Card>
-          <CardHeader title="Stock" meta={`${count(c.stockCondition.owned)} units owned`} href="/inventory/availability" linkLabel="Availability" />
+          <CardHeader title="Stock" meta={`${count(c.stockCondition.owned)} units owned`} href="/inventory/products" linkLabel="Products and stock" />
           <BarList
             total={c.stockCondition.owned}
             rows={[

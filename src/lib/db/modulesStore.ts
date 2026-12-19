@@ -124,7 +124,7 @@ const mapPurchase = (r: any): Purchase => ({
 /** Damaged / missing entry types. Before migration 20261219_stock_fixes.sql the database only takes
  *  STOCK_IN / STOCK_OUT / PURCHASE, so these are then saved as STOCK_IN or STOCK_OUT with the real
  *  type in reference_type; mapStock reads both forms back the same way. */
-const DAMAGE_MISSING_TYPES = new Set<string>(["REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING"]);
+const DAMAGE_MISSING_TYPES = new Set<string>(["REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING", "MARK_DAMAGED"]);
 const savedAsOlderType = (r: { entry_type?: unknown; reference_type?: unknown }) =>
   DAMAGE_MISSING_TYPES.has(String(r.reference_type)) && (r.entry_type === "STOCK_IN" || r.entry_type === "STOCK_OUT");
 

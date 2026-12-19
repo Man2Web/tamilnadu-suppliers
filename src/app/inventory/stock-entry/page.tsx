@@ -20,12 +20,14 @@ const TYPE_BADGE: Record<StockEntryType, string> = {
   FOUND: "bg-emerald-50 text-emerald-700 border-emerald-200",
   SCRAP_DAMAGED: "bg-amber-50 text-amber-800 border-amber-200",
   WRITE_OFF_MISSING: "bg-amber-50 text-amber-800 border-amber-200",
+  MARK_DAMAGED: "bg-amber-50 text-amber-800 border-amber-200",
 };
 
 /** The choices on the form: button text, note box text and the main button. */
 const CHOICES: Record<EntryType, { button: string; noteLabel: string; placeholder: string; save: string }> = {
   STOCK_IN: { button: "Stock in (add)", noteLabel: "Note", placeholder: "e.g. Opening stock, new pieces", save: "Add stock" },
   STOCK_OUT: { button: "Stock out (remove)", noteLabel: "Reason *", placeholder: "e.g. Sold, given back to vendor", save: "Remove stock" },
+  MARK_DAMAGED: { button: "Found damaged (ready → damaged)", noteLabel: "Note", placeholder: "e.g. Broken leg found in godown", save: "Mark as damaged" },
   REPAIRED: { button: "Repaired (damaged → ready)", noteLabel: "Note", placeholder: "e.g. Welded, repainted", save: "Mark as repaired" },
   FOUND: { button: "Found (missing → ready)", noteLabel: "Note", placeholder: "e.g. Came back from site", save: "Mark as found" },
   SCRAP_DAMAGED: { button: "Scrap damaged", noteLabel: "Note", placeholder: "e.g. Broken beyond repair", save: "Scrap pieces" },
@@ -179,6 +181,7 @@ export default function StockEntryPage() {
       const doneText: Record<EntryType, string> = {
         STOCK_IN: `Added ${qty} ${itemName}. Owned stock is now ${data.stockAfter}.`,
         STOCK_OUT: `Removed ${qty} ${itemName}. Owned stock is now ${data.stockAfter}.`,
+        MARK_DAMAGED: `${qty} ${itemName} moved from ready to rent to damaged.`,
         REPAIRED: `${qty} ${itemName} moved from damaged to ready to rent.`,
         FOUND: `${qty} ${itemName} moved from missing to ready to rent.`,
         SCRAP_DAMAGED: `${qty} damaged ${itemName} scrapped. Owned stock is now ${data.stockAfter}.`,
@@ -228,10 +231,10 @@ export default function StockEntryPage() {
           </p>
         </div>
         <Link
-          href="/inventory/availability"
+          href="/inventory/products"
           className="text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 self-start sm:self-auto"
         >
-          <Boxes className="w-3.5 h-3.5" /> Stock availability
+          <Boxes className="w-3.5 h-3.5" /> Products and stock
         </Link>
       </div>
 
@@ -258,7 +261,7 @@ export default function StockEntryPage() {
             {(
               [
                 ["New or removed stock", ["STOCK_IN", "STOCK_OUT"]],
-                ["Damaged or missing pieces", ["REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING"]],
+                ["Damaged or missing pieces", ["MARK_DAMAGED", "REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING"]],
               ] as [string, EntryType[]][]
             ).map(([groupLabel, types]) => (
               <div key={groupLabel} className="flex flex-wrap items-center gap-2">
@@ -399,6 +402,7 @@ export default function StockEntryPage() {
           <option value="STOCK_IN">Stock in</option>
           <option value="STOCK_OUT">Stock out</option>
           <option value="PURCHASE">Purchases</option>
+          <option value="MARK_DAMAGED">Marked damaged</option>
           <option value="REPAIRED">Repaired</option>
           <option value="FOUND">Found</option>
           <option value="SCRAP_DAMAGED">Scrapped (damaged)</option>

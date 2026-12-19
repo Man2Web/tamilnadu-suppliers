@@ -84,10 +84,11 @@ export type StockEntryType =
   | "REPAIRED" // damaged -> ready to rent
   | "FOUND" // missing -> ready to rent
   | "SCRAP_DAMAGED" // damaged pieces thrown away: owned goes down
-  | "WRITE_OFF_MISSING"; // missing pieces given up: owned goes down
+  | "WRITE_OFF_MISSING" // missing pieces given up: owned goes down
+  | "MARK_DAMAGED"; // good pieces in the godown found damaged: ready to rent -> damaged
 
 /** Types staff can pick on the Stock Entry screen (PURCHASE is made by Purchases). */
-export const MANUAL_STOCK_ENTRY_TYPES = ["STOCK_IN", "STOCK_OUT", "REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING"] as const;
+export const MANUAL_STOCK_ENTRY_TYPES = ["STOCK_IN", "STOCK_OUT", "MARK_DAMAGED", "REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING"] as const;
 export type ManualStockEntryType = (typeof MANUAL_STOCK_ENTRY_TYPES)[number];
 
 /** How one piece of each entry type changes the product counts (owned, ready to rent, damaged, missing). */
@@ -98,6 +99,7 @@ export const STOCK_ENTRY_EFFECT: Record<StockEntryType, { owned: number; availab
   REPAIRED: { owned: 0, available: 1, damaged: -1, missing: 0 },
   FOUND: { owned: 0, available: 1, damaged: 0, missing: -1 },
   SCRAP_DAMAGED: { owned: -1, available: 0, damaged: -1, missing: 0 },
+  MARK_DAMAGED: { owned: 0, available: -1, damaged: 1, missing: 0 },
   WRITE_OFF_MISSING: { owned: -1, available: 0, damaged: 0, missing: -1 },
 };
 
@@ -109,6 +111,7 @@ export const STOCK_ENTRY_LABEL: Record<StockEntryType, string> = {
   REPAIRED: "Repaired",
   FOUND: "Found",
   SCRAP_DAMAGED: "Scrapped (damaged)",
+  MARK_DAMAGED: "Marked damaged",
   WRITE_OFF_MISSING: "Written off (missing)",
 };
 
