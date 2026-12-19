@@ -47,7 +47,7 @@ import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
 import type { EwayBill } from "@/lib/types/modules";
 import BillStepBar, { getBillStepIndex } from "@/components/bill/BillStepBar";
 import NextStepCard from "@/components/bill/NextStepCard";
-import ChangeItemsDialog from "@/components/bill/ChangeItemsDialog";
+import EditBillDialog from "@/components/bill/EditBillDialog";
 import { invoiceStage, invoiceStageInfo } from "@/lib/books/invoiceStatus";
 
 const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -313,7 +313,7 @@ export default function BillWorkspacePage({
   const [ewayBills, setEwayBills] = useState<EwayBill[]>([]);
   const [ewayError, setEwayError] = useState<string | null>(null);
 
-  // "Change items" box (add items, change how many or the rate, remove an item)
+  // "Edit bill" box (items, rates, charges and discount; a finished bill too, for the owner or admin)
   const [showChangeItems, setShowChangeItems] = useState(false);
 
   // Section briefly outlined after the "Next step" button scrolls to it
@@ -553,12 +553,12 @@ export default function BillWorkspacePage({
   const canSaveReturns = isSuperAdmin || ROUTE_PERMISSIONS.returnsProcess.some((p) => hasPermission(p));
   // An old bill from Import old records never sends goods (the server refuses it too)
   const importedOldBill = isImportedBill(bill);
-  // Items can be changed until all goods are back (the server checks the same, and keeps pieces already sent)
-  const canChangeItems =
-    !isLocked &&
+  // Edit bill: items, rates, charges and discount. A finished bill only by the owner or admin (the server checks the same,
+  // keeps pieces already sent, and never lets the total drop below money already paid)
+  const canEditBill =
+    !isCancelled &&
     !importedOldBill &&
-    !["RETURN_INSPECTION", "PENDING_SETTLEMENT"].includes(String(bill.status)) &&
-    (isSuperAdmin || hasPermission("bills:amend"));
+    (bill.status === "CLOSED" ? isSuperAdmin || isAdmin : isSuperAdmin || hasPermission("bills:amend"));
   const canSendGoods = !importedOldBill && (isSuperAdmin || ROUTE_PERMISSIONS.dispatch.some((p) => hasPermission(p)));
   // A bill that has not been dispatched yet has nothing dispatched or returned, whatever the pre-filled return fields say
   // A cancelled bill was never dispatched (cancelling is refused once goods go out)
@@ -1176,7 +1176,9 @@ export default function BillWorkspacePage({
   } else if (isFinished) {
     nextStep = {
       title: "This bill is finished",
-      text: "Nothing more to do. You can still print the bill or send it on WhatsApp.",
+      text: canEditBill
+        ? "Nothing more to do. To fix a mistake on this bill, press Edit bill at the top."
+        : "Nothing more to do. You can still print the bill or send it on WhatsApp.",
       done: true,
     };
   } else if (bill.status === "DRAFT") {
@@ -1398,6 +1400,19 @@ export default function BillWorkspacePage({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {canEditBill && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!isLocked) triggerAutoSave(true);
+                setShowChangeItems(true);
+              }}
+              className="h-10 px-4 inline-flex items-center gap-2 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition"
+            >
+              <Pencil className="w-4 h-4" aria-hidden="true" />
+              Edit bill
+            </button>
+          )}
           {!isCancelled && !bill.sentAt && (
             <button type="button" onClick={markSent} className={smallBtnCls} title="The bill was given to the customer">
               <CheckCircle2 className="w-4 h-4 text-blue-700" aria-hidden="true" />
@@ -1674,10 +1689,8 @@ export default function BillWorkspacePage({
       </section>
 
       {showChangeItems && (
-        <ChangeItemsDialog
-          billId={bill.id}
-          customerId={bill.customerId}
-          billDays={Math.max(1, Number(bill.rentalDuration || bill.rentalDays || 1))}
+        <EditBillDialog
+          bill={bill}
           lines={productLines.map((l: any) => ({
             id: l.id,
             productId: l.productId,
@@ -1689,9 +1702,22 @@ export default function BillWorkspacePage({
           }))}
           sentByProduct={sentByProduct}
           onClose={() => setShowChangeItems(false)}
-          onSaved={async () => {
+          onSaved={async (saved) => {
             setShowChangeItems(false);
             setHistoryRefreshKey((k) => k + 1);
+            setActionError(null);
+            if (saved) {
+              const due = Number(saved.balanceDue || 0);
+              const stillFinished = bill.status === "CLOSED" && due <= 0.005;
+              setActionSuccess(
+                `Bill saved. New total ${formatINR(Number(saved.grandTotal || 0))}.` +
+                  (stillFinished
+                    ? " It is still fully paid, so it stays finished."
+                    : due > 0.005
+                    ? ` ${formatINR(due)} is still to pay.${bill.status === "CLOSED" ? " The bill is open again: take the payment, then press Finish bill." : ""}`
+                    : "")
+              );
+            }
             await fetchBill();
           }}
         />
@@ -1707,8 +1733,8 @@ export default function BillWorkspacePage({
             </h2>
             {!isLocked && (
               <p className="text-sm text-slate-600 mt-0.5">
-                {canChangeItems
-                  ? "Press Change items to add an item, change how many or the rate, or remove an item. Notes are saved automatically."
+                {canEditBill
+                  ? "To add an item or change how many or the rate, press Edit bill at the top. Notes are saved automatically."
                   : "Notes and pickup places are saved automatically."}
               </p>
             )}
@@ -1733,19 +1759,6 @@ export default function BillWorkspacePage({
               </label>
             )}
 
-            {canChangeItems && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerAutoSave(true);
-                  setShowChangeItems(true);
-                }}
-                className="h-10 px-4 inline-flex items-center gap-2 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition"
-              >
-                <Pencil className="w-4 h-4" aria-hidden="true" />
-                Change items
-              </button>
-            )}
             {!isLocked && (
               <>
                 <button type="button" onClick={handleAddBillNote} className={smallBtnCls}>
@@ -2055,7 +2068,7 @@ export default function BillWorkspacePage({
           </div>
           {bill.isOverdue && !isLocked && (
             <p className="text-sm text-slate-700 pt-3 border-t border-slate-100">
-              The goods are late. To charge rent for the extra days, open More options, press Change bill and choose the new to-date.
+              The goods are late. To charge rent for the extra days, open More options, press Extra days and choose the new to-date.
             </p>
           )}
         </section>
@@ -2433,7 +2446,7 @@ export default function BillWorkspacePage({
           <span className="flex items-center gap-2 text-sm font-normal text-slate-500">
             <span className="hidden sm:inline">
               {[
-                "Change bill",
+                "extra days",
                 !finishInMain && !isLocked && canFinishEarly ? "finish bill" : "",
                 !isCancelled ? "checklist" : "",
                 bill.status === "CLOSED" ? "open again" : "",
@@ -2448,25 +2461,25 @@ export default function BillWorkspacePage({
         </summary>
 
         <div className="border-t border-slate-200 divide-y divide-slate-200">
-          {/* Change bill */}
+          {/* Extra days (was "Change bill") */}
           <div className="p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                   <FileText className="w-5 h-5 text-blue-700" aria-hidden="true" />
-                  Change bill
+                  Extra days
                 </h2>
                 <p className="text-sm text-slate-600 mt-0.5">
                   {!isLocked
                     ? "Customer keeps the goods longer? Choose the new to-date or type the extra days. The extra days rent is added for you."
                     : isCancelled
                     ? "A cancelled bill cannot be changed."
-                    : "A finished bill cannot be changed."}
+                    : "A finished bill cannot get extra days. To fix a mistake, press Edit bill at the top."}
                 </p>
               </div>
               {!isLocked && (
                 <button type="button" onClick={() => setShowAmendPanel(!showAmendPanel)} className={smallBtnCls}>
-                  {showAmendPanel ? "Close" : "Change bill"}
+                  {showAmendPanel ? "Close" : "Add extra days"}
                 </button>
               )}
             </div>

@@ -4,9 +4,10 @@ import { checkPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/
 import { friendlyApiError } from "@/lib/db/friendlyError";
 
 /**
- * "Change items" on the bill page: the full list of item lines after the change.
+ * "Edit bill" on the bill page: the full list of item lines after the change, plus the charges and discount.
  * Each line is { id } for a line already on the bill (with its new quantity and rate), or { productId } for a new item.
  * Lines left out are removed. The server works the totals out again and refuses anything unsafe.
+ * A finished bill can be edited by the owner or admin only.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await checkPermissionGuardAsync(req, "bills:amend");
@@ -24,8 +25,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           unitPrice: l?.unitPrice,
         }))
       : null;
-    if (!lines) return NextResponse.json({ error: "No items were sent. Open Change items again." }, { status: 400 });
-    const bill = await store.changeBillItems(id, { lines }, actor);
+    if (!lines) return NextResponse.json({ error: "No items were sent. Press Edit bill again." }, { status: 400 });
+    const c = body?.charges && typeof body.charges === "object" ? body.charges : null;
+    const charges = c
+      ? {
+          transportCharges: c.transportCharges,
+          loadingCharges: c.loadingCharges,
+          laborCharges: c.laborCharges,
+          discountAmount: c.discountAmount,
+          extraCharges: Array.isArray(c.extraCharges)
+            ? c.extraCharges.slice(0, 50).map((x: any) => ({ id: typeof x?.id === "string" ? x.id : undefined, label: String(x?.label ?? ""), amount: x?.amount }))
+            : undefined,
+        }
+      : undefined;
+    const allowFinished = actor.role === "SUPER_ADMIN" || actor.role === "ADMIN";
+    const bill = await store.changeBillItems(id, { lines, charges, allowFinished }, actor);
     return NextResponse.json({ success: true, bill });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

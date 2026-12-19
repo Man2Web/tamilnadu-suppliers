@@ -2843,7 +2843,7 @@ export class SupabaseStore {
         let prev = raw.id ? prevLinesMap.get(raw.id) : undefined;
         if (!prev && raw.productId) prev = prevLinesMap.get(`prod-${raw.productId}`);
         if (!prev || usedPrev.has(prev)) {
-          throw new Error("Items cannot be added or changed here. To change items, cancel this bill and make a new one (only before goods are sent).");
+          throw new Error("Items cannot be changed here. Press Edit bill at the top of the bill.");
         }
         usedPrev.add(prev);
         rawLines.push({
@@ -3442,7 +3442,7 @@ export class SupabaseStore {
       if (!isDate(rawTo)) throw new Error("Type a correct new to-date.");
       if (fromDate && rawTo < fromDate) throw new Error(`The new to-date cannot be before the from-date (${fromDate}).`);
       if (toDateNow && rawTo < toDateNow) {
-        throw new Error(`The new to-date cannot be before the current to-date (${toDateNow}). Change bill only adds extra days.`);
+        throw new Error(`The new to-date cannot be before the current to-date (${toDateNow}). Extra days only moves the to-date later.`);
       }
       newTo = rawTo;
     }
@@ -3494,7 +3494,7 @@ export class SupabaseStore {
       id: crypto.randomUUID(),
       billId,
       amendmentNumber: bill.amendments.length + 1,
-      reason: reason || "Change bill",
+      reason: reason || "Extra days",
       changes: JSON.parse(JSON.stringify(c)),
       createdAt: new Date().toISOString(),
       authorizedBy: actor.name,
@@ -3555,28 +3555,31 @@ export class SupabaseStore {
   }
 
   /**
-   * "Change items" on a saved bill: add items, change a line's quantity or rate, or remove a line.
+   * "Edit bill" on a saved bill: add items, change a line's quantity or rate, remove a line, and change the charges and discount.
    * The totals are worked out again from the lines, the same way as when the bill was made. Pieces already sent
    * on a gate pass can never be taken off the bill, and the new total can never be less than what the customer
    * has already paid. Extra days rent (from Change bill) follows the new rent per day.
    */
-  async changeBillItems(billId: string, input: { lines?: any[] }, actorId?: any): Promise<Bill> {
+  async changeBillItems(billId: string, input: { lines?: any[]; charges?: any; allowFinished?: boolean }, actorId?: any): Promise<Bill> {
     if (this.executorOverride) return this.executeChangeBillItems(billId, input, actorId);
     return this.withTransaction((txStore) => txStore.executeChangeBillItems(billId, input, actorId));
   }
 
-  private async executeChangeBillItems(billId: string, input: { lines?: any[] }, actorId?: any): Promise<Bill> {
+  private async executeChangeBillItems(
+    billId: string,
+    input: { lines?: any[]; charges?: any; allowFinished?: boolean },
+    actorId?: any
+  ): Promise<Bill> {
     const actor = this.resolveActor(actorId);
     const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) });
     if (!bill) throw new Error("Bill not found.");
-    if (bill.status === "CLOSED") throw new Error("This bill is finished, so its items cannot be changed. The owner or admin can open it again first (More options → Open again).");
-    if (bill.status === "CANCELLED") throw new Error("This bill is cancelled, so its items cannot be changed.");
-    if (["RETURN_INSPECTION", "PENDING_SETTLEMENT"].includes(String(bill.status))) {
-      throw new Error("All goods on this bill have come back, so items cannot be added now. For more items, make a new bill entry.");
-    }
+    if (bill.status === "CANCELLED") throw new Error("This bill is cancelled, so it cannot be changed.");
+    // A finished bill can be edited by the owner or admin only. It stays finished while it is still fully paid.
+    const wasFinished = ["CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
+    if (wasFinished && !input?.allowFinished) throw new Error("Only the owner or admin can edit a finished bill.");
 
     const sent = Array.isArray(input?.lines) ? input.lines : null;
-    if (!sent) throw new Error("No items were sent. Open Change items again.");
+    if (!sent) throw new Error("No items were sent. Press Edit bill again.");
 
     const prevLines: any[] =
       bill.documentLines && bill.documentLines.length > 0 ? bill.documentLines : (bill.branches || []).flatMap((b) => b.items || []);
@@ -3669,25 +3672,62 @@ export class SupabaseStore {
       }
     }
 
+    // Charges and discount (left as they are when the screen does not send them)
+    const ch = input?.charges && typeof input.charges === "object" ? input.charges : null;
+    const money = (v: unknown, name: string) => {
+      const n = round2(Number(v ?? 0));
+      if (!Number.isFinite(n) || n < 0) throw new Error(`Type ${name} as ₹0 or more.`);
+      if (n > 10_000_000) throw new Error(`${name} is too big. Check the number.`);
+      return n;
+    };
+    const oldCharges = {
+      transport: round2(Number(bill.transportCharges || 0)),
+      loading: round2(Number(bill.loadingCharges || 0)),
+      labor: round2(Number(bill.laborCharges || 0)),
+      other: round2(Number(bill.otherCharges || 0)),
+      discount: round2(Number(bill.discountAmount || 0)),
+      names: cleanExtraCharges(bill.extraCharges).map((c) => `${c.label} ${c.amount}`).join("|"),
+    };
+    const transport = ch && ch.transportCharges !== undefined ? money(ch.transportCharges, "Transport") : oldCharges.transport;
+    const loading = ch && ch.loadingCharges !== undefined ? money(ch.loadingCharges, "Loading") : oldCharges.loading;
+    const labor = ch && ch.laborCharges !== undefined ? money(ch.laborCharges, "Labour") : oldCharges.labor;
+    let extraCharges = cleanExtraCharges(bill.extraCharges);
+    let other = oldCharges.other;
+    if (ch && Array.isArray(ch.extraCharges)) {
+      for (const c of ch.extraCharges) money(c?.amount, String(c?.label || "Other charges").trim() || "Other charges");
+      extraCharges = cleanExtraCharges(ch.extraCharges);
+      other = extraChargesTotal(extraCharges);
+    }
+    const discount = ch && ch.discountAmount !== undefined ? money(ch.discountAmount, "Discount") : oldCharges.discount;
+
     // Totals from the lines, the same way as a new bill
     const oldRentPerDay = round2(
       prevLines.filter((l) => l?.entryType !== "note").reduce((x, l) => x + Math.max(0, Number(l.quantity) || 0) * Math.max(0, Number(l.unitPrice) || 0), 0)
     );
     const newRentPerDay = round2(productLines.reduce((x, l) => x + Number(l.quantity) * Number(l.unitPrice), 0));
     const subtotal = round2(productLines.reduce((x, l) => x + Number(l.amount || 0), 0));
+    if (discount > round2(subtotal + transport + loading + labor + other) + 0.005) {
+      throw new Error(`The discount ${formatINR(discount)} is more than the items and charges together. Check the discount.`);
+    }
     const financials = calculateDocumentFinancials({
       taxType: bill.taxType as any,
       itemsSubtotal: subtotal,
-      transportCharges: Number(bill.transportCharges || 0),
-      loadingCharges: Number(bill.loadingCharges || 0),
-      laborCharges: Number(bill.laborCharges || 0),
-      otherCharges: Number(bill.otherCharges || 0),
-      discountAmount: Number(bill.discountAmount || 0),
+      transportCharges: transport,
+      loadingCharges: loading,
+      laborCharges: labor,
+      otherCharges: other,
+      discountAmount: discount,
       isInterState: Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0,
     });
 
     const before = { grandTotal: bill.grandTotal, credit: Number(bill.customerCredit || 0) };
     bill.documentLines = nextLines;
+    bill.transportCharges = transport;
+    bill.loadingCharges = loading;
+    bill.laborCharges = labor;
+    bill.otherCharges = other;
+    bill.extraCharges = extraCharges;
+    bill.discountAmount = discount;
     bill.subtotal = financials.subtotal;
     bill.taxableAmount = financials.taxableAmount;
     bill.cgstRate = financials.cgstRate;
@@ -3708,7 +3748,7 @@ export class SupabaseStore {
     if (Number(bill.customerCredit || 0) > before.credit + 0.005) {
       const paid = round2(Number(bill.amountPaid || 0) + Number(bill.advancePaid || 0));
       throw new Error(
-        `The customer has already paid ${formatINR(paid)}, and the new total ${formatINR(bill.grandTotal)} is less than that. Take back a payment first, then change the items.`
+        `The customer has already paid ${formatINR(paid)}, and the new total ${formatINR(bill.grandTotal)} is less than that. Take back a payment first (Payments → Take back), then edit the bill.`
       );
     }
 
@@ -3725,10 +3765,25 @@ export class SupabaseStore {
       }
     }
     for (const a of added) changes.push(`added ${a.itemName}${a.sizeSpec ? ` (${a.sizeSpec})` : ""} × ${a.quantity} at ${formatINR(a.unitPrice)}`);
+    const moneyChange = (label: string, from: number, to: number) => {
+      if (Math.abs(from - to) > 0.004) changes.push(`${label} ${formatINR(from)} → ${formatINR(to)}`);
+    };
+    moneyChange("Transport", oldCharges.transport, transport);
+    moneyChange("Loading", oldCharges.loading, loading);
+    moneyChange("Labour", oldCharges.labor, labor);
+    if (Math.abs(oldCharges.other - other) > 0.004) changes.push(`Other charges ${formatINR(oldCharges.other)} → ${formatINR(other)}`);
+    else if (oldCharges.names !== extraCharges.map((c) => `${c.label} ${c.amount}`).join("|")) changes.push("other charge names changed");
+    moneyChange("Discount", oldCharges.discount, discount);
     if (changes.length === 0) return bill;
 
-    const updated = await this.updateBill(billId, {
+    let updated = await this.updateBill(billId, {
       documentLines: nextLines,
+      transportCharges: transport,
+      loadingCharges: loading,
+      laborCharges: labor,
+      otherCharges: other,
+      extraCharges,
+      discountAmount: discount,
       subtotal: bill.subtotal,
       taxableAmount: bill.taxableAmount,
       cgstRate: bill.cgstRate,
@@ -3797,14 +3852,32 @@ export class SupabaseStore {
       entityNumber: bill.billNumber,
       customerName: bill.customerName,
       action: "BILL_ITEMS_CHANGED",
-      actionLabel: "Items changed",
+      actionLabel: wasFinished ? "Finished bill edited" : "Bill edited",
       actor,
       details: {
-        summary: `Bill #${bill.billNumber} items changed: ${changes.join("; ")}. Total ${formatINR(before.grandTotal)} → ${formatINR(bill.grandTotal)}`,
+        summary: `Bill #${bill.billNumber} edited: ${changes.join("; ")}. Total ${formatINR(before.grandTotal)} → ${formatINR(bill.grandTotal)}`,
         changes,
         newValues: { grandTotal: bill.grandTotal, balanceDue: bill.balanceDue },
       },
     });
+
+    // A finished bill that now has money to collect is opened again, so the payment can be taken and the bill finished
+    if (wasFinished && Number(bill.balanceDue || 0) > 0.005) {
+      updated = await this.updateBill(billId, { status: "ISSUED" }, actor);
+      await this.recordAuditLog({
+        entityType: "BILL",
+        entityId: bill.id,
+        entityNumber: bill.billNumber,
+        customerName: bill.customerName,
+        action: "BILL_REOPENED",
+        actionLabel: "Bill opened again",
+        actor,
+        details: {
+          summary: `Bill #${bill.billNumber} opened again after editing: ${formatINR(bill.balanceDue)} is now to pay`,
+          reason: "Edited after finishing; new balance to collect",
+        },
+      });
+    }
 
     return updated;
   }
@@ -4681,9 +4754,7 @@ export class SupabaseStore {
     if (row.bill_id) {
       bill = await this.getBill(row.bill_id);
       if (bill?.status === "CANCELLED") throw new Error("This bill is cancelled, so its payments cannot be changed.");
-      if (bill?.status === "CLOSED" && row.payment_type !== "DEPOSIT_REFUND") {
-        throw new Error("This bill is finished. Open it again first, then take back the payment.");
-      }
+      // A payment on a finished bill can be taken back too: the bill then has money to collect, so it opens again (below)
       if (bill && row.payment_type === "SECURITY_DEPOSIT") {
         const held = round2(Number(bill.securityDepositHeld || 0));
         if (round2(Number(row.amount || 0)) > held + 0.005) {
@@ -4699,8 +4770,11 @@ export class SupabaseStore {
       .eq("id", paymentId);
     if (upErr) throw new Error(friendlyDbError("taking back the payment", upErr));
 
+    let reopened = false;
     if (bill) {
+      const wasFinished = bill.status === "CLOSED";
       this.recalculateBillFinancials(bill, await this.getPayments(bill.id));
+      reopened = wasFinished && Number(bill.balanceDue || 0) > 0.005;
       await this.updateBill(bill.id, {
         amountPaid: bill.amountPaid,
         advancePaid: bill.advancePaid,
@@ -4710,6 +4784,7 @@ export class SupabaseStore {
         paymentStatus: bill.paymentStatus,
         grandTotal: bill.grandTotal,
         amountInWords: bill.amountInWords,
+        ...(reopened ? { status: "ISSUED" as const } : {}),
       });
     }
 
@@ -4729,6 +4804,21 @@ export class SupabaseStore {
         newBalanceDue: bill?.balanceDue,
       },
     });
+    if (bill && reopened) {
+      await this.recordAuditLog({
+        entityType: "BILL",
+        entityId: bill.id,
+        entityNumber: bill.billNumber,
+        customerName: bill.customerName,
+        action: "BILL_REOPENED",
+        actionLabel: "Bill opened again",
+        actor,
+        details: {
+          summary: `Bill #${bill.billNumber} opened again: payment ${row.payment_number} was taken back, so ${formatINR(bill.balanceDue)} is to pay`,
+          reason: "Payment taken back on a finished bill",
+        },
+      });
+    }
 
     const { data: after } = await this.supabase.from("payments").select("*").eq("id", paymentId).maybeSingle();
     return mapPaymentFromRow(after || row);
