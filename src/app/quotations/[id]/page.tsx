@@ -46,6 +46,7 @@ import {
 } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { DocumentActivityHistory } from "@/components/history/DocumentActivityHistory";
+import { isWaitingForOk, orderStatusLabel } from "@/lib/statusLabels";
 
 export interface FormLine {
   id: string;
@@ -196,8 +197,12 @@ export default function QuotationDetailPage({
     ? quotation.status === "CONVERTED" || Boolean(quotation.convertedBillId)
     : false;
   const isCancelled = quotation ? quotation.status === "CANCELLED" : false;
-  // A finished (converted) quotation can still be corrected; the bill made from it is not changed.
-  const canEdit = !isCancelled;
+  // Quotation and bill are kept apart: once the bill is made, the quotation is locked.
+  const canEdit = !isCancelled && !isConverted;
+  const isAccepted = quotation?.status === "ACCEPTED" && !isConverted;
+  const waitingForOk = quotation ? isWaitingForOk(quotation.status) && !isConverted : false;
+  const isRejected = quotation?.status === "REJECTED";
+  const [statusSaving, setStatusSaving] = useState(false);
 
   // Fetch Quotation Data
   const fetchQuotation = async () => {
@@ -400,7 +405,7 @@ export default function QuotationDetailPage({
 
   // Autosave execution - strictly disabled for converted quotations
   const triggerAutoSave = (immediate = false) => {
-    if (!quotation || quotation.status === "CANCELLED") return;
+    if (!quotation || quotation.status === "CANCELLED" || quotation.status === "CONVERTED" || quotation.convertedBillId) return;
 
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
 
@@ -645,11 +650,43 @@ export default function QuotationDetailPage({
     triggerAutoSave();
   };
 
-  // Quotation-to-Bill Conversion
+  // Save any typed change now instead of waiting for the auto-save timer.
+  const flushPendingSave = async () => {
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+      await performAutoSave();
+    }
+  };
+
+  // Customer OK'd / said no / back to waiting / sent
+  const changeStatus = async (status: "ACCEPTED" | "REJECTED" | "ISSUED" | "SENT", quiet = false) => {
+    if (!quotation) return;
+    if (!quiet) setStatusSaving(true);
+    try {
+      await flushPendingSave();
+      const res = await fetch(`/api/quotations/${quotation.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not change the status.");
+      if (data.quotation) setQuotation(data.quotation);
+      setHistoryRefreshKey((k) => k + 1);
+    } catch (e) {
+      if (!quiet) alert(e instanceof Error ? e.message : "Could not change the status.");
+    } finally {
+      if (!quiet) setStatusSaving(false);
+    }
+  };
+
+  // Quotation-to-Bill Conversion (only after the customer's OK)
   const handleConfirmConvert = async () => {
-    if (!quotation || isConverted) return;
+    if (!quotation || isConverted || !isAccepted) return;
     setConverting(true);
     try {
+      await flushPendingSave();
       const res = await fetch(`/api/quotations/${quotation.id}/convert`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -663,7 +700,7 @@ export default function QuotationDetailPage({
         setShowConvertModal(false);
         router.push(`/bills/${data.bill.id}`);
       } else {
-        alert(data.error || "Failed to convert quotation to bill.");
+        alert(data.error || "Could not make the bill.");
       }
     } catch (e: any) {
       alert(e.message);
@@ -731,16 +768,12 @@ export default function QuotationDetailPage({
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : quotation.status === "ACCEPTED"
                     ? "bg-blue-50 text-blue-700 border-blue-200"
-                    : quotation.status === "SENT"
-                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                    : quotation.status === "REQUIRES_REVISION"
-                    ? "bg-amber-50 text-amber-700 border-amber-200"
-                    : quotation.status === "CANCELLED"
+                    : quotation.status === "REJECTED" || quotation.status === "CANCELLED"
                     ? "bg-rose-50 text-rose-700 border-rose-200"
-                    : "bg-slate-100 text-slate-700 border-slate-200"
+                    : "bg-amber-50 text-amber-800 border-amber-200"
                 }`}
               >
-                {isConverted ? "CONVERTED TO BILL" : quotation.status}
+                {orderStatusLabel(isConverted ? "CONVERTED" : quotation.status)}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -796,6 +829,9 @@ export default function QuotationDetailPage({
             )}`}
             target="_blank"
             rel="noreferrer"
+            onClick={() => {
+              if (waitingForOk && quotation.status !== "SENT") changeStatus("SENT", true);
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-xs font-semibold border border-emerald-200 transition"
           >
             <Share2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -822,8 +858,33 @@ export default function QuotationDetailPage({
             <span>Activity History</span>
           </a>
 
-          {/* Convert to Bill Button - ONLY available before conversion */}
-          {canEdit && !isConverted && (
+          {/* Customer's answer: only an OK'd quotation becomes a bill */}
+          {(waitingForOk || isRejected) && (
+            <>
+              {waitingForOk && (
+                <button
+                  type="button"
+                  onClick={() => changeStatus("REJECTED")}
+                  disabled={statusSaving}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 rounded-lg text-xs font-semibold border border-rose-200 transition disabled:opacity-50"
+                >
+                  Customer said no
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => changeStatus("ACCEPTED")}
+                disabled={statusSaving}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold shadow-xs transition disabled:opacity-50"
+              >
+                {statusSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                <span>{isRejected ? "Customer agreed now" : "Customer OK'd"}</span>
+              </button>
+            </>
+          )}
+
+          {/* Make the bill - ONLY after the customer's OK */}
+          {isAccepted && (
             <button
               onClick={() => {
                 setAdvancePaidInput(quotation.advanceRequired || 0);
@@ -832,7 +893,7 @@ export default function QuotationDetailPage({
               className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Convert to Bill</span>
+              <span>Make bill</span>
             </button>
           )}
         </div>
@@ -861,10 +922,10 @@ export default function QuotationDetailPage({
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
             <div>
               <h3 className="text-xs font-semibold text-emerald-900">
-                Converted to Rental Bill #{quotation.convertedBillNumber || "GENERATED"}
+                Bill made: {quotation.convertedBillNumber || "see the bill"}
               </h3>
               <p className="text-xs text-emerald-700 mt-0.5">
-                You can still correct this quotation and download it again. Changes here do not alter the bill; edit the bill separately if it also needs the change.
+                This quotation is now locked. You can still download it. Make any changes on the bill.
               </p>
             </div>
           </div>
@@ -877,6 +938,35 @@ export default function QuotationDetailPage({
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           )}
+        </div>
+      )}
+
+      {/* Where this quotation stands with the customer */}
+      {waitingForOk && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-900">
+          Waiting for the customer&apos;s OK{quotation.sentAt ? ` (sent ${new Date(quotation.sentAt).toLocaleDateString("en-IN")})` : ""}. When the customer agrees, press{" "}
+          <strong>Customer OK&apos;d</strong>. Then you can make the bill.
+        </div>
+      )}
+      {isAccepted && (
+        <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm text-blue-900 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Customer OK&apos;d
+            {quotation.acceptedAt ? ` on ${new Date(quotation.acceptedAt).toLocaleDateString("en-IN")}` : ""}
+            {quotation.acceptedBy ? ` (marked by ${quotation.acceptedBy})` : ""}. Press <strong>Make bill</strong> when ready. If the amount
+            changes, the customer must OK it again.
+          </span>
+          <button type="button" onClick={() => changeStatus("ISSUED")} disabled={statusSaving} className="text-xs text-blue-700 underline disabled:opacity-50">
+            Not OK&apos;d yet
+          </button>
+        </div>
+      )}
+      {isRejected && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-900 flex flex-wrap items-center justify-between gap-2">
+          <span>The customer said no to this quotation.</span>
+          <button type="button" onClick={() => changeStatus("ISSUED")} disabled={statusSaving} className="text-xs text-rose-700 underline disabled:opacity-50">
+            Back to waiting for OK
+          </button>
         </div>
       )}
 
@@ -1816,7 +1906,7 @@ export default function QuotationDetailPage({
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                 <h3 className="text-base font-semibold text-slate-900">
-                  Convert Quotation to Bill
+                  Make bill from this quotation
                 </h3>
               </div>
               <button
@@ -1828,7 +1918,7 @@ export default function QuotationDetailPage({
             </div>
 
             <p className="text-xs text-slate-600">
-              Converting quotation <strong className="text-slate-900">{quotation.quotationNumber}</strong> will create an official Rental Bill with all saved products, rates, dates, and locations.
+              The customer OK&apos;d quotation <strong className="text-slate-900">{quotation.quotationNumber}</strong>. This makes the bill with the same items, rates, dates and place. The bill starts as a Draft until you share, print or mark it as sent.
             </p>
 
             <div className="space-y-3 text-xs">
@@ -1895,12 +1985,12 @@ export default function QuotationDetailPage({
                 {converting ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Converting...</span>
+                    <span>Making bill...</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Confirm & Generate Bill</span>
+                    <span>Make bill</span>
                   </>
                 )}
               </button>

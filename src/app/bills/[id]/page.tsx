@@ -42,6 +42,7 @@ import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
 import type { EwayBill } from "@/lib/types/modules";
 import BillStepBar, { getBillStepIndex } from "@/components/bill/BillStepBar";
 import NextStepCard from "@/components/bill/NextStepCard";
+import { invoiceStage, invoiceStageInfo } from "@/lib/books/invoiceStatus";
 
 const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
@@ -585,19 +586,6 @@ export default function BillWorkspacePage({
     }
   };
 
-  const getPaymentStatusBadge = (status?: string) => {
-    switch (status) {
-      case "FULLY_PAID":
-        return <span className={`${badgeCls} bg-emerald-50 text-emerald-700 border-emerald-200`}><CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Fully paid</span>;
-      case "OVERPAID":
-        return <span className={`${badgeCls} bg-emerald-50 text-emerald-700 border-emerald-200`}>Paid extra</span>;
-      case "PARTIALLY_PAID":
-        return <span className={`${badgeCls} bg-amber-50 text-amber-800 border-amber-200`}>Part paid</span>;
-      default:
-        return <span className={`${badgeCls} bg-slate-100 text-slate-700 border-slate-200`}>Not paid</span>;
-    }
-  };
-
   // Silent, High-Performance Debounced Auto-Save Engine
   const triggerAutoSave = (immediate = false) => {
     if (!bill || isLocked) return;
@@ -1134,6 +1122,18 @@ export default function BillWorkspacePage({
   };
 
   // WhatsApp Share Action
+  // A bill is a Draft until it is shared, printed, downloaded or marked as sent.
+  const markSent = async () => {
+    if (!bill || bill.sentAt || bill.status === "CANCELLED") return;
+    try {
+      const res = await fetch(`/api/bills/${bill.id}/sent`, { method: "POST", credentials: "include" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.sentAt) setBill((prev) => (prev ? { ...prev, sentAt: data.sentAt } : prev));
+    } catch {
+      // Not worth stopping the print or download for.
+    }
+  };
+
   const handleWhatsAppShare = async () => {
     if (!whatsAppPhone) {
       setActionError("Please type the customer's WhatsApp number.");
@@ -1153,6 +1153,7 @@ export default function BillWorkspacePage({
       if (data.handoffUrl) {
         window.open(data.handoffUrl, "_blank");
         setShowWhatsAppInput(false);
+        if (!bill.sentAt) setBill((prev) => (prev ? { ...prev, sentAt: new Date().toISOString() } : prev));
       } else {
         setActionError(data.error || "Could not open WhatsApp. Please try again.");
       }
@@ -1410,7 +1411,14 @@ export default function BillWorkspacePage({
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl font-semibold text-slate-900">Bill {bill.billNumber}</h1>
             {getOperationalStatusBadge(bill.status)}
-            {!isCancelled && getPaymentStatusBadge(bill.paymentStatus)}
+            {!isCancelled && (() => {
+              const stage = invoiceStageInfo(invoiceStage(bill, todayInIndia()));
+              return (
+                <span title={stage.hint} className={`inline-flex items-center px-2.5 py-1 rounded-full border text-sm font-medium ${stage.badge}`}>
+                  {stage.label}
+                </span>
+              );
+            })()}
             {bill.isOverdue && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-sm font-medium bg-rose-50 text-rose-700 border-rose-200">
                 <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Late by {dayCount(bill.overdueDays || 0)}
@@ -1425,11 +1433,17 @@ export default function BillWorkspacePage({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <a href={`/api/documents/bill/${bill.id}/pdf`} target="_blank" rel="noreferrer" className={smallBtnCls}>
+          {!isCancelled && !bill.sentAt && (
+            <button type="button" onClick={markSent} className={smallBtnCls} title="The bill was given to the customer">
+              <CheckCircle2 className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              Mark as sent
+            </button>
+          )}
+          <a href={`/api/documents/bill/${bill.id}/pdf`} target="_blank" rel="noreferrer" onClick={markSent} className={smallBtnCls}>
             <Printer className="w-4 h-4 text-blue-700" aria-hidden="true" />
             Print bill
           </a>
-          <a href={`/api/documents/bill/${bill.id}/pdf?download=1`} download className={smallBtnCls} title="Save the bill as a PDF file">
+          <a href={`/api/documents/bill/${bill.id}/pdf?download=1`} download onClick={markSent} className={smallBtnCls} title="Save the bill as a PDF file">
             <Download className="w-4 h-4 text-blue-700" aria-hidden="true" />
             Download
           </a>

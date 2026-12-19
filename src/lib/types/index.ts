@@ -290,6 +290,11 @@ export interface Quotation {
   convertedBillId?: string | null;
   convertedBillNumber?: string | null;
   convertedAt?: string | null;
+  /** When and by whom the customer's OK was recorded; only an OK'd quotation can become a bill. */
+  acceptedAt?: string | null;
+  acceptedBy?: string | null;
+  /** When the quotation was shared with the customer. */
+  sentAt?: string | null;
   items?: QuotationItem[];
   documentLines?: DocumentLine[];
   branches?: QuotationBranch[];
@@ -472,6 +477,9 @@ export interface Bill {
   financialYearId?: string | null;
   cancelReason?: string | null;
   cancelledAt?: string | null;
+  /** When the bill was shared, printed or marked as sent; until then it is a Draft. */
+  sentAt?: string | null;
+  sentBy?: string | null;
   cancelledBy?: string | null;
   items?: BillItem[];
   documentLines?: DocumentLine[];

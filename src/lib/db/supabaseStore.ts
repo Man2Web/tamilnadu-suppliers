@@ -1148,6 +1148,16 @@ export class SupabaseStore {
       }
     }
 
+    if (
+      existing.status === "ACCEPTED" &&
+      updates.status === undefined &&
+      updates.grandTotal !== undefined &&
+      round2(Number(updates.grandTotal)) !== round2(Number(existing.grandTotal || 0))
+    ) {
+      // The customer OK'd a different amount, so they need to OK it again.
+      updates = { ...updates, status: "ISSUED", acceptedAt: null, acceptedBy: null };
+    }
+
     const row = mapQuotationToRow({ ...updates, updatedAt: new Date().toISOString() });
     delete row.id;
 
@@ -1237,7 +1247,99 @@ export class SupabaseStore {
   }
 
   async updateQuotationStatus(id: string, status: any, actor?: any): Promise<Quotation> {
-    return this.updateQuotation(id, { status }, actor);
+    return this.setQuotationStatus(id, status, actor);
+  }
+
+  /**
+   * Customer OK'd / said no / back to waiting / sent / cancelled. "Bill made" is set only by making the bill.
+   */
+  async setQuotationStatus(id: string, nextStatus: string, actor?: any): Promise<Quotation> {
+    const next = String(nextStatus || "").toUpperCase() === "APPROVED" ? "ACCEPTED" : String(nextStatus || "").toUpperCase();
+    const allowed = ["ISSUED", "SENT", "ACCEPTED", "REJECTED", "CANCELLED"];
+    if (!allowed.includes(next)) throw new Error("That status cannot be set by hand.");
+    const quote = await this.getQuotation(id);
+    if (!quote) throw new Error("Quotation not found");
+    if (quote.status === "CONVERTED" || quote.convertedBillId) {
+      throw new Error(`A bill is already made from quotation ${quote.quotationNumber}. Make changes on the bill.`);
+    }
+    if (quote.status === "CANCELLED" && next !== "ISSUED") {
+      throw new Error(`Quotation ${quote.quotationNumber} is cancelled.`);
+    }
+    // Sharing again never undoes the customer's answer.
+    if (next === "SENT" && !["DRAFT", "ISSUED", "REQUIRES_REVISION"].includes(quote.status)) return quote;
+    if (next === quote.status) return quote;
+
+    const resolvedActor = this.resolveActor(actor);
+    const now = new Date().toISOString();
+    const patch: Record<string, any> = { status: next, updated_at: now };
+    if (next === "ACCEPTED") {
+      patch.accepted_at = now;
+      patch.accepted_by = resolvedActor?.name || null;
+    } else {
+      patch.accepted_at = null;
+      patch.accepted_by = null;
+    }
+    if (next === "SENT") patch.sent_at = now;
+
+    const { error } = await this.supabase.from("quotations").update(patch).eq("id", id);
+    if (error) throw new Error(friendlyDbError("updating quotation status", error));
+
+    const words: Record<string, string> = {
+      ACCEPTED: "Customer OK'd",
+      REJECTED: "Customer said no",
+      ISSUED: "Back to waiting for OK",
+      SENT: "Sent to customer",
+      CANCELLED: "Quotation cancelled",
+    };
+    try {
+      await this.recordAuditLog({
+        entityType: "QUOTATION",
+        entityId: quote.id,
+        entityNumber: quote.quotationNumber,
+        customerName: quote.customerName,
+        action: "QUOTATION_STATUS_CHANGED",
+        actionLabel: words[next],
+        actor: resolvedActor,
+        details: { summary: `${words[next]} on quotation ${quote.quotationNumber}`, from: quote.status, to: next },
+      });
+    } catch (auditErr) {
+      console.error("[setQuotationStatus] Could not record audit log:", auditErr);
+    }
+    const fresh = await this.getQuotation(id);
+    if (!fresh) throw new Error("Quotation not found");
+    return fresh;
+  }
+
+  /** A bill stops being a Draft once it is shared, printed or marked as sent. Only the first time is kept. */
+  async markBillSent(billId: string, actor?: any): Promise<{ sentAt: string; alreadySent: boolean }> {
+    const { data: row, error } = await this.supabase.from("bills").select("id, bill_number, customer_name, status, sent_at").eq("id", billId).maybeSingle();
+    if (error) throw new Error(friendlyDbError("fetching bill", error));
+    if (!row) throw new Error("Bill not found");
+    if (row.sent_at) return { sentAt: row.sent_at, alreadySent: true };
+    if (row.status === "CANCELLED") throw new Error("This bill is cancelled.");
+    const resolvedActor = this.resolveActor(actor);
+    const now = new Date().toISOString();
+    const { error: upErr } = await this.supabase
+      .from("bills")
+      .update({ sent_at: now, sent_by: resolvedActor?.name || null, updated_at: now })
+      .eq("id", billId)
+      .is("sent_at", null);
+    if (upErr) throw new Error(friendlyDbError("marking bill as sent", upErr));
+    try {
+      await this.recordAuditLog({
+        entityType: "BILL",
+        entityId: billId,
+        entityNumber: row.bill_number,
+        customerName: row.customer_name,
+        action: "BILL_SENT",
+        actionLabel: "Bill sent to customer",
+        actor: resolvedActor,
+        details: { summary: `Bill ${row.bill_number} sent to the customer` },
+      });
+    } catch (auditErr) {
+      console.error("[markBillSent] Could not record audit log:", auditErr);
+    }
+    return { sentAt: now, alreadySent: false };
   }
 
   async reviseQuotation(id: string, data: any, actor?: any): Promise<Quotation> {
@@ -2075,8 +2177,45 @@ export class SupabaseStore {
       throw new Error(`Quotation ${quote.quotationNumber} is cancelled and cannot be converted.`);
     }
 
+    // Quotation and bill are kept apart: only a quotation the customer has OK'd becomes a bill.
+    if (quote.status !== "ACCEPTED") {
+      throw new Error(
+        quote.status === "REJECTED"
+          ? `The customer said no to quotation ${quote.quotationNumber}. Mark it as OK'd first if they have agreed now.`
+          : `The customer has not OK'd quotation ${quote.quotationNumber} yet. Press "Customer OK'd" first, then make the bill.`
+      );
+    }
+
     const company = await this.getCompany(quote.companyId);
     if (!company) throw new Error("Company not found");
+
+    // 3. A bill normally reuses the quotation's section and line ids. If an earlier bill from this quotation was
+    //    cancelled, those ids are taken, so give this bill fresh ones (the same new id everywhere an old one appeared).
+    const quoteLines = (quote.documentLines && quote.documentLines.length > 0) ? quote.documentLines : (quote.items || []);
+    let billBranches: any = quote.branches;
+    let billLines: any[] = quoteLines;
+    const { data: earlierBills, error: earlierErr } = await this.supabase
+      .from("bills")
+      .select("id")
+      .eq("source_quotation_id", quote.id)
+      .limit(1);
+    if (earlierErr) throw new Error(friendlyDbError("checking earlier bills", earlierErr));
+    if ((earlierBills || []).length > 0) {
+      const fresh = new Map<string, string>();
+      const remap = (id?: string | null) => {
+        if (!id) return id;
+        if (!fresh.has(id)) fresh.set(id, crypto.randomUUID());
+        return fresh.get(id);
+      };
+      billBranches = Array.isArray(quote.branches)
+        ? quote.branches.map((b: any) => ({
+            ...b,
+            id: remap(b.id),
+            items: Array.isArray(b.items) ? b.items.map((it: any) => ({ ...it, id: remap(it.id) })) : b.items,
+          }))
+        : quote.branches;
+      billLines = quoteLines.map((l: any) => ({ ...l, id: remap(l.id) }));
+    }
 
     // 4. Create the bill and all dependent records through the existing transactional bill-creation implementation
     const bill = await this.createBill({
@@ -2089,8 +2228,8 @@ export class SupabaseStore {
       rentalStartDate: quote.rentalStartDate,
       rentalEndDate: quote.rentalEndDate,
       rentalDays: quote.rentalDays,
-      branches: quote.branches,
-      documentLines: (quote.documentLines && quote.documentLines.length > 0) ? quote.documentLines : (quote.items || []),
+      branches: billBranches,
+      documentLines: billLines,
       transportCharges: quote.transportCharges,
       loadingCharges: quote.loadingCharges,
       laborCharges: quote.laborCharges,

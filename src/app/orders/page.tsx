@@ -41,12 +41,35 @@ function DueBadge({ daysAway }: { daysAway: number }) {
 
 /**
  * Order List: quotations that are still open orders (not yet billed), soonest delivery first.
- * "Transfer to Bill Entry" turns the order into a bill, exactly like Convert to Bill on the quotation.
+ * "Customer OK'd" records the customer's agreement; only then "Make bill" turns the order into a bill,
+ * exactly like Make bill on the quotation.
  */
 export default function OrderListPage() {
   const router = useRouter();
   const { hasAnyPermission } = useAuth();
   const canTransfer = hasAnyPermission([...ROUTE_PERMISSIONS.quotationConvert]);
+  const canMarkOk = hasAnyPermission([...ROUTE_PERMISSIONS.quotationEdit]);
+  const [markingId, setMarkingId] = useState<string | null>(null);
+
+  // The customer agreed: only an OK'd order (quotation) can become a bill.
+  const markOk = async (o: Quotation) => {
+    setMarkingId(o.id);
+    try {
+      const res = await fetch(`/api/quotations/${o.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ status: "ACCEPTED" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not mark it as OK'd.");
+      setOrders((prev) => prev.map((x) => (x.id === o.id ? { ...x, ...(data.quotation || {}), status: "ACCEPTED" } : x)));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not mark it as OK'd.");
+    } finally {
+      setMarkingId(null);
+    }
+  };
 
   const [orders, setOrders] = useState<Quotation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -117,7 +140,7 @@ export default function OrderListPage() {
         body: JSON.stringify({ advancePaid, paymentMethod }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.bill?.id) throw new Error(data.error || "Could not transfer this order to a bill.");
+      if (!res.ok || !data?.bill?.id) throw new Error(data.error || "Could not make the bill.");
       router.push(`/bills/${data.bill.id}`);
     } catch (e: any) {
       setTransferError(e.message);
@@ -131,7 +154,7 @@ export default function OrderListPage() {
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Order list</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Orders not billed yet, nearest delivery first. When goods are ready to go, press &ldquo;Move to bill entry&rdquo;.
+            Orders not billed yet, nearest delivery first. When the customer agrees, press &ldquo;Customer OK&apos;d&rdquo;. Then press &ldquo;Make bill&rdquo;.
           </p>
         </div>
         <Link
@@ -221,12 +244,21 @@ export default function OrderListPage() {
                     <StatusPill status={o.status} kind="ORDER" />
                   </td>
                   <td className="py-2 px-3 text-right whitespace-nowrap">
-                    {canTransfer ? (
+                    {canTransfer && o.status === "ACCEPTED" ? (
                       <button
                         onClick={() => openTransfer(o)}
-                        className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-medium transition-colors"
+                        className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors"
                       >
-                        <ArrowRightLeft className="w-4 h-4" strokeWidth={1.75} /> Move to bill entry
+                        <ArrowRightLeft className="w-4 h-4" strokeWidth={1.75} /> Make bill
+                      </button>
+                    ) : canMarkOk && o.status !== "ACCEPTED" ? (
+                      <button
+                        onClick={() => markOk(o)}
+                        disabled={markingId === o.id}
+                        className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-medium transition-colors disabled:opacity-50"
+                        title="Press when the customer agrees to this order"
+                      >
+                        Customer OK&apos;d
                       </button>
                     ) : (
                       <Link href={`/quotations/${o.id}`} className="text-blue-800 font-medium hover:underline">
@@ -242,14 +274,14 @@ export default function OrderListPage() {
       </div>
 
       {transferOrder && (
-        <div role="dialog" aria-modal="true" aria-label="Move to bill entry" className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-label="Make bill" className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 space-y-5 text-sm">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-slate-900">Move to bill entry</h2>
+                <h2 className="text-lg font-semibold text-slate-900">Make bill</h2>
                 <p className="text-slate-600 mt-1">
                   Order <span className="font-mono">{transferOrder.quotationNumber}</span> for {transferOrder.customerName},{" "}
-                  {formatINR(transferOrder.grandTotal)}. A bill entry is made with the same items, place and delivery date.
+                  {formatINR(transferOrder.grandTotal)}. The bill is made with the same items, place and delivery date. It starts as a Draft.
                 </p>
               </div>
               <button onClick={() => setTransferOrder(null)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
@@ -296,7 +328,7 @@ export default function OrderListPage() {
                 className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium disabled:opacity-60"
               >
                 {transferring ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRightLeft className="w-4 h-4" />}
-                {transferring ? "Making bill entry…" : "Make bill entry"}
+                {transferring ? "Making bill…" : "Make bill"}
               </button>
             </div>
           </div>

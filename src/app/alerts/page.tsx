@@ -36,7 +36,7 @@ const groupLabel = (daysAway: number) =>
 
 /**
  * Alert: deliveries that are overdue, due today or coming up — open orders still to be billed and
- * bills whose goods have not left yet. Orders can be converted to a bill entry from here.
+ * bills whose goods have not left yet. Orders the customer has OK'd can be made into a bill from here.
  */
 export default function AlertsPage() {
   const router = useRouter();
@@ -94,7 +94,7 @@ export default function AlertsPage() {
         body: JSON.stringify({ advancePaid, paymentMethod }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.bill?.id) throw new Error(data.error || "Could not make a bill entry from this order.");
+      if (!res.ok || !data?.bill?.id) throw new Error(data.error || "Could not make the bill.");
       router.push(`/bills/${data.bill.id}`);
     } catch (e: any) {
       setConvertError(e.message);
@@ -205,7 +205,7 @@ export default function AlertsPage() {
 
                   <div className="flex items-center justify-between pt-3 border-t border-slate-100">
                     <span className="tabular-nums text-base text-slate-900">{formatINR(a.amount)}</span>
-                    {a.kind === "ORDER" && canConvert ? (
+                    {a.kind === "ORDER" && canConvert && a.status === "ACCEPTED" ? (
                       <button
                         onClick={() => {
                           setConvertAlert(a);
@@ -215,7 +215,7 @@ export default function AlertsPage() {
                         }}
                         className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-medium transition-colors"
                       >
-                        <ArrowRightLeft className="w-4 h-4" strokeWidth={1.75} /> Move to bill entry
+                        <ArrowRightLeft className="w-4 h-4" strokeWidth={1.75} /> Make bill
                       </button>
                     ) : (
                       <Link
@@ -223,7 +223,7 @@ export default function AlertsPage() {
                         className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-medium transition-colors"
                       >
                         {a.kind === "BILL" ? <Truck className="w-4 h-4" strokeWidth={1.75} /> : null}
-                        {a.kind === "BILL" ? "Open bill to send goods" : "Open order"}
+                        {a.kind === "BILL" ? "Open bill to send goods" : a.status === "ACCEPTED" ? "Open order" : "Open order – needs customer OK"}
                       </Link>
                     )}
                   </div>
@@ -235,11 +235,11 @@ export default function AlertsPage() {
       )}
 
       {convertAlert && (
-        <div role="dialog" aria-modal="true" aria-label="Move to bill entry" className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-label="Make bill" className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 space-y-5 text-sm">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-slate-900">Move to bill entry</h2>
+                <h2 className="text-lg font-semibold text-slate-900">Make bill</h2>
                 <p className="text-slate-600 mt-1">
                   Order <span className="font-mono">{convertAlert.number}</span> for {convertAlert.customerName},{" "}
                   {formatINR(convertAlert.amount)}.
@@ -286,7 +286,7 @@ export default function AlertsPage() {
                 className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium disabled:opacity-60"
               >
                 {converting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRightLeft className="w-4 h-4" />}
-                {converting ? "Making bill entry…" : "Make bill entry"}
+                {converting ? "Making bill…" : "Make bill"}
               </button>
             </div>
           </div>

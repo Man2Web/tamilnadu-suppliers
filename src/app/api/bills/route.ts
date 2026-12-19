@@ -53,7 +53,12 @@ export async function POST(req: Request) {
     if (!body.customerName || !body.customerPhone) {
       return NextResponse.json({ error: "Customer details are required" }, { status: 400 });
     }
-    const bill = await store.createBill({ ...body, actor });
+    // A bill is linked to a quotation only by making it from an OK'd quotation, never from this form.
+    // It also starts as a Draft until it is shared, printed or marked as sent.
+    const fields = Object.fromEntries(
+      Object.entries(body).filter(([k]) => !["sourceQuotationId", "sentAt", "sentBy"].includes(k))
+    );
+    const bill = await store.createBill({ ...fields, actor });
     return NextResponse.json(bill, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

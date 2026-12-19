@@ -4,6 +4,11 @@ import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/au
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 
+/** Fields only the app sets: the quotation's status, its bill link, and who OK'd or sent it. */
+const SYSTEM_FIELDS = new Set(["status", "convertedBillId", "convertedBillNumber", "convertedAt", "acceptedAt", "acceptedBy", "sentAt"]);
+const withoutSystemFields = (body: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(body || {}).filter(([k]) => !SYSTEM_FIELDS.has(k)));
+
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -20,7 +25,7 @@ export async function POST(
     const isConverted =
       quote.status === "CONVERTED" ||
       Boolean(quote.convertedBillId) ||
-      allBills.some((b) => b.sourceQuotationId === quote.id);
+      allBills.some((b) => b.sourceQuotationId === quote.id && b.status !== "CANCELLED");
 
     if (isConverted) {
       return NextResponse.json(
@@ -29,7 +34,7 @@ export async function POST(
       );
     }
 
-    const body = await req.json();
+    const body = withoutSystemFields(await req.json());
     const updated = await store.reviseQuotation(id, body, actor);
     return NextResponse.json({ success: true, quotation: updated });
   } catch (err: any) {

@@ -6,6 +6,9 @@ import { Plus, Printer, Search, MessageCircle, ChevronRight, Download } from "lu
 import { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { StatusPill } from "@/lib/statusLabels";
+import { INVOICE_STAGES, invoiceStage, invoiceStageInfo, type InvoiceStage } from "@/lib/books/invoiceStatus";
+
+const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
 // All bill entries: one row per bill, plain words, one "Open" button per row.
 
@@ -24,6 +27,8 @@ export default function BillsPage() {
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [stageFilter, setStageFilter] = useState<"" | InvoiceStage>("");
+  const today = todayIST();
 
   useEffect(() => {
     let cancelled = false;
@@ -66,10 +71,11 @@ export default function BillsPage() {
   const q = search.trim().toLowerCase();
   const filtered = (bills || []).filter(
     (b) =>
-      !q ||
-      b.billNumber.toLowerCase().includes(q) ||
-      b.customerName.toLowerCase().includes(q) ||
-      String(b.customerPhone || "").includes(q)
+      (!q ||
+        b.billNumber.toLowerCase().includes(q) ||
+        b.customerName.toLowerCase().includes(q) ||
+        String(b.customerPhone || "").includes(q)) &&
+      (!stageFilter || invoiceStage(b, today) === stageFilter)
   );
 
   return (
@@ -113,6 +119,22 @@ export default function BillsPage() {
           >
             {STATUS_FILTERS.map((s) => (
               <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          Bill stage
+          <select
+            value={stageFilter}
+            onChange={(e) => setStageFilter(e.target.value as "" | InvoiceStage)}
+            className="h-11 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600"
+          >
+            <option value="">All</option>
+            {INVOICE_STAGES.map((s) => (
+              <option key={s.key} value={s.key}>
                 {s.label}
               </option>
             ))}
@@ -186,7 +208,18 @@ export default function BillsPage() {
                       {formatINR(b.balanceDue)}
                     </td>
                     <td className="py-3 px-3">
-                      <StatusPill status={b.status} />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusPill status={b.status} />
+                        {b.status !== "CANCELLED" &&
+                          (() => {
+                            const stage = invoiceStageInfo(invoiceStage(b, today));
+                            return (
+                              <span title={stage.hint} className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full border text-xs font-medium ${stage.badge}`}>
+                                {stage.label}
+                              </span>
+                            );
+                          })()}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center justify-end gap-2">

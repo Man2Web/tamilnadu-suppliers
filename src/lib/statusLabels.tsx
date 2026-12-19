@@ -18,17 +18,22 @@ export const BILL_STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
+/** Quotation (order) stages: waiting for the customer's OK, OK'd, bill made. Only an OK'd quotation becomes a bill. */
 export const ORDER_STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Draft",
-  ISSUED: "Order taken",
-  SENT: "Sent to customer",
-  ACCEPTED: "Confirmed",
-  REQUIRES_REVISION: "Needs change",
-  REJECTED: "Rejected",
+  DRAFT: "Waiting for OK",
+  ISSUED: "Waiting for OK",
+  SENT: "Sent – waiting for OK",
+  ACCEPTED: "Customer OK'd",
+  REQUIRES_REVISION: "Waiting for OK",
+  REJECTED: "Customer said no",
   EXPIRED: "Expired",
-  CONVERTED: "Moved to bill entry",
+  CONVERTED: "Bill made",
   CANCELLED: "Cancelled",
 };
+
+/** Quotations the customer has not OK'd or refused yet. */
+export const isWaitingForOk = (status?: string | null) =>
+  ["DRAFT", "ISSUED", "SENT", "REQUIRES_REVISION"].includes(String(status || "").toUpperCase());
 
 const fallback = (s: string) => (s ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ") : "—");
 
@@ -51,9 +56,18 @@ export function statusTone(status?: string | null): string {
   return "bg-slate-100 text-slate-700 border-slate-200";
 }
 
+/** Quotation pills: amber = waiting for the customer, blue = OK'd and ready for a bill, green = bill made. */
+export function orderStatusTone(status?: string | null): string {
+  const s = String(status || "");
+  if (["CANCELLED", "REJECTED", "EXPIRED"].includes(s)) return "bg-rose-50 text-rose-700 border-rose-200";
+  if (s === "CONVERTED") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (s === "ACCEPTED") return "bg-blue-50 text-blue-800 border-blue-200";
+  return "bg-amber-50 text-amber-800 border-amber-200";
+}
+
 export function StatusPill({ status, kind = "BILL" }: { status?: string | null; kind?: "BILL" | "ORDER" }) {
   return (
-    <span className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full border text-xs font-medium ${statusTone(status)}`}>
+    <span className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full border text-xs font-medium ${kind === "ORDER" ? orderStatusTone(status) : statusTone(status)}`}>
       {kind === "ORDER" ? orderStatusLabel(status) : billStatusLabel(status)}
     </span>
   );

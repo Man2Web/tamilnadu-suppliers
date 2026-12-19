@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Quotation, QuotationRevision } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
-import { StatusPill } from "@/lib/statusLabels";
+import { StatusPill, isWaitingForOk } from "@/lib/statusLabels";
 
 export default function QuotationsPage() {
   const [quotations, setQuotations] = useState<Quotation[]>([]);
@@ -57,14 +57,33 @@ export default function QuotationsPage() {
       });
       const data = await res.json();
       if (data.success) {
-        alert(`Successfully converted! Created Rental Bill #${data.bill?.billNumber || ""}`);
+        alert(`Bill made: ${data.bill?.billNumber || ""}. It is a Draft until you share, print or mark it as sent.`);
         setConvertModalQuote(null);
         loadQuotations();
       } else {
-        alert(data.error || "Conversion failed");
+        alert(data.error || "Could not make the bill.");
       }
     } catch (e: any) {
       alert(e.message);
+    } finally {
+      setConvertingId(null);
+    }
+  };
+
+  // The customer agreed: only an OK'd quotation can become a bill.
+  const markOk = async (quote: Quotation) => {
+    setConvertingId(quote.id);
+    try {
+      const res = await fetch(`/api/quotations/${quote.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "ACCEPTED" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not mark it as OK'd.");
+      loadQuotations();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not mark it as OK'd.");
     } finally {
       setConvertingId(null);
     }
@@ -136,11 +155,11 @@ export default function QuotationsPage() {
           className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none"
         >
           <option value="">All orders</option>
-          <option value="ISSUED">Order taken</option>
-          <option value="ACCEPTED">Confirmed</option>
-          <option value="CONVERTED">Moved to bill entry</option>
-          <option value="REQUIRES_REVISION">Needs change</option>
-          <option value="DRAFT">Draft</option>
+          <option value="ISSUED">Waiting for OK</option>
+          <option value="SENT">Sent – waiting for OK</option>
+          <option value="ACCEPTED">Customer OK&apos;d – make bill</option>
+          <option value="CONVERTED">Bill made</option>
+          <option value="REJECTED">Customer said no</option>
         </select>
       </div>
 
@@ -244,23 +263,33 @@ export default function QuotationsPage() {
                         <Share2 className="w-3 h-3 text-emerald-600" />
                       </button>
 
-                      {q.status !== "CONVERTED" && !q.convertedBillId ? (
-                        <button
-                          onClick={() => {
-                            setConvertModalQuote(q);
-                            setAdvancePaidInput(0);
-                          }}
-                          disabled={convertingId === q.id}
-                          className="inline-flex items-center gap-1 text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-2.5 py-1 rounded shadow-xs transition"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Move to bill entry</span>
-                        </button>
-                      ) : (
+                      {q.status === "CONVERTED" || q.convertedBillId ? (
                         <span className="text-2xs text-slate-500 font-mono">
                           Bill: {q.convertedBillNumber}
                         </span>
-                      )}
+                      ) : q.status === "ACCEPTED" ? (
+                        <button
+                          onClick={() => {
+                            setConvertModalQuote(q);
+                            setAdvancePaidInput(q.advanceRequired || 0);
+                          }}
+                          disabled={convertingId === q.id}
+                          className="inline-flex items-center gap-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1 rounded shadow-xs transition"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Make bill</span>
+                        </button>
+                      ) : isWaitingForOk(q.status) ? (
+                        <button
+                          onClick={() => markOk(q)}
+                          disabled={convertingId === q.id}
+                          className="inline-flex items-center gap-1 text-xs bg-blue-700 hover:bg-blue-800 text-white font-semibold px-2.5 py-1 rounded shadow-xs transition disabled:opacity-50"
+                          title="Press when the customer agrees to this quotation"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Customer OK&apos;d</span>
+                        </button>
+                      ) : null}
                     </td>
                   </tr>
                 ))
@@ -346,7 +375,7 @@ export default function QuotationsPage() {
               <div>
                 <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-indigo-600" />
-                  Move to bill entry
+                  Make bill from this quotation
                 </h3>
                 <p className="text-xs text-slate-500 font-medium">
                   #{convertModalQuote.quotationNumber} • {convertModalQuote.customerName}
@@ -450,7 +479,7 @@ export default function QuotationsPage() {
                 disabled={convertingId === convertModalQuote.id}
                 className="h-11 px-5 text-base font-medium bg-blue-700 hover:bg-blue-800 text-white rounded-lg transition disabled:opacity-50"
               >
-                {convertingId === convertModalQuote.id ? "Making bill entry…" : "Make bill entry"}
+                {convertingId === convertModalQuote.id ? "Making bill…" : "Make bill"}
               </button>
             </div>
           </div>

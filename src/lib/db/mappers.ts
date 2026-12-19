@@ -352,6 +352,9 @@ export function mapQuotationFromRow(row: any, items: QuotationItem[] = []): Quot
     convertedBillId: row.converted_bill_id,
     convertedBillNumber: row.converted_bill_number,
     convertedAt: row.converted_at,
+    acceptedAt: row.accepted_at || null,
+    acceptedBy: row.accepted_by || null,
+    sentAt: row.sent_at || null,
     documentLines: Array.isArray(row.document_lines) ? row.document_lines : [],
     items: mappedItems,
     branches: (Array.isArray(row.branches) && row.branches.length > 0)
@@ -429,6 +432,9 @@ export function mapQuotationToRow(quote: Partial<Quotation>): Record<string, any
   if (quote.convertedBillId !== undefined) row.converted_bill_id = quote.convertedBillId;
   if (quote.convertedBillNumber !== undefined) row.converted_bill_number = quote.convertedBillNumber;
   if (quote.convertedAt !== undefined) row.converted_at = quote.convertedAt;
+  if (quote.acceptedAt !== undefined) row.accepted_at = quote.acceptedAt || null;
+  if (quote.acceptedBy !== undefined) row.accepted_by = quote.acceptedBy || null;
+  if (quote.sentAt !== undefined) row.sent_at = quote.sentAt || null;
   if (quote.documentLines !== undefined) {
     row.document_lines = quote.documentLines;
   } else if ((quote as any).items !== undefined) {
@@ -471,6 +477,8 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
     financialYearId: row.financial_year_id || null,
     cancelReason: row.cancel_reason || null,
     cancelledAt: row.cancelled_at || null,
+    sentAt: row.sent_at || null,
+    sentBy: row.sent_by || null,
     cancelledBy: row.cancelled_by || null,
     rentalStartDate: row.rental_start_date,
     rentalEndDate: row.rental_end_date,
@@ -628,6 +636,8 @@ export function mapBillToRow(bill: Partial<Bill>): Record<string, any> {
   if (bill.financialYearId !== undefined) row.financial_year_id = bill.financialYearId || null;
   if (bill.cancelReason !== undefined) row.cancel_reason = bill.cancelReason || null;
   if (bill.cancelledAt !== undefined) row.cancelled_at = bill.cancelledAt || null;
+  if (bill.sentAt !== undefined) row.sent_at = bill.sentAt || null;
+  if (bill.sentBy !== undefined) row.sent_by = bill.sentBy || null;
   if (bill.cancelledBy !== undefined) row.cancelled_by = bill.cancelledBy || null;
   if (bill.rentalStartDate !== undefined) row.rental_start_date = bill.rentalStartDate;
   if (bill.rentalEndDate !== undefined) {

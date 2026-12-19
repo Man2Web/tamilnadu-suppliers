@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
+import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
+import { isWaitingForOk } from "@/lib/statusLabels";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import store from "@/lib/db/store";
 import {
@@ -55,6 +56,21 @@ export async function POST(req: Request) {
 
     // Track status
     logRecord.status = "WINDOW_OPENED";
+
+    // Sharing counts as sending: a bill stops being a Draft, a quotation is marked as sent.
+    try {
+      const actor = await getActorFromRequestAsync(req);
+      if (documentType === "BILL") {
+        await store.markBillSent(documentId, actor);
+      } else {
+        const quotation = await store.getQuotation(documentId);
+        if (quotation && isWaitingForOk(quotation.status) && !quotation.convertedBillId) {
+          await store.setQuotationStatus(documentId, "SENT", actor);
+        }
+      }
+    } catch (markErr) {
+      console.error("[whatsapp/share] Could not mark as sent:", markErr);
+    }
 
     return NextResponse.json({
       success: true,
