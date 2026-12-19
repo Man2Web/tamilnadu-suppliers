@@ -82,6 +82,7 @@ const MENU: TopItem[] = [
         title: "Stock and purchase",
         links: [
           { name: "Stock Entry", href: "/inventory/stock-entry", anyOf: ["products:edit", "products:write", "stock:adjust"] },
+          { name: "Stock count (all items)", href: "/inventory/stock-count", anyOf: ["products:edit", "products:write", "stock:adjust"] },
           { name: "Stock Availability", href: "/inventory/availability", anyOf: ["inventory:availability"] },
           { name: "Purchase Entry (with photos)", href: "/purchases", anyOf: ["products:view", "products:edit", "inventory:availability"] },
           { name: "Vendor List", href: "/vendors", anyOf: ["products:view", "products:edit", "inventory:availability"] },

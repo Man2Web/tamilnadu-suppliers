@@ -722,6 +722,56 @@ export const modulesStore = {
     return inTransaction((exec) => applyStockMovement(exec, { productId, entryType, quantity, notes, createdBy }));
   },
 
+  /**
+   * Stock count: staff type how many good pieces are in the godown for many items at once.
+   * The difference from what the system shows is saved as a normal Stock in / Stock out entry
+   * (so the stock history stays right). All or nothing: one bad line saves none.
+   */
+  async saveStockCount(input: {
+    counts: { productId: string; counted: number }[];
+    createdBy?: string | null;
+  }): Promise<{ changed: number; unchanged: number; added: number; removed: number }> {
+    const counts = Array.isArray(input.counts) ? input.counts : [];
+    if (counts.length === 0) throw new Error("Type a count for at least one item.");
+    if (counts.length > 5000) throw new Error("Too many items at once. Save in smaller parts.");
+    const seen = new Set<string>();
+    for (const c of counts) {
+      if (!c || typeof c.productId !== "string" || !c.productId) throw new Error("An item in the list is missing. Reload the page and try again.");
+      if (seen.has(c.productId)) throw new Error("The same item is in the list twice. Reload the page and try again.");
+      seen.add(c.productId);
+      const n = typeof c.counted === "number" ? c.counted : Number(String(c.counted ?? "").trim() || NaN);
+      if (!Number.isInteger(n) || n < 0) throw new Error("Counts must be whole numbers, 0 or more.");
+    }
+    return inTransaction(async (exec) => {
+      let changed = 0, unchanged = 0, added = 0, removed = 0;
+      for (const c of counts) {
+        let q = exec.from("products").select("*").eq("id", c.productId);
+        if (typeof q.forUpdate === "function") q = q.forUpdate();
+        const { data: product, error } = await q.maybeSingle();
+        if (error) fail("reading the product", error);
+        if (!product) throw new Error("An item in the list was not found. Reload the page and try again.");
+        const available = num(product.available_quantity);
+        const counted = Number(c.counted);
+        const diff = counted - available;
+        if (diff === 0) {
+          unchanged++;
+          continue;
+        }
+        await applyStockMovement(exec, {
+          productId: c.productId,
+          entryType: diff > 0 ? "STOCK_IN" : "STOCK_OUT",
+          quantity: Math.abs(diff),
+          notes: `Stock count: ${counted} counted in the godown (system showed ${available})`,
+          createdBy: input.createdBy || null,
+        });
+        changed++;
+        if (diff > 0) added += diff;
+        else removed += -diff;
+      }
+      return { changed, unchanged, added, removed };
+    });
+  },
+
   // -------------------------------------------------------------------------
   // E-way bills
   // -------------------------------------------------------------------------

@@ -222,6 +222,10 @@ export default function StockEntryPage() {
             Bought new items with a bill? Enter them in{" "}
             <Link href="/purchases" className="font-semibold underline">Purchase entry</Link>. It adds them to stock for you, so do not add them here again.
           </p>
+          <p className="text-sm text-slate-600 mt-2">
+            Counting many items at once? Use{" "}
+            <Link href="/inventory/stock-count" className="font-semibold text-blue-700 underline">Stock count</Link>: type every count on one page and save once.
+          </p>
         </div>
         <Link
           href="/inventory/availability"

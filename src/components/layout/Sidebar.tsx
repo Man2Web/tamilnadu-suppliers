@@ -69,6 +69,7 @@ const SECTIONS: SideSection[] = [
       { name: "Products", href: "/inventory/products", anyOf: ["products:view"] },
       { name: "Stock availability", href: "/inventory/availability", anyOf: ["inventory:availability"] },
       { name: "Stock entry", href: "/inventory/stock-entry", anyOf: ["products:edit", "products:write", "stock:adjust"] },
+      { name: "Stock count", href: "/inventory/stock-count", anyOf: ["products:edit", "products:write", "stock:adjust"] },
       { name: "Shortage list", href: "/shortages", anyOf: [...BILL_VIEW, "returns:process"] },
       { name: "Regular customer rates", href: "/customers/rates", anyOf: ["customers:view", "customers:edit"] },
     ],
