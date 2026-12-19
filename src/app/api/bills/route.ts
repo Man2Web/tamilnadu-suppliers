@@ -54,9 +54,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Customer details are required" }, { status: 400 });
     }
     // A bill is linked to a quotation only by making it from an OK'd quotation, never from this form.
-    // It also starts as a Draft until it is shared, printed or marked as sent.
+    // It also starts as a Draft until it is shared, printed or marked as sent, and its number always comes from the
+    // company's own series. The company must be switched on, and the advance cannot be more than the bill total.
     const fields = Object.fromEntries(
-      Object.entries(body).filter(([k]) => !["sourceQuotationId", "sentAt", "sentBy"].includes(k))
+      Object.entries(body).filter(([k]) => !["sourceQuotationId", "sentAt", "sentBy", "billNumber"].includes(k))
     );
     const bill = await store.createBill({ ...fields, actor });
     return NextResponse.json(bill, { status: 201 });

@@ -464,13 +464,12 @@ describe("FULL AUDIT LOGS, SESSION MANAGEMENT & REJECTION WORKFLOW VERIFICATION"
     const billDetail = await billDetailRes.json();
     const incident = billDetail.incidents?.[0];
     if (incident) {
-      const incRes = await fetch(`${BASE_URL}/api/bills/${createdBillId}/incidents/${incident.id}`, {
-        method: "POST",
+      // Damage decisions are saved by the bill page's autosave (one place for every change to a bill)
+      const incRes = await fetch(`${BASE_URL}/api/bills/${createdBillId}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json", Cookie: superAdminCookie },
         body: JSON.stringify({
-          action: "ADD_CHARGE",
-          finalApprovedCharge: 800,
-          decisionNotes: "Approved damage charge after inspection",
+          incidentDecisions: [{ id: incident.id, decision: "ADD_CHARGE", amount: 800 }],
         }),
       });
       assert.strictEqual(incRes.status, 200, "Incident resolution should return 200");

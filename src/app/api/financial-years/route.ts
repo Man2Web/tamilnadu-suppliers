@@ -18,24 +18,11 @@ export async function POST(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.financialYearManage]);
   if (denied) return denied;
   try {
-    const body = await req.json();
-    const fy = await modulesStore.createFinancialYear(body);
+    const body = await req.json().catch(() => ({}));
+    // Only these fields: there is no "active" year (bills are numbered in the year of their bill date).
+    const fy = await modulesStore.createFinancialYear({ label: body?.label, startDate: body?.startDate, endDate: body?.endDate });
     return NextResponse.json(fy, { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not create the financial year.") }, { status: 400 });
-  }
-}
-
-// PATCH { action: "deactivate-all" } switches bill numbering back to the company's running number.
-export async function PATCH(req: Request) {
-  const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.financialYearManage]);
-  if (denied) return denied;
-  try {
-    const body = await req.json().catch(() => ({}));
-    if (body.action !== "deactivate-all") return NextResponse.json({ error: "Unknown action." }, { status: 400 });
-    await modulesStore.deactivateFinancialYears();
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
 }

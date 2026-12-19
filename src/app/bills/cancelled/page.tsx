@@ -47,8 +47,8 @@ export default function CancelledBillsPage() {
           Cancelled Bills
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Bills that were cancelled before goods went out, with the reason and who cancelled them. To cancel a bill, open it and press
-          &quot;Cancel Bill&quot;.
+          Bills that were cancelled before goods went out, with the reason and who cancelled them. To cancel a bill, open it, press
+          More options, then Cancel bill.
         </p>
       </div>
 

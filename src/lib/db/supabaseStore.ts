@@ -8,6 +8,7 @@ import { allocateRecordedReturns, applyRecordedReturnsToLines, chargesFromIncide
 import bcrypt from "bcryptjs";
 import { friendlyDbError } from "./friendlyError";
 import crypto from "crypto";
+import { isImportedBill, IMPORTED_BILL_NO_DISPATCH } from "@/lib/excel/importedBill";
 import { getSupabaseAdminClient } from "./supabaseClient";
 import { resolveDbProvider } from "./provider";
 import { postgresExecutor, PostgresExecutor } from "./postgresClient";
@@ -25,6 +26,7 @@ import {
   mapBillFromRow,
   mapBillToRow,
   computeBillOperationalStatus,
+  applyBillOverdue,
   mapPaymentFromRow,
   mapPaymentToRow,
   mapGatePassFromRow,
@@ -77,6 +79,7 @@ import {
   numberToIndianWords,
   round2,
   isInterStateSupply,
+  formatINR,
 } from "../calculations/financial";
 import {
   SUPER_ADMIN_PERMISSIONS,
@@ -85,6 +88,9 @@ import {
   checkUserPermission,
 } from "../types/permissions";
 import { indiaToday, indiaDateIn } from "@/lib/utils/indiaDate";
+import { categoryOrDefault, cleanText, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE, productKey, productLabel } from "@/lib/inventory/productKey";
+import { checkGstin, GST_STATE_CODES } from "@/lib/utils/gstin";
+import { phoneDigits, findCustomerByPhone } from "@/lib/utils/phone";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function toValidUuid(val?: string | null): string {
@@ -92,6 +98,11 @@ export function toValidUuid(val?: string | null): string {
     return String(val).trim();
   }
   return crypto.randomUUID();
+}
+
+/** Text for an exact (case-insensitive) ILIKE match: %, _ and \ are taken literally. */
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 export class SupabaseStore {
@@ -217,6 +228,7 @@ export class SupabaseStore {
 
     const id = data.id || crypto.randomUUID();
     const prefixes = await this.checkNewCompanyPrefixes(data);
+    const gstin = this.checkCompanyGstin(data);
 
     // Address and bank details are left empty when not given: never put made-up details on a bill.
     const newCompany: Company = {
@@ -228,6 +240,7 @@ export class SupabaseStore {
       bankIfsc: String(data.bankIfsc ?? "").trim(),
       bankBranch: String(data.bankBranch ?? "").trim(),
       ...prefixes,
+      gstin,
       nextInvoiceNo: Number(data.nextInvoiceNo || 1),
       nextQuotationNo: Number(data.nextQuotationNo || 1),
       nextGatePassNo: Number(data.nextGatePassNo || 1),
@@ -251,11 +264,14 @@ export class SupabaseStore {
    * A new company needs its own invoice, quotation and gate pass prefixes: blank prefixes, a prefix used twice,
    * or a prefix another company already uses would give two companies the same bill numbers.
    */
-  private async checkNewCompanyPrefixes(data: {
-    invoicePrefix?: unknown;
-    quotationPrefix?: unknown;
-    gatePassPrefix?: unknown;
-  }): Promise<{ invoicePrefix: string; quotationPrefix: string; gatePassPrefix: string }> {
+  private async checkNewCompanyPrefixes(
+    data: {
+      invoicePrefix?: unknown;
+      quotationPrefix?: unknown;
+      gatePassPrefix?: unknown;
+    },
+    excludeCompanyId?: string
+  ): Promise<{ invoicePrefix: string; quotationPrefix: string; gatePassPrefix: string }> {
     const prefixes = {
       invoicePrefix: String(data.invoicePrefix ?? "").trim(),
       quotationPrefix: String(data.quotationPrefix ?? "").trim(),
@@ -271,10 +287,11 @@ export class SupabaseStore {
 
     const { data: rows, error } = await this.supabase
       .from("companies")
-      .select("invoice_prefix, quotation_prefix, gate_pass_prefix");
+      .select("id, invoice_prefix, quotation_prefix, gate_pass_prefix");
     if (error) throw new Error(friendlyDbError("checking company prefixes", error));
     const used = new Set<string>();
     for (const row of rows || []) {
+      if (excludeCompanyId && row.id === excludeCompanyId) continue;
       for (const p of [row.invoice_prefix, row.quotation_prefix, row.gate_pass_prefix]) {
         if (p) used.add(String(p).trim().toUpperCase());
       }
@@ -286,9 +303,54 @@ export class SupabaseStore {
     return prefixes;
   }
 
+  /**
+   * GSTIN of a company: must pass the offline check (format, state code, check digit), and its state code
+   * must be the company's state (33 for Tamil Nadu). A GST registered company must have one.
+   * Returns the cleaned GSTIN ("" when none).
+   */
+  private checkCompanyGstin(data: { gstin?: unknown; gstType?: unknown; state?: unknown; stateCode?: unknown }): string {
+    const gstin = String(data.gstin ?? "").toUpperCase().replace(/\s+/g, "");
+    const registered = data.gstType === "GST" || data.gstType === "GST_REGISTERED";
+    if (!gstin) {
+      if (registered) throw new Error("Type the company's GSTIN (a GST registered company needs one).");
+      return "";
+    }
+    const check = checkGstin(gstin);
+    if (!check.isValid) throw new Error(`GSTIN ${gstin}: ${check.problem || "this is not a valid GSTIN."}`);
+    const typedCode = String(data.stateCode ?? "").trim();
+    const stateName = String(data.state ?? "").trim().toLowerCase();
+    const codeForState = Object.entries(GST_STATE_CODES).find(([, name]) => name.toLowerCase() === stateName)?.[0];
+    const expected = /^\d{2}$/.test(typedCode) ? typedCode : codeForState;
+    if (expected && check.stateCode !== expected) {
+      throw new Error(
+        `GSTIN ${gstin} starts with ${check.stateCode} (${check.stateName}), but the company's state code is ${expected}` +
+          `${GST_STATE_CODES[expected] ? ` (${GST_STATE_CODES[expected]})` : ""}. Check the GSTIN or the state.`
+      );
+    }
+    return gstin;
+  }
+
   async updateCompany(id: string, updates: Partial<Company>, actorRole?: string): Promise<Company> {
     if (actorRole && actorRole !== "SUPER_ADMIN") {
       throw new Error("Forbidden: Only Super Administrator can update issuing companies.");
+    }
+
+    // Same checks as a new company, on the values the company will have after this change.
+    // (Only fields that really change are checked, so an old saved value never blocks an unrelated edit.)
+    const prefixKeys = ["invoicePrefix", "quotationPrefix", "gatePassPrefix"] as const;
+    const gstKeys = ["gstin", "gstType", "state", "stateCode"] as const;
+    if ([...prefixKeys, ...gstKeys].some((k) => k in updates)) {
+      const current = await this.getCompany(id);
+      if (!current) throw new Error("Company not found.");
+      const changed = (k: keyof Company) =>
+        k in updates && String((updates as any)[k] ?? "").trim().toUpperCase() !== String((current as any)[k] ?? "").trim().toUpperCase();
+      const merged = { ...current, ...updates };
+      if (prefixKeys.some(changed)) {
+        updates = { ...updates, ...(await this.checkNewCompanyPrefixes(merged, id)) };
+      }
+      if (gstKeys.some(changed)) {
+        updates = { ...updates, gstin: this.checkCompanyGstin(merged) };
+      }
     }
 
     const row = mapCompanyToRow({ ...updates, updatedAt: new Date().toISOString() });
@@ -341,23 +403,116 @@ export class SupabaseStore {
 
   // ==========================================================================
   // FINANCIAL YEARS (bill numbering restarts every financial year)
+  // There is no "active" year: every bill is numbered in the year of its bill date (see below).
   // ==========================================================================
-  /** The financial year bills are numbered in, or null when none is active (classic numbering). */
-  async getActiveFinancialYear(): Promise<{ id: string; label: string; startDate: string; endDate: string } | null> {
-    const { data, error } = await this.supabase
-      .from("financial_years")
-      .select("*")
-      .eq("is_active", true)
-      .maybeSingle();
-    if (error) {
-      // Before the 20261208 migration is applied the table does not exist: keep classic numbering.
-      if (String(error.code) === "42P01" || /financial_years/.test(String(error.message || ""))) {
-        console.warn("[financial-years] table missing; using classic bill numbering. Apply migration 20261208_menu_modules.sql.");
-        return null;
+  /**
+   * Where a company's bill numbers stand today: the current year's label (null with classic running
+   * numbers), the highest bill number already used, and the number the next bill will get. Uses the same
+   * rules as getNextDocumentNumber, but reads only (nothing is saved, no year is added).
+   */
+  async getNextBillNumberInfo(companyId: string): Promise<{
+    yearLabel: string | null;
+    prefix: string;
+    lastUsed: number;
+    nextNo: number;
+    nextBillNumber: string;
+  }> {
+    const comp = await this.getCompany(companyId);
+    if (!comp) throw new Error("Company not found.");
+    const day = indiaToday();
+    const { data: yearRows, error: yearError } = await this.supabase.from("financial_years").select("*");
+    const years = yearError ? [] : Array.isArray(yearRows) ? yearRows : [];
+    const dateOnly = (v: unknown) => String(v || "").slice(0, 10);
+
+    let yearLabel: string | null = null;
+    let prefix = comp.invoicePrefix || "TNS-";
+    let start = comp.nextInvoiceNo || 1;
+    if (years.length > 0) {
+      const [yy, mm] = day.split("-").map(Number);
+      const startYear = mm >= 4 ? yy : yy - 1;
+      const label = `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+      const fy =
+        years.find((y: any) => dateOnly(y.start_date) <= day && day <= dateOnly(y.end_date)) ||
+        years.find((y: any) => y.label === label);
+      yearLabel = fy ? fy.label : label;
+      prefix = `${comp.invoicePrefix || "TNS-"}${yearLabel}/`;
+      start = 1;
+      if (fy) {
+        const { data: seq } = await this.supabase
+          .from("document_sequences")
+          .select("*")
+          .eq("company_id", comp.id)
+          .eq("financial_year_id", fy.id)
+          .eq("doc_type", "INVOICE")
+          .maybeSingle();
+        if (seq) start = Number(seq.next_no) || 1;
       }
-      throw new Error(friendlyDbError("reading the active financial year", error));
     }
-    return data ? { id: data.id, label: data.label, startDate: data.start_date, endDate: data.end_date } : null;
+
+    const { data: billRows, error: billError } = await this.supabase
+      .from("bills")
+      .select("bill_number")
+      .ilike("bill_number", `${escapeLike(prefix)}%`);
+    if (billError) throw new Error(friendlyDbError("reading the bill numbers", billError));
+    const used = new Set<number>();
+    for (const row of Array.isArray(billRows) ? billRows : []) {
+      const rest = String(row.bill_number || "").slice(prefix.length);
+      if (String(row.bill_number || "").toUpperCase().startsWith(prefix.toUpperCase()) && /^\d+$/.test(rest)) used.add(Number(rest));
+    }
+    const lastUsed = used.size > 0 ? Math.max(...used) : 0;
+    let nextNo = Math.max(1, start);
+    while (used.has(nextNo)) nextNo++;
+    return { yearLabel, prefix, lastUsed, nextNo, nextBillNumber: `${prefix}${String(nextNo).padStart(4, "0")}` };
+  }
+
+  /**
+   * Edit company -> "Next bill number": the number the next bill of the current financial year gets
+   * (or the next running number when years are not used). A number at or below one already used is refused.
+   */
+  async setNextBillNumber(companyId: string, nextNo: number, actorRole?: string) {
+    if (actorRole && actorRole !== "SUPER_ADMIN") {
+      throw new Error("Forbidden: Only Super Administrator can change bill numbers.");
+    }
+    if (!Number.isInteger(nextNo) || nextNo < 1 || nextNo > 999_999) {
+      throw new Error("Type the next bill number as a whole number, 1 or more.");
+    }
+    return this.withTransaction(async (tx) => {
+      const comp = await tx.getCompany(companyId, { forUpdate: Boolean(tx.executorOverride) });
+      if (!comp) throw new Error("Company not found.");
+      const info = await tx.getNextBillNumberInfo(companyId);
+      if (nextNo <= info.lastUsed) {
+        throw new Error(
+          `Bill ${info.prefix}${String(info.lastUsed).padStart(4, "0")} is already made, so the next bill number must be ${info.lastUsed + 1} or more.`
+        );
+      }
+      if (info.yearLabel) {
+        const fy = await tx.getFinancialYearForDate(indiaToday());
+        if (!fy) throw new Error("Could not find the current financial year.");
+        const now = new Date().toISOString();
+        const { data: seq, error: seqError } = await tx.supabase
+          .from("document_sequences")
+          .select("*")
+          .eq("company_id", comp.id)
+          .eq("financial_year_id", fy.id)
+          .eq("doc_type", "INVOICE")
+          .maybeSingle();
+        if (seqError) throw new Error(friendlyDbError("reading the bill number sequence", seqError));
+        const { error: saveError } = seq
+          ? await tx.supabase
+              .from("document_sequences")
+              .update({ next_no: nextNo, updated_at: now })
+              .eq("company_id", comp.id)
+              .eq("financial_year_id", fy.id)
+              .eq("doc_type", "INVOICE")
+          : await tx.supabase
+              .from("document_sequences")
+              .insert({ company_id: comp.id, financial_year_id: fy.id, doc_type: "INVOICE", next_no: nextNo, updated_at: now });
+        if (saveError) throw new Error(friendlyDbError("saving the next bill number", saveError));
+      } else {
+        await tx.updateCompany(comp.id, { nextInvoiceNo: nextNo });
+      }
+      return tx.getNextBillNumberInfo(companyId);
+    });
   }
 
   /**
@@ -580,13 +735,88 @@ export class SupabaseStore {
     return data ? mapProductFromRow(data) : undefined;
   }
 
+  /** The active item with this name and size (same rules as the duplicate check), if there is one. */
+  async findActiveProductByKey(name: unknown, sizeSpec?: unknown, excludeId?: string): Promise<Product | undefined> {
+    const key = productKey(name, sizeSpec);
+    const { data, error } = await this.supabase.from("products").select("*");
+    if (error) throw new Error(friendlyDbError("checking item names", error));
+    const row = (Array.isArray(data) ? data : []).find(
+      (r: any) => r.id !== excludeId && r.is_active !== false && productKey(r.name, r.size_spec) === key
+    );
+    return row ? mapProductFromRow(row) : undefined;
+  }
+
+  /**
+   * Same rules for a new item and an edit: trimmed name and size, "General" when no category is chosen,
+   * unit "Nos" when blank, rates 0 or more, and never two items in use with the same name and size
+   * (items marked "Not in use" are left out of that check).
+   */
+  private async checkProductDetails(details: Partial<Product>, current?: Product): Promise<Partial<Product>> {
+    const out: Partial<Product> = { ...details };
+    if (details.name !== undefined || !current) {
+      const name = cleanText(details.name);
+      if (!name) throw new Error("Type the item name.");
+      if (name.length > 120) throw new Error("The item name is too long.");
+      out.name = name;
+    }
+    if (details.sizeSpec !== undefined) {
+      const size = cleanText(details.sizeSpec);
+      if (size.length > 60) throw new Error("The size is too long.");
+      out.sizeSpec = size || null;
+    }
+    if (details.alias !== undefined) out.alias = cleanText(details.alias) || null;
+    if (details.unit !== undefined || !current) out.unit = cleanText(details.unit) || "Nos";
+    if (details.categoryName !== undefined || !current) {
+      out.categoryName = categoryOrDefault(details.categoryName);
+      // Keep the category link in step with the name (null when the category is not in the list yet)
+      const { data: cats } = await this.supabase.from("categories").select("id, name");
+      const cat = (Array.isArray(cats) ? cats : []).find(
+        (c: any) => cleanText(c.name).toLowerCase() === String(out.categoryName).toLowerCase()
+      );
+      out.categoryId = cat ? cat.id : null;
+    }
+    const money: [keyof Product, string][] = [
+      ["defaultRentalRate", "Rent per day"],
+      ["securityDepositAmount", "Deposit"],
+      ["replacementValue", "Replacement value"],
+    ];
+    for (const [field, label] of money) {
+      const raw = (details as any)[field];
+      if (raw === undefined) continue;
+      const n = raw === null || raw === "" ? 0 : Number(raw);
+      if (!Number.isFinite(n) || n < 0) throw new Error(`${label} must be 0 or more.`);
+      if (n > 10_000_000) throw new Error(`${label} is too big.`);
+      (out as any)[field] = round2(n);
+    }
+    if (details.isActive !== undefined) out.isActive = details.isActive !== false;
+
+    const name = out.name ?? current?.name;
+    const size = out.sizeSpec !== undefined ? out.sizeSpec : current?.sizeSpec;
+    const inUse = out.isActive ?? current?.isActive ?? true;
+    if (inUse !== false) {
+      const clash = await this.findActiveProductByKey(name, size, current?.id);
+      if (clash) {
+        throw new Error(
+          current
+            ? `Another item is already called "${productLabel(clash)}". Change the name or size.`
+            : `"${productLabel(clash)}" is already in the list. Add stock to it in Stock entry instead.`
+        );
+      }
+    }
+    return out;
+  }
+
   async createProduct(data: any): Promise<Product> {
     const id = data.id || crypto.randomUUID();
+    const checked = await this.checkProductDetails(data);
     const totalOwned = Number(data.totalOwnedQuantity || 0);
+    if (!Number.isInteger(totalOwned) || totalOwned < 0) throw new Error("Stock must be a whole number, 0 or more.");
+    if (totalOwned > MAX_STOCK_QUANTITY) throw new Error(MAX_STOCK_QUANTITY_MESSAGE);
     const available = data.availableQuantity !== undefined ? Number(data.availableQuantity) : totalOwned;
 
     const newProduct: Product = {
       ...data,
+      ...checked,
       id,
       sku: data.sku || id,
       totalOwnedQuantity: totalOwned,
@@ -596,9 +826,9 @@ export class SupabaseStore {
       damagedQuantity: Number(data.damagedQuantity || 0),
       missingQuantity: Number(data.missingQuantity || 0),
       maintenanceQuantity: Number(data.maintenanceQuantity || 0),
-      defaultRentalRate: Number(data.defaultRentalRate || 0),
-      securityDepositAmount: Number(data.securityDepositAmount || 0),
-      replacementValue: Number(data.replacementValue || 0),
+      defaultRentalRate: Number(checked.defaultRentalRate || 0),
+      securityDepositAmount: Number(checked.securityDepositAmount || 0),
+      replacementValue: Number(checked.replacementValue || 0),
       isActive: data.isActive !== false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -637,81 +867,68 @@ export class SupabaseStore {
   }
 
   /**
-   * Safe edit for the Products screen / products API. Counts kept by other screens (available,
-   * reserved, rented, missing, maintenance) are never taken from the request. Only total owned and
-   * damaged may change; then available is worked out again from the live (locked) row and each
-   * change is written to inventory_movements. Dispatch and return code keep using updateProduct.
+   * Safe edit for the Products screen / products API: name, size, unit, category, short name, rates and
+   * "Not in use". Stock counts are never taken from the request (a changed total owned / damaged is
+   * refused): stock changes only through Stock entry, Stock count, Purchase entry and bills, so every
+   * change is in the stock history. Dispatch and return code keep using updateProduct.
    */
   async updateProductDetails(id: string, updates: Partial<Product>, actorName?: string | null): Promise<Product> {
     return this.withTransaction(async (tx) => {
       const live = await tx.getProduct(id, { forUpdate: true });
       if (!live) throw new Error("Product not found.");
 
+      // One way to change stock: Stock count / Stock entry / Purchase entry / bills. An edit only changes details.
+      for (const key of ["totalOwnedQuantity", "damagedQuantity"] as const) {
+        const sent = (updates as any)[key];
+        if (sent === undefined || sent === null || sent === "") continue;
+        if (Number(sent) !== Number(live[key] || 0)) {
+          throw new Error("Stock is changed in Stock count or Stock entry, so every change shows in the stock history.");
+        }
+      }
       const details: Partial<Product> = { ...updates };
       for (const key of [
-        "id", "createdAt", "updatedAt", "totalOwnedQuantity", "damagedQuantity", "availableQuantity",
+        "id", "sku", "createdAt", "updatedAt", "totalOwnedQuantity", "damagedQuantity", "availableQuantity",
         "reservedQuantity", "rentedQuantity", "missingQuantity", "maintenanceQuantity",
       ] as const) {
         delete details[key];
       }
-      if (details.name !== undefined && !String(details.name || "").trim()) throw new Error("Product name is required.");
-
-      const count = (value: unknown, current: number, label: string): number => {
-        if (value === undefined || value === null || value === "") return current;
-        const n = Number(value);
-        if (!Number.isInteger(n) || n < 0) throw new Error(`${label} must be a whole number, 0 or more.`);
-        return n;
-      };
-      const ownedBefore = live.totalOwnedQuantity || 0;
-      const damagedBefore = live.damagedQuantity || 0;
-      const owned = count(updates.totalOwnedQuantity, ownedBefore, "Total owned");
-      const damaged = count(updates.damagedQuantity, damagedBefore, "Damaged");
-      if (owned === ownedBefore && damaged === damagedBefore) return tx.updateProduct(live.id, details);
-
-      const tiedUp =
-        (live.reservedQuantity || 0) + (live.rentedQuantity || 0) + damaged +
-        (live.missingQuantity || 0) + (live.maintenanceQuantity || 0);
-      const available = owned - tiedUp;
-      if (available < 0) {
-        throw new Error(`Total owned cannot be less than the pieces out on rent, damaged or missing (${tiedUp}).`);
-      }
-
-      const saved = await tx.updateProduct(live.id, {
-        ...details,
-        totalOwnedQuantity: owned,
-        damagedQuantity: damaged,
-        availableQuantity: available,
-      });
-
-      const tail = `on the Products screen${actorName ? ` by ${actorName}` : ""}. Ready to rent ${live.availableQuantity || 0} → ${available}.`;
-      const moves: { movement_type: string; quantity_change: number; notes: string }[] = [];
-      if (owned !== ownedBefore) {
-        moves.push({ movement_type: "MANUAL_ADJUSTMENT", quantity_change: owned - ownedBefore, notes: `Total owned changed ${ownedBefore} → ${owned} ${tail}` });
-      }
-      if (damaged !== damagedBefore) {
-        moves.push({
-          movement_type: damaged < damagedBefore && owned === ownedBefore ? "REPAIR_RESTORE" : "MANUAL_ADJUSTMENT",
-          quantity_change: damagedBefore - damaged,
-          notes: `Damaged changed ${damagedBefore} → ${damaged} ${tail}`,
-        });
-      }
-      for (const m of moves) {
-        const { error: moveErr } = await tx.supabase.from("inventory_movements").insert({
-          product_id: live.id,
-          reference_type: "PRODUCT_EDIT",
-          reference_id: live.id,
-          balance_after: available,
-          ...m,
-        });
-        if (moveErr) throw new Error(friendlyDbError("saving the stock history", moveErr));
-      }
-      return saved;
+      void actorName;
+      const checked = await tx.checkProductDetails(details, live);
+      return tx.updateProduct(live.id, checked);
     });
   }
 
-  async deleteProduct(id: string): Promise<boolean> {
+  /** True when the item is on any bill, quotation, stock entry, purchase or customer rate. */
+  async productIsUsed(productId: string): Promise<boolean> {
+    for (const table of ["bill_items", "quotation_items", "stock_entries", "customer_rates"]) {
+      const { data, error } = await this.supabase.from(table).select("id").eq("product_id", productId).limit(1);
+      if (error) throw new Error(friendlyDbError("checking where the item is used", error));
+      if (Array.isArray(data) && data.length > 0) return true;
+    }
+    const { data: purchases, error: purchaseError } = await this.supabase.from("purchases").select("items");
+    if (purchaseError) throw new Error(friendlyDbError("checking purchases of the item", purchaseError));
+    return (Array.isArray(purchases) ? purchases : []).some(
+      (p: any) => Array.isArray(p.items) && p.items.some((it: any) => it && it.productId === productId)
+    );
+  }
+
+  /**
+   * Deletes an item only when it was never used. An item on a bill, quotation, stock entry or purchase is
+   * refused: tick "Not in use" on it instead, so old bills and the stock history stay complete.
+   * `discardNewItem` is only for undoing an item that was just added and whose opening stock failed.
+   */
+  async deleteProduct(id: string, options?: { discardNewItem?: boolean }): Promise<boolean> {
     const existing = await this.getProduct(id);
     if (!existing) return false;
+
+    if (options?.discardNewItem) {
+      const { error: entryError } = await this.supabase.from("stock_entries").delete().eq("product_id", existing.id);
+      if (entryError) throw new Error(friendlyDbError("removing the new item's stock entries", entryError));
+    } else if (await this.productIsUsed(existing.id)) {
+      throw new Error(
+        "This item is on bills, quotations, stock entries or purchases, so it cannot be deleted. Edit it and tick \"Not in use\" instead."
+      );
+    }
 
     const { error } = await this.supabase.from("products").delete().eq("id", existing.id);
     if (error) throw new Error(friendlyDbError("deleting product", error));
@@ -741,6 +958,15 @@ export class SupabaseStore {
   }
 
   async createCustomer(data: any): Promise<Customer> {
+    // One phone, one customer: a phone already saved for someone else is refused (same name with another phone is fine)
+    const mobileToSave = data.mobile || data.phone || "";
+    if (phoneDigits(mobileToSave)) {
+      const { data: saved, error: findErr } = await this.supabase.from("customers").select("id, name, mobile, created_at");
+      if (findErr) throw new Error(friendlyDbError("checking the phone number", findErr));
+      const owner = findCustomerByPhone((saved || []) as Array<{ id: string; name: string; mobile: string }>, mobileToSave);
+      if (owner) throw new Error(`This phone number is already saved for ${owner.name}.`);
+    }
+
     const id = data.id || crypto.randomUUID();
     const newCustomer: Customer = {
       ...data,
@@ -790,9 +1016,11 @@ export class SupabaseStore {
   }
 
   /**
-   * Ensures a valid UUID customerId is always resolved and referenced in the database.
-   * If an existing customer matches the phone or name, their UUID is reused.
-   * If the customer does not exist, a customer master record is automatically created in Supabase.
+   * The saved customer a quotation or bill belongs to. The same person means the same phone number (digits only):
+   *  - a customer picked on the screen is kept while the phone typed is still theirs;
+   *  - otherwise the customer saved with this phone is used;
+   *  - otherwise a new customer is saved. A same name with a different phone is a different (new) customer.
+   * If the new customer cannot be saved, this throws, so a bill is never linked to a customer that does not exist.
    */
   async ensureCustomerId(data: {
     customerId?: string;
@@ -802,42 +1030,38 @@ export class SupabaseStore {
     customerGstin?: string | null;
     companyId?: string;
   }): Promise<string> {
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (data.customerId && UUID_REGEX.test(data.customerId)) {
-      return data.customerId;
-    }
-
     const phone = (data.customerPhone || "").trim();
     const name = (data.customerName || "").trim();
+    const digits = phoneDigits(phone);
 
-    // 1. Try finding existing customer by phone
-    if (phone) {
-      const { data: existingByPhone } = await this.supabase
+    // 1. The customer picked on the screen, while the phone typed is still theirs (or one of them has no phone)
+    if (data.customerId) {
+      const { data: picked, error: pickErr } = await this.supabase
         .from("customers")
-        .select("id")
-        .eq("mobile", phone)
-        .limit(1)
+        .select("id, mobile")
+        .eq("id", data.customerId)
         .maybeSingle();
-      if (existingByPhone?.id) return existingByPhone.id;
+      if (pickErr) throw new Error(friendlyDbError("finding the customer", pickErr));
+      const pickedDigits = phoneDigits(picked?.mobile);
+      if (picked?.id && (!digits || !pickedDigits || pickedDigits === digits)) return picked.id;
     }
 
-    // 2. Try finding existing customer by name
-    if (name) {
-      const { data: existingByName } = await this.supabase
+    // 2. The customer already saved with this phone number
+    if (digits) {
+      const { data: saved, error: findErr } = await this.supabase
         .from("customers")
-        .select("id")
-        .ilike("name", name)
-        .limit(1)
-        .maybeSingle();
-      if (existingByName?.id) return existingByName.id;
+        .select("id, mobile, created_at");
+      if (findErr) throw new Error(friendlyDbError("finding the customer", findErr));
+      const owner = findCustomerByPhone(saved || [], phone);
+      if (owner) return owner.id;
     }
 
-    // 3. Auto-create new customer in customers table
+    // 3. A new customer
     const newCustId = crypto.randomUUID();
     const newCustRow = mapCustomerToRow({
       id: newCustId,
       name: name || "Direct Customer",
-      mobile: phone || "0000000000",
+      mobile: phone,
       billingAddress: data.customerAddress || "Tamil Nadu",
       gstin: data.customerGstin || null,
       state: "Tamil Nadu",
@@ -853,12 +1077,9 @@ export class SupabaseStore {
       .select("id")
       .single();
 
-    if (error) {
-      console.warn("Auto-create customer returned notice:", error.message);
-      return newCustId;
-    }
-
-    return inserted?.id || newCustId;
+    if (error) throw new Error(friendlyDbError("saving the new customer", error));
+    if (!inserted?.id) throw new Error("The new customer could not be saved. Please try again.");
+    return inserted.id;
   }
 
   // ==========================================================================
@@ -928,6 +1149,7 @@ export class SupabaseStore {
   private async executeCreateQuotation(data: any): Promise<Quotation> {
     const company = await this.getCompany(data.companyId, { forUpdate: Boolean(this.executorOverride) });
     if (!company) throw new Error("Issuing company required");
+    if (company.isActive === false) throw new Error("This company is switched off.");
     const dateError = getRentalDateError(data.rentalStartDate, data.rentalEndDate);
     if (dateError) throw new Error(dateError); // checked before a quotation number is allocated
 
@@ -1257,6 +1479,20 @@ export class SupabaseStore {
       updates.rentalEndDate ?? existing.rentalEndDate
     );
     if (dateError) throw new Error(dateError);
+
+    // The phone says who the customer is. When it is changed to a phone already saved for a customer, the quotation
+    // moves to that customer. Otherwise it stays as it is; the bill made from it finds or saves the customer by phone.
+    if (
+      !isFinished &&
+      updates.customerPhone !== undefined &&
+      updates.customerId === undefined &&
+      phoneDigits(updates.customerPhone) !== phoneDigits(existing.customerPhone)
+    ) {
+      const { data: saved, error: findErr } = await this.supabase.from("customers").select("id, mobile, created_at");
+      if (findErr) throw new Error(friendlyDbError("finding the customer", findErr));
+      const owner = findCustomerByPhone(saved || [], updates.customerPhone);
+      if (owner) updates = { ...updates, customerId: owner.id };
+    }
 
     const lines = updates.documentLines || updates.items;
     if (Array.isArray(lines)) {
@@ -1591,6 +1827,7 @@ export class SupabaseStore {
       }
     }
 
+    const today = indiaToday();
     return billRows.map((row: any) => {
       const bill = mapBillFromRow(row);
       const billGps = billGpsMap.get(row.id) || [];
@@ -1639,6 +1876,8 @@ export class SupabaseStore {
         incidents: bill.incidents,
         documentLines: bill.documentLines,
       });
+      // Late: to-date passed (India date) and goods still out
+      applyBillOverdue(bill, today);
 
       return bill;
     });
@@ -1696,13 +1935,15 @@ export class SupabaseStore {
     if (this.executorOverride) {
       items = (await this.supabase.from("bill_items").select("*").eq("bill_id", id).order("position", { ascending: true })).data || [];
       branches = (await this.supabase.from("bill_branches").select("*").eq("bill_id", id).order("section_order", { ascending: true })).data || [];
-      payments = (await this.supabase.from("payments").select("*").eq("bill_id", id).eq("is_reversed", false)).data || [];
+      // Taken-back payments are loaded too, so the bill page can show them struck through;
+      // every total leaves them out (recalculateBillFinancials skips isReversed).
+      payments = (await this.supabase.from("payments").select("*").eq("bill_id", id).order("created_at", { ascending: true })).data || [];
       gatePasses = (await this.supabase.from("gate_passes").select("id").eq("bill_id", id)).data || [];
     } else {
       const results = await Promise.all([
         this.supabase.from("bill_items").select("*").eq("bill_id", id).order("position", { ascending: true }),
         this.supabase.from("bill_branches").select("*").eq("bill_id", id).order("section_order", { ascending: true }),
-        this.supabase.from("payments").select("*").eq("bill_id", id).eq("is_reversed", false),
+        this.supabase.from("payments").select("*").eq("bill_id", id).order("created_at", { ascending: true }),
         this.supabase.from("gate_passes").select("id").eq("bill_id", id),
       ]);
       items = results[0].data || [];
@@ -1955,6 +2196,9 @@ export class SupabaseStore {
       }));
     }
 
+    // Late: to-date passed (India date) and goods still out
+    applyBillOverdue(bill);
+
     return bill;
   }
 
@@ -1968,6 +2212,8 @@ export class SupabaseStore {
   private async executeCreateBill(data: any): Promise<Bill> {
     const company = await this.getCompany(data.companyId, { forUpdate: Boolean(this.executorOverride) });
     if (!company) throw new Error("Issuing company required");
+    // A switched-off company makes no new bills. Old bills brought in from Excel keep their own number and are allowed.
+    if (company.isActive === false && !data.billNumber) throw new Error("This company is switched off.");
     const dateError = getRentalDateError(data.rentalStartDate, data.rentalEndDate);
     if (dateError) throw new Error(dateError); // checked before a bill number is allocated
 
@@ -2081,7 +2327,12 @@ export class SupabaseStore {
       isInterState,
     });
 
-    const initialAdvance = Number(data.advancePaid || 0);
+    const initialAdvance = round2(Number(data.advancePaid || 0));
+    if (!Number.isFinite(initialAdvance) || initialAdvance < 0) throw new Error("The advance cannot be less than 0.");
+    // More than the bill total would show money paid that is not owed
+    if (initialAdvance > round2(financials.grandTotal)) {
+      throw new Error(`The advance cannot be more than the bill total ${formatINR(financials.grandTotal)}.`);
+    }
     const balanceDue = Math.max(0, round2(financials.grandTotal - initialAdvance));
 
     const rentalStartDate = data.rentalStartDate || indiaToday();
@@ -2378,7 +2629,7 @@ export class SupabaseStore {
       throw new Error(
         quote.status === "REJECTED"
           ? `The customer said no to quotation ${quote.quotationNumber}. Mark it as OK'd first if they have agreed now.`
-          : `The customer has not OK'd quotation ${quote.quotationNumber} yet. Press "Customer OK'd" first, then make the bill.`
+          : `The customer has not OK'd quotation ${quote.quotationNumber} yet. Press "Customer OK'd" first, then make the bill entry.`
       );
     }
 
@@ -2447,12 +2698,14 @@ export class SupabaseStore {
       ...customData,
     });
 
-    // 5. Update quotation status to CONVERTED
+    // 5. Update quotation status to CONVERTED. The bill's customer is found by the phone on the quotation, so the
+    //    quotation is linked to the same customer as its bill.
     await this.updateQuotation(quoteId, {
       status: "CONVERTED",
       convertedBillId: bill.id,
       convertedBillNumber: bill.billNumber,
       convertedAt: new Date().toISOString(),
+      ...(bill.customerId && bill.customerId !== quote.customerId ? { customerId: bill.customerId } : {}),
     });
 
     // 6. Write required audit records
@@ -2566,13 +2819,43 @@ export class SupabaseStore {
       updates.deliveryDate = d || null;
     }
 
-    const rawLines = payload.documentLines || payload.items;
-    if (Array.isArray(rawLines)) {
+    const sentLines = payload.documentLines || payload.items;
+    if (Array.isArray(sentLines)) {
       // Map previous lines to calculate idempotent stock delta
       const prevLinesMap = new Map<string, any>();
-      for (const pl of (bill.documentLines || [])) {
+      const prevLines: any[] =
+        bill.documentLines && bill.documentLines.length > 0 ? bill.documentLines : (bill.branches || []).flatMap((b) => b.items || []);
+      for (const pl of prevLines) {
         if (pl.id) prevLinesMap.set(pl.id, pl);
-        if (pl.productId) prevLinesMap.set(`prod-${pl.productId}`, pl);
+        if (pl.productId && !prevLinesMap.has(`prod-${pl.productId}`)) prevLinesMap.set(`prod-${pl.productId}`, pl);
+      }
+      // Items, quantities and rates are fixed once the bill is made (the totals come from them): this save keeps
+      // the saved item lines as they are and only takes each line's Note and Pickup place. Text-only note lines
+      // can be added or edited.
+      const usedPrev = new Set<any>();
+      const rawLines: any[] = [];
+      for (const raw of sentLines) {
+        if (!raw || typeof raw !== "object") continue;
+        if (raw.entryType === "note") {
+          rawLines.push(raw);
+          continue;
+        }
+        let prev = raw.id ? prevLinesMap.get(raw.id) : undefined;
+        if (!prev && raw.productId) prev = prevLinesMap.get(`prod-${raw.productId}`);
+        if (!prev || usedPrev.has(prev)) {
+          throw new Error("Items cannot be added or changed here. To change items, cancel this bill and make a new one (only before goods are sent).");
+        }
+        usedPrev.add(prev);
+        rawLines.push({
+          ...prev,
+          notes: typeof raw.notes === "string" ? raw.notes : prev.notes,
+          pickupLocation: typeof raw.pickupLocation === "string" ? raw.pickupLocation : prev.pickupLocation,
+          deliveryLocation: typeof raw.deliveryLocation === "string" ? raw.deliveryLocation : prev.deliveryLocation,
+        });
+      }
+      // An item line left out by the screen is kept, never dropped from the bill
+      for (const pl of prevLines) {
+        if (pl.entryType !== "note" && !usedPrev.has(pl)) rawLines.push({ ...pl });
       }
 
       // Once goods have left on a gate pass, physical return quantities are owned by the formal return recording
@@ -2650,62 +2933,8 @@ export class SupabaseStore {
         totalDamaged += damaged;
         totalMissing += missing;
 
-        // "Charge customer" with no amount typed yet is still undecided, so the bill cannot be finished at ₹0 by mistake
-        const chargeOrPending = (decision: IncidentChargeStatus | undefined, amount: unknown): IncidentChargeStatus =>
-          decision === "ADD_CHARGE" && !(Number(amount) > 0) ? "PENDING_DECISION" : decision || "PENDING_DECISION";
-        const damageDecision: IncidentChargeStatus =
-          damaged > 0
-            ? chargeOrPending(raw.damageChargeDecision, raw.damageChargeAmount)
-            : "NO_CHARGE";
-        const damageAmount =
-          damaged > 0 && damageDecision === "ADD_CHARGE"
-            ? Math.max(0, Number(raw.damageChargeAmount || 0))
-            : 0;
-
-        const missingDecision: IncidentChargeStatus =
-          missing > 0
-            ? chargeOrPending(raw.missingChargeDecision, raw.missingChargeAmount)
-            : "NO_CHARGE";
-        const missingAmount =
-          missing > 0 && missingDecision === "ADD_CHARGE"
-            ? Math.max(0, Number(raw.missingChargeAmount || 0))
-            : 0;
-
-        approvedDamages += damageAmount;
-        approvedMissing += missingAmount;
-
-        if (damaged > 0) {
-          incidents.push({
-            id: `inc-dam-${raw.id || raw.productId}`,
-            billId,
-            productId: raw.productId,
-            productName: raw.itemName || "Rental Product",
-            quantityAffected: damaged,
-            type: "DAMAGED",
-            description: raw.damageNotes || raw.notes || "Damaged during rental",
-            inspectionDate: payload.actualReturnDate || indiaToday(),
-            proposedCharge: Number(raw.damageChargeAmount || 0),
-            finalApprovedCharge: damageAmount,
-            chargeApprovalStatus: damageDecision,
-          });
-        }
-
-        if (missing > 0) {
-          incidents.push({
-            id: `inc-mis-${raw.id || raw.productId}`,
-            billId,
-            productId: raw.productId,
-            productName: raw.itemName || "Rental Product",
-            quantityAffected: missing,
-            type: "MISSING",
-            description: raw.missingNotes || raw.notes || "Missing during rental",
-            inspectionDate: payload.actualReturnDate || indiaToday(),
-            proposedCharge: Number(raw.missingChargeAmount || 0),
-            finalApprovedCharge: missingAmount,
-            chargeApprovalStatus: missingDecision,
-          });
-        }
-
+        // The line "Note" box is the line's own note. It never replaces what was written about damaged or missing pieces.
+        const prevLine = (raw.id && prevLinesMap.get(raw.id)) || (raw.productId && prevLinesMap.get(`prod-${raw.productId}`)) || null;
         verifiedLines.push({
           ...raw,
           quantity: dispatched,
@@ -2714,10 +2943,49 @@ export class SupabaseStore {
           returnedGoodQuantity: returnedGood,
           quantityDamaged: damaged,
           quantityMissing: missing,
-          damageChargeDecision: damageDecision,
-          damageChargeAmount: damageAmount,
-          missingChargeDecision: missingDecision,
-          missingChargeAmount: missingAmount,
+          damageNotes: prevLine?.damageNotes || "",
+          missingNotes: prevLine?.missingNotes || "",
+          damageChargeDecision: "NO_CHARGE",
+          damageChargeAmount: 0,
+          missingChargeDecision: "NO_CHARGE",
+          missingChargeAmount: 0,
+        });
+      }
+
+      // Damaged / missing records are made when the goods come back (one per return, with that day's date).
+      // This save only changes the decision (Charge customer / No charge) and the amount on those records;
+      // it never rebuilds, merges or re-dates them.
+      if (dispatchedBill) {
+        const decisions = new Map<string, { decision?: string; amount?: unknown }>();
+        for (const d of Array.isArray(payload.incidentDecisions) ? payload.incidentDecisions : []) {
+          if (d && typeof d.id === "string") decisions.set(d.id, d);
+        }
+        for (const inc of bill.incidents || []) {
+          const d = decisions.get(inc.id);
+          const next = { ...inc };
+          if (d) {
+            const amount = round2(Math.max(0, Number(d.amount) || 0));
+            if (d.decision === "NO_CHARGE") {
+              next.chargeApprovalStatus = "NO_CHARGE";
+              next.finalApprovedCharge = 0;
+            } else if (d.decision === "ADD_CHARGE") {
+              // "Charge customer" with no amount typed yet is still undecided, so the bill cannot be finished at ₹0 by mistake
+              next.chargeApprovalStatus = amount > 0 ? "ADD_CHARGE" : "PENDING_DECISION";
+              next.proposedCharge = amount;
+              next.finalApprovedCharge = amount > 0 ? amount : 0;
+            } else if (d.decision === "PENDING_DECISION") {
+              next.chargeApprovalStatus = "PENDING_DECISION";
+              next.finalApprovedCharge = 0;
+            }
+          }
+          incidents.push(next);
+        }
+        const charges = chargesFromIncidents(incidents);
+        approvedDamages = charges.damage;
+        approvedMissing = charges.missing;
+        // Show each line's decision from those records
+        applyRecordedReturnsToLines(verifiedLines, recordedByProduct, incidents).forEach((l, i) => {
+          verifiedLines[i] = l;
         });
       }
 
@@ -2757,11 +3025,7 @@ export class SupabaseStore {
         }
       }
       bill.status = updates.status || bill.status;
-
-      if (payload.additionalRentalCharges !== undefined) {
-        bill.additionalRentalCharges = Number(payload.additionalRentalCharges);
-        updates.additionalRentalCharges = bill.additionalRentalCharges;
-      }
+      // Extra days rent is added only through Change bill (worked out from the extra days), never typed here
 
       const payments = bill.payments && bill.payments.length > 0 ? bill.payments : await this.getPayments(billId);
       this.recalculateBillFinancials(bill, payments);
@@ -2778,12 +3042,9 @@ export class SupabaseStore {
       updates.approvedDamageCharges = approvedDamages;
       updates.approvedMissingCharges = approvedMissing;
       updates.incidents = incidents;
-    } else {
-      if (payload.approvedDamageCharges !== undefined) updates.approvedDamageCharges = Number(payload.approvedDamageCharges);
-      if (payload.approvedMissingCharges !== undefined) updates.approvedMissingCharges = Number(payload.approvedMissingCharges);
-      if (payload.additionalRentalCharges !== undefined) updates.additionalRentalCharges = Number(payload.additionalRentalCharges);
-      if (payload.incidents) updates.incidents = payload.incidents;
     }
+    // Damage charges come only from the damaged/missing records (decisions above); a save never replaces those records
+    // or types the totals directly.
 
     const updated = await this.updateBill(billId, updates, actorId);
     // The saved row only knows ISSUED/PAID; the rental stage (goods out, part
@@ -2848,7 +3109,7 @@ export class SupabaseStore {
       );
     if (hasPendingIncidents) {
       throw new Error(
-        "Cannot close bill: One or more damaged/missing incident items have 'Decision Pending'. All decisions must be decided (charged or waived) before closure."
+        "Some damaged or missing goods still need a decision. Under \"Damage charges\" on the bill page, choose Charge customer or No charge for each, then press Finish bill."
       );
     }
 
@@ -2875,36 +3136,24 @@ export class SupabaseStore {
     }
     if (outstandingGoods.length > 0) {
       throw new Error(
-        `Cannot close bill: some dispatched items are not yet accounted for (${outstandingGoods.join(", ")}). Record each as returned, damaged or missing first.`
+        `Some goods are still out (${outstandingGoods.join(", ")}). Record them under "Goods coming back" (came back OK, damaged or missing) first, then press Finish bill.`
       );
     }
 
-    if (bill.balanceDue > 0) {
-      if (!payload.paymentReceivedInFull && !payload.allowOutstandingClose && !payload.forceClose) {
-        throw new Error(
-          `Cannot close bill: Outstanding balance of ₹${bill.balanceDue.toFixed(2)} remains unpaid. Full payment or authorized waiver required.`
-        );
-      }
+    // A security deposit is the customer's money: it must go back before the bill is finished
+    const depositHeld = round2(Number(bill.securityDepositHeld || 0));
+    if (depositHeld > 0.005) {
+      throw new Error(
+        `Give the deposit back first. ${formatINR(depositHeld)} security deposit is held on this bill (Payments → Give deposit back).`
+      );
+    }
 
-      if (payload.paymentReceivedInFull) {
-        const receivedAmt = Number(payload.amountReceived ?? bill.balanceDue);
-        if (receivedAmt < bill.balanceDue && !payload.allowOutstandingClose) {
-          throw new Error(
-            `Cannot close bill: Amount received (₹${receivedAmt.toFixed(2)}) is less than balance due (₹${bill.balanceDue.toFixed(2)}).`
-          );
-        }
-        await this.recordPayment({
-          companyId: bill.companyId,
-          customerId: bill.customerId,
-          billId: bill.id,
-          amount: receivedAmt,
-          paymentMethod: payload.paymentMethod || "CASH",
-          paymentType: "RENTAL_PAYMENT",
-          paymentDate: payload.paymentDate || undefined,
-          notes: payload.paymentNotes || payload.notes || "Final settlement at bill closure",
-          actor: actor || payload.actor,
-        });
-      }
+    // Money is taken in the bill's Payments panel, never here. Only the owner or admin may finish with money still due
+    // (the close route lets allowOutstandingClose / forceClose through for them only).
+    if (bill.balanceDue > 0.005 && !payload.allowOutstandingClose && !payload.forceClose) {
+      throw new Error(
+        `Take the payment first. ${formatINR(bill.balanceDue)} is still to pay on this bill (Payments → Take payment).`
+      );
     }
 
     // The closing note goes to the bill's history (below), not over the bill's own
@@ -2919,14 +3168,13 @@ export class SupabaseStore {
         entityNumber: bill.billNumber,
         customerName: bill.customerName,
         action: "BILL_CLOSED",
-        actionLabel: "Rental Bill Closed",
+        actionLabel: "Bill finished",
         actor: resolvedActor,
         details: {
-          summary: `Rental bill #${bill.billNumber} closed by ${resolvedActor.name} (${resolvedActor.role})`,
-          closureNotes: payload.notes || bill.notes || "Final settlement & closure",
+          summary: `Bill #${bill.billNumber} finished by ${resolvedActor.name} (${resolvedActor.role})`,
+          closureNotes: payload.notes || "Bill finished",
           finalGrandTotal: bill.grandTotal,
-          paymentReceivedInFull: Boolean(payload.paymentReceivedInFull),
-          amountReceived: payload.amountReceived,
+          balanceLeftUnpaid: bill.balanceDue > 0.005 ? bill.balanceDue : 0,
         },
       });
     } catch (auditErr) {
@@ -2958,7 +3206,7 @@ export class SupabaseStore {
       0
     );
     if (dispatched > 0) {
-      throw new Error("Goods have already been dispatched on this bill, so it cannot be cancelled. Record the returns instead.");
+      throw new Error("Goods have already gone out on this bill, so it cannot be cancelled. Record them under \"Goods coming back\" when they return.");
     }
     const received = round2(Number(bill.amountPaid || 0) + Number(bill.advancePaid || 0));
     if (received > 0) {
@@ -3041,11 +3289,11 @@ export class SupabaseStore {
           entityNumber: bill.billNumber,
           customerName: bill.customerName,
           action: "BILL_REOPENED",
-          actionLabel: "Rental Bill Reopened",
+          actionLabel: "Bill opened again",
           actor: resolvedActor,
           details: {
-            summary: `Rental bill #${bill.billNumber} reopened by ${resolvedActor.name} (${resolvedActor.role})`,
-            reason: reason || "Administrative reopening",
+            summary: `Bill #${bill.billNumber} opened again by ${resolvedActor.name} (${resolvedActor.role})`,
+            reason: reason || "Opened again to correct a mistake",
           },
         });
       } catch (auditErr) {
@@ -3128,81 +3376,157 @@ export class SupabaseStore {
     bill.updatedAt = new Date().toISOString();
   }
 
+  /**
+   * "Change bill": move the to-date later and/or add extra days. The extra days rent is worked out here
+   * (every item line: quantity × rate per day × extra days; GST is added on top when the bill has GST),
+   * so the bill page only shows it. With `preview: true` nothing is saved and the changed bill is returned
+   * with `amendPreview`, so the screen can show the amounts before the change is saved.
+   */
   async amendBill(
     billId: string,
-    amendment: { reason: string; changes?: any; [key: string]: any },
+    amendment: { reason?: string; changes?: any; preview?: boolean; [key: string]: any },
     actorId?: any
-  ): Promise<Bill> {
-    const bill = await this.getBill(billId);
-    if (!bill) throw new Error("Bill not found");
+  ): Promise<Bill & { amendPreview?: { extraDays: number; rentPerDay: number; extraRent: number; extraGst: number; newToDate: string | null } }> {
+    if (this.executorOverride || amendment?.preview) {
+      return this.executeAmendBill(billId, amendment, actorId);
+    }
+    return this.withTransaction((txStore) => txStore.executeAmendBill(billId, amendment, actorId));
+  }
+
+  private async executeAmendBill(
+    billId: string,
+    amendment: { reason?: string; changes?: any; preview?: boolean; [key: string]: any },
+    actorId?: any
+  ): Promise<Bill & { amendPreview?: { extraDays: number; rentPerDay: number; extraRent: number; extraGst: number; newToDate: string | null } }> {
+    const preview = Boolean(amendment?.preview);
+    const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) && !preview });
+    if (!bill) throw new Error("Bill not found.");
     if (bill.status === "CLOSED") {
-      throw new Error("Closed bills cannot be edited. Any subsequent adjustments require reopening authorization.");
+      throw new Error("This bill is finished, so it cannot be changed. The owner or admin can open it again first (More options → Open again).");
     }
-    if (amendment.changes?.totalDispatched !== undefined && amendment.changes.totalDispatched !== bill.totalDispatched) {
-      throw new Error("Dispatched quantities cannot be silently modified. Use additional dispatch or return records.");
+    if (bill.status === "CANCELLED") {
+      throw new Error("This bill is cancelled, so it cannot be changed.");
+    }
+    const legacy: any = amendment.changes || {};
+    if (legacy.totalDispatched !== undefined && legacy.totalDispatched !== bill.totalDispatched) {
+      throw new Error("The goods sent cannot be changed here. Use Send goods, or Goods coming back when they return.");
+    }
+    // Extra rent is never typed by hand: it always comes from the extra days
+    if (Number(amendment.additionalCharges) > 0 || legacy.additionalRentalCharges !== undefined || legacy.lateFeeCharges !== undefined) {
+      throw new Error("Extra days rent is worked out from the extra days. Type the new to-date or the extra days only.");
     }
 
-    const actor = this.resolveActor(actorId || amendment.changes?.actor);
+    const actor = this.resolveActor(actorId || legacy.actor);
+    const isDate = (v: string) => {
+      const ms = Date.parse(`${v}T00:00:00Z`);
+      return /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === v;
+    };
+    const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const fromDate = String(bill.rentalStartDate || "").slice(0, 10);
+    const toDateNow = String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10);
 
-    // The "Change bill" panel sends plain fields: a new to-date, extra days and
-    // extra charges to ADD to the bill, and a note. Older callers send `changes`.
-    const c: any = { ...(amendment.changes || {}) };
-    delete c.actor;
-    const extraDays = Math.max(0, Number(amendment.additionalRentalDays) || 0);
-    const extraCharges = Math.max(0, round2(Number(amendment.additionalCharges) || 0));
-    if (amendment.newExpectedReturnDate) c.expectedReturnDate = amendment.newExpectedReturnDate;
+    // Extra days: a whole number, 0 or more
+    let extraDays = 0;
+    const rawDays = amendment.additionalRentalDays;
+    if (rawDays !== undefined && rawDays !== null && String(rawDays).trim() !== "") {
+      const n = Number(rawDays);
+      if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) throw new Error("Extra days must be a whole number, like 1 or 2.");
+      if (n > 366) throw new Error("That is too many extra days. Check the number.");
+      extraDays = n;
+    }
+
+    // New to-date: never before the from-date, and only later than the current to-date (this adds days, it does not remove them)
+    const rawTo = String(amendment.newExpectedReturnDate || legacy.expectedReturnDate || legacy.rentalEndDate || "").trim().slice(0, 10);
+    let newTo = "";
+    if (rawTo && rawTo !== toDateNow) {
+      if (!isDate(rawTo)) throw new Error("Type a correct new to-date.");
+      if (fromDate && rawTo < fromDate) throw new Error(`The new to-date cannot be before the from-date (${fromDate}).`);
+      if (toDateNow && rawTo < toDateNow) {
+        throw new Error(`The new to-date cannot be before the current to-date (${toDateNow}). Change bill only adds extra days.`);
+      }
+      newTo = rawTo;
+    }
+    if (newTo && toDateNow) {
+      const daysFromDate = calculateRentalDays(toDateNow, newTo);
+      if (extraDays > 0 && extraDays !== daysFromDate) {
+        throw new Error(`The new to-date adds ${daysFromDate} day${daysFromDate === 1 ? "" : "s"}, but Extra days says ${extraDays}. Change one of them.`);
+      }
+      extraDays = daysFromDate;
+    } else if (!newTo && extraDays > 0 && toDateNow) {
+      newTo = addDays(toDateNow, extraDays);
+    }
+
+    // Rent for one more day: every item line, quantity × rate per day
+    const lines: any[] =
+      bill.documentLines && bill.documentLines.length > 0 ? bill.documentLines : (bill.branches || []).flatMap((b) => b.items || []);
+    const rentPerDay = round2(
+      lines
+        .filter((l) => (l.entryType || "product") !== "note")
+        .reduce((sum, l) => sum + Math.max(0, Number(l.quantity) || 0) * Math.max(0, Number(l.unitPrice) || 0), 0)
+    );
+    const extraRent = round2(rentPerDay * extraDays);
+    const extraGst = round2((extraRent * billTaxRatePercent(bill)) / 100);
+
+    const changeNote = typeof amendment.notes === "string" ? amendment.notes.trim() : "";
+    if (!newTo && extraDays === 0 && !changeNote && legacy.notes === undefined) {
+      throw new Error("Nothing to change. Choose a new to-date or type the extra days.");
+    }
+    const reason = String(amendment.reason || "").trim();
+    if (!preview && !reason) throw new Error("Please write why you are changing this bill.");
+
+    const c: any = {};
+    if (newTo) {
+      c.expectedReturnDate = newTo;
+      c.previousToDate = toDateNow || null;
+    }
     if (extraDays > 0) {
       c.extraDays = extraDays;
+      // Running total: the bill reads its extra days from the latest change that has this
       c.additionalRentalDays = Number(bill.additionalRentalDays || 0) + extraDays;
+      c.extraDaysRent = extraRent;
+      c.additionalRentalCharges = round2(Number(bill.additionalRentalCharges || 0) + extraRent);
     }
-    if (extraCharges > 0) {
-      c.extraCharges = extraCharges;
-      c.additionalRentalCharges = round2(Number(bill.additionalRentalCharges || 0) + extraCharges);
-    }
-    const changeNote = typeof amendment.notes === "string" ? amendment.notes.trim() : "";
     if (changeNote) c.note = changeNote;
-    if (!c.expectedReturnDate && !c.rentalEndDate && c.additionalRentalCharges === undefined &&
-        c.additionalRentalDays === undefined && c.lateFeeCharges === undefined && c.notes === undefined && !changeNote) {
-      throw new Error("Nothing to change. Enter a new to-date, extra days or extra charges.");
-    }
+    if (legacy.notes !== undefined) c.notes = legacy.notes;
 
     if (!bill.amendments) bill.amendments = [];
     const amendmentRecord: BillAmendment = {
       id: crypto.randomUUID(),
       billId,
       amendmentNumber: bill.amendments.length + 1,
-      reason: amendment.reason || "Authorized rental amendment",
+      reason: reason || "Change bill",
       changes: JSON.parse(JSON.stringify(c)),
       createdAt: new Date().toISOString(),
       authorizedBy: actor.name,
     };
     bill.amendments.push(amendmentRecord);
 
-    if (c.expectedReturnDate) {
-      bill.expectedReturnDate = c.expectedReturnDate;
-      bill.rentalEndDate = c.expectedReturnDate;
-      if (bill.rentalStartDate) {
-        bill.rentalDuration = calculateRentalDays(bill.rentalStartDate, c.expectedReturnDate);
-        bill.rentalDays = bill.rentalDuration;
-      }
-    }
-    if (c.rentalEndDate) {
-      bill.rentalEndDate = c.rentalEndDate;
-      bill.expectedReturnDate = c.rentalEndDate;
-      if (bill.rentalStartDate) {
-        bill.rentalDuration = calculateRentalDays(bill.rentalStartDate, c.rentalEndDate);
-        bill.rentalDays = bill.rentalDuration;
-      }
+    // The rent days on the lines stay as they are; the extra days are their own "Extra days rent" line
+    if (newTo) {
+      bill.expectedReturnDate = newTo;
+      bill.rentalEndDate = newTo;
     }
     if (c.notes !== undefined) bill.notes = c.notes;
     if (c.additionalRentalDays !== undefined) bill.additionalRentalDays = Number(c.additionalRentalDays);
     if (c.additionalRentalCharges !== undefined) bill.additionalRentalCharges = Number(c.additionalRentalCharges);
-    if (c.lateFeeCharges !== undefined) bill.lateFeeCharges = Number(c.lateFeeCharges);
 
     const payments = await this.getPayments(billId);
     this.recalculateBillFinancials(bill, payments);
 
+    if (preview) {
+      bill.amendments.pop();
+      return Object.assign(bill, {
+        amendPreview: { extraDays, rentPerDay, extraRent, extraGst, newToDate: newTo || toDateNow || null },
+      });
+    }
+
     const updatedBill = await this.updateBill(billId, bill, actor);
+
+    // The gate passes carry the return date too (printed for the staff collecting the goods)
+    if (newTo) {
+      const { error: gpErr } = await this.supabase.from("gate_passes").update({ expected_return_date: newTo }).eq("bill_id", billId);
+      if (gpErr) throw new Error(friendlyDbError("updating the return date on the gate pass", gpErr));
+    }
 
     await this.recordAuditLog({
       entityType: "BILL",
@@ -3210,12 +3534,15 @@ export class SupabaseStore {
       entityNumber: bill.billNumber,
       customerName: bill.customerName,
       action: "BILL_AMENDED",
-      actionLabel: `Bill Amended (#${amendmentRecord.amendmentNumber})`,
+      actionLabel: `Bill changed (#${amendmentRecord.amendmentNumber})`,
       actor,
       details: {
-        summary: `Amended bill #${bill.billNumber}: ${amendment.reason}`,
+        summary:
+          `Bill #${bill.billNumber} changed: ${amendmentRecord.reason}` +
+          (newTo ? `. To-date ${toDateNow || "-"} → ${newTo}` : "") +
+          (extraDays > 0 ? `. ${extraDays} extra day${extraDays === 1 ? "" : "s"}, extra days rent ${formatINR(extraRent)}` : ""),
         amendmentNumber: amendmentRecord.amendmentNumber,
-        reason: amendment.reason,
+        reason: amendmentRecord.reason,
         changes: amendmentRecord.changes,
         newValues: {
           grandTotal: bill.grandTotal,
@@ -3330,12 +3657,12 @@ export class SupabaseStore {
   ): Promise<{ bill: Bill; returnRecord: ReturnRecord }> {
     // 1. Lock and re-read bill before validating status
     const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) });
-    if (!bill) throw new Error("Bill not found");
+    if (!bill) throw new Error("Bill not found.");
     if (bill.status === "CLOSED") {
-      throw new Error("Cannot record return for a Closed bill.");
+      throw new Error("This bill is finished, so returned goods cannot be added to it. The owner or admin can open it again first.");
     }
     if (bill.status === "CANCELLED") {
-      throw new Error("Cannot record return for a Cancelled bill.");
+      throw new Error("This bill is cancelled, so no goods can come back on it.");
     }
 
     // 2. Lock company row in deterministic order (Bill -> Company -> GatePass -> Products)
@@ -3346,7 +3673,7 @@ export class SupabaseStore {
 
     // 2. Validate input items
     if (!data.items || !Array.isArray(data.items) || data.items.length === 0) {
-      throw new Error("No items provided for return inspection.");
+      throw new Error("Type how many pieces came back first.");
     }
 
     // 3. Locate existing gate pass(es) for this bill
@@ -3364,7 +3691,7 @@ export class SupabaseStore {
     let allBillGps = gps || [];
     if (allBillGps.length === 0) {
       if (this.executorOverride) {
-        throw new Error(`Cannot record return: No dispatch or gate pass found for Bill #${bill.billNumber}.`);
+        throw new Error(`No goods have been sent on bill ${bill.billNumber} yet, so nothing can come back. Press Send goods first.`);
       } else {
         // Backward-compatible fallback for legacy Supabase mode
         const gp = await this.createGatePass({
@@ -3383,7 +3710,7 @@ export class SupabaseStore {
     if (data.gatePassId) {
       const found = allBillGps.find((gp: any) => gp.id === data.gatePassId);
       if (!found) {
-        throw new Error(`Gate pass ${data.gatePassId} not found or does not belong to Bill #${bill.billNumber}.`);
+        throw new Error(`That gate pass is not on bill ${bill.billNumber}. Open the bill again and retry.`);
       }
     }
 
@@ -3428,14 +3755,15 @@ export class SupabaseStore {
         good = Number(it.goodQuantity ?? it.quantityReturnedGood ?? it.returnedGoodQuantity ?? 0);
       }
 
-      // Check non-negative and finite quantities
-      if (good < 0 || damaged < 0 || missing < 0 || !Number.isFinite(good) || !Number.isFinite(damaged) || !Number.isFinite(missing)) {
-        throw new Error(`Negative or invalid return quantities are rejected for item "${it.itemName || it.productId}".`);
+      const label = it.itemName || "an item";
+      // Pieces are counted in whole numbers, never below 0
+      if (![good, damaged, missing].every((n) => Number.isFinite(n) && Number.isInteger(n) && n >= 0)) {
+        throw new Error(`"${label}": type whole numbers of pieces (0, 1, 2 …), not parts of a piece.`);
       }
 
       const totalReturning = good + damaged + missing;
       if (totalReturning <= 0) {
-        throw new Error(`Return quantity for item "${it.itemName || it.productId}" must be greater than zero.`);
+        throw new Error(`"${label}": type how many came back.`);
       }
 
       // Match against candidate gate-pass items
@@ -3443,25 +3771,36 @@ export class SupabaseStore {
       if (it.gatePassItemId) {
         matchingGp = candidateGpItems.find((gpi: any) => gpi.id === it.gatePassItemId);
         if (!matchingGp) {
-          throw new Error(`Item "${it.itemName || it.productId}" specifies unknown or invalid gate pass item ID "${it.gatePassItemId}".`);
+          throw new Error(`"${label}" was not sent on this bill. Open the bill again and retry.`);
         }
       } else if (it.id && candidateGpItems.some((gpi: any) => gpi.id === it.id)) {
         matchingGp = candidateGpItems.find((gpi: any) => gpi.id === it.id);
       } else if (it.productId) {
-        const matches = candidateGpItems.filter((gpi: any) => gpi.product_id === it.productId);
+        let matches = candidateGpItems.filter((gpi: any) => gpi.product_id === it.productId);
         if (matches.length === 0) {
-          throw new Error(`Item "${it.itemName || it.productId}" does not match any dispatched gate pass line.`);
+          throw new Error(`"${label}" was not sent on this bill, so it cannot come back on it.`);
         }
+        // Sent on two trips: a trip whose pieces are all back cannot take more, so only the open one counts
+        const open = matches.filter(
+          (gpi: any) =>
+            Number(gpi.quantity_dispatched || 0) -
+              Number(gpi.quantity_returned || 0) -
+              Number(gpi.quantity_damaged || 0) -
+              Number(gpi.quantity_missing || 0) >
+            0
+        );
+        if (matches.length > 1 && open.length === 1) matches = open;
         if (matches.length > 1) {
-          throw new Error(`Ambiguous return line for product "${it.itemName || it.productId}": multiple dispatched gate pass lines match. Please provide gatePassItemId.`);
+          throw new Error(`"${label}" went out on more than one trip. Record it in "Goods coming back" on the bill page, one row per trip.`);
         }
         matchingGp = matches[0];
       } else {
-        throw new Error(`Return line "${it.itemName || "unknown"}" missing valid product ID or gate pass item ID.`);
+        throw new Error(`"${label}" was not sent on this bill, so it cannot come back on it.`);
       }
 
       resolvedLines.push({
-        it,
+        // The item is the one that went out on that gate pass line, whatever the request says
+        it: { ...it, productId: matchingGp.product_id || null, itemName: it.itemName || matchingGp.item_name },
         matchingGpItem: matchingGp,
         good,
         damaged,
@@ -3471,16 +3810,34 @@ export class SupabaseStore {
     }
 
     if (resolvedLines.length === 0) {
-      throw new Error("No valid returnable item lines found in return payload.");
+      throw new Error("Type how many pieces came back first.");
     }
 
     // Verify all return lines belong to a single gate pass (a Return header represents one gate pass receipt)
     const referencedGpIds = Array.from(new Set(resolvedLines.map((rl) => rl.matchingGpItem.gate_pass_id)));
     if (referencedGpIds.length > 1) {
-      throw new Error(`Return lines span multiple gate passes (${referencedGpIds.join(", ")}). Please submit separate return records per gate pass.`);
+      throw new Error("These goods went out on different trips. Save each trip's goods separately (the Goods coming back table does this for you).");
     }
     const gatePassId = referencedGpIds[0];
     const gatePass = allBillGps.find((gp: any) => gp.id === gatePassId);
+
+    // Return date: a real date, not before the goods went out on that trip and not after today (India time)
+    const todayIndia = indiaToday();
+    const returnDate = String(data.returnDate || todayIndia).trim().slice(0, 10);
+    {
+      const ms = Date.parse(`${returnDate}T00:00:00Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(returnDate) || !Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== returnDate) {
+        throw new Error("Type a correct date for when the goods came back.");
+      }
+      if (returnDate > todayIndia) {
+        throw new Error("The date goods came back cannot be after today.");
+      }
+      const sentAt = gatePass?.dispatch_date || gatePass?.created_at;
+      const sentOn = sentAt ? indiaToday(new Date(sentAt)) : "";
+      if (sentOn && returnDate < sentOn) {
+        throw new Error(`The date goods came back cannot be before they were sent (${sentOn}).`);
+      }
+    }
 
     // 6. Aggregate good + damaged + missing per gate-pass item before validating against outstanding quantity
     const aggregationMap = new Map<string, { matchingGpItem: any; totalReturning: number }>();
@@ -3502,7 +3859,9 @@ export class SupabaseStore {
 
       if (totalReturning > outstanding) {
         throw new Error(
-          `Over-return rejected: requested return of ${totalReturning} units for "${matchingGpItem.item_name}" exceeds outstanding dispatched quantity of ${outstanding}.`
+          outstanding > 0
+            ? `"${matchingGpItem.item_name}": only ${outstanding} still out, but ${totalReturning} were typed. Check the numbers.`
+            : `"${matchingGpItem.item_name}": all pieces sent are already back.`
         );
       }
     }
@@ -3515,7 +3874,7 @@ export class SupabaseStore {
     for (const pId of uniqueProductIds) {
       const prod = await this.getProduct(pId, { forUpdate: Boolean(this.executorOverride) });
       if (!prod) {
-        throw new Error(`Product ${pId} not found for return inspection.`);
+        throw new Error("One of these items is no longer in the item list, so its stock cannot be updated. Ask the owner to check the item list.");
       }
       productMap.set(pId, prod);
     }
@@ -3523,7 +3882,6 @@ export class SupabaseStore {
     // 8. Generate Return Header Details
     const returnNumber = data.returnNumber || (await this.nextDailyNumber("returns", "return_number", "RET"));
     const retId = (data.id && typeof data.id === "string" && data.id.trim()) ? data.id.trim() : toValidUuid(data.id);
-    const returnDate = data.returnDate || indiaToday();
     const actor = this.resolveActor(actorId || data.actor);
 
     let newGoodTotal = 0;
@@ -3899,15 +4257,35 @@ export class SupabaseStore {
 
   async recordPayment(data: any): Promise<Payment> {
     const id = data.id || crypto.randomUUID();
-    const paymentNumber = data.paymentNumber || (await this.nextDailyNumber("payments", "payment_number", "RCPT"));
 
     let customerId = data.customerId;
     let customerName = data.customerName;
     let companyId = data.companyId;
-    const paymentType = data.paymentType || "RENTAL_PAYMENT";
+    const paymentType = String(data.paymentType || "RENTAL_PAYMENT").toUpperCase();
+    if (!["RENTAL_PAYMENT", "ADVANCE", "SECURITY_DEPOSIT", "DEPOSIT_REFUND", "DAMAGE_SETTLEMENT"].includes(paymentType)) {
+      throw new Error("Choose what the money is for: Rent, Advance, Security deposit or Damage charges.");
+    }
     const amount = round2(Number(data.amount || 0));
     if (!Number.isFinite(amount) || amount <= 0) throw new Error("Type an amount more than ₹0.");
-    if (data.billId) {
+
+    // A real date, not in the future and not before 2020 (a typing mistake otherwise)
+    const today = indiaToday();
+    let paymentDate = today;
+    if (data.paymentDate !== undefined && data.paymentDate !== null && String(data.paymentDate).trim() !== "") {
+      const d = String(data.paymentDate).trim().slice(0, 10);
+      const ms = Date.parse(`${d}T00:00:00Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== d) {
+        throw new Error("Type a correct payment date.");
+      }
+      if (d > today) throw new Error("The payment date cannot be in the future. Check the date.");
+      // Old records brought in by "Import old records" can be older (set only by the importer, never from a screen)
+      if (d < "2020-01-01" && data.historicalImport !== true) throw new Error("The payment date is too old. Check the date.");
+      paymentDate = d;
+    }
+
+    // Money is always taken against a bill, so it shows on that bill and in its history
+    if (!data.billId) throw new Error("Open the bill and take the payment there (Payments → Take payment).");
+    {
       const b = await this.getBill(data.billId);
       if (!b) throw new Error("Bill not found.");
       if (b.status === "CANCELLED") throw new Error("This bill is cancelled, so no money can be taken on it.");
@@ -3917,13 +4295,25 @@ export class SupabaseStore {
       if (paymentType === "DEPOSIT_REFUND") {
         const held = round2(Number(b.securityDepositHeld || 0));
         if (held <= 0) throw new Error("No security deposit is held on this bill, so there is nothing to give back.");
-        if (amount > held + 0.005) throw new Error(`Only ${held.toFixed(2)} rupees of deposit is held on this bill. Give back that much or less.`);
+        if (amount > held + 0.005) throw new Error(`Only ${formatINR(held)} deposit is held on this bill. Give back that much or less.`);
+      }
+      // Rent, advance and damage charges can never be more than what is left to pay (a deposit is kept apart, so it has no limit)
+      if (paymentType === "RENTAL_PAYMENT" || paymentType === "ADVANCE" || paymentType === "DAMAGE_SETTLEMENT") {
+        const balance = Math.max(0, round2(Number(b.balanceDue || 0)));
+        if (amount > balance + 0.005) {
+          throw new Error(
+            balance > 0
+              ? `The balance is only ${formatINR(balance)}. Type that much or less.`
+              : `The balance is only ${formatINR(0)}. Nothing is left to pay on this bill.`
+          );
+        }
       }
       customerId = customerId || b.customerId;
       customerName = customerName || b.customerName;
       companyId = companyId || b.companyId;
     }
 
+    const paymentNumber = data.paymentNumber || (await this.nextDailyNumber("payments", "payment_number", "RCPT"));
     const paymentMethod = data.paymentMethod || "CASH";
     const newPayment: Payment = {
       ...data,
@@ -3935,7 +4325,7 @@ export class SupabaseStore {
       paymentType,
       paymentMethod,
       amount,
-      paymentDate: data.paymentDate || indiaToday(),
+      paymentDate,
       isReversed: false,
       createdAt: new Date().toISOString(),
     };
@@ -4162,26 +4552,67 @@ export class SupabaseStore {
       if (!bill) throw new Error(`Bill ${data.billId} not found`);
 
       if (bill.status === "CANCELLED") {
-        throw new Error(`Bill #${bill.billNumber} is cancelled and cannot be dispatched.`);
+        throw new Error(`Bill ${bill.billNumber} is cancelled, so no goods can go out on it.`);
       }
       if (bill.status === "CLOSED") {
-        throw new Error(`Bill #${bill.billNumber} is finished. Open it again first if more goods must go out.`);
+        throw new Error(`Bill ${bill.billNumber} is finished. The owner or admin can open it again first if more goods must go out.`);
+      }
+      // An old bill brought in with Import old records: its goods went out and came back long ago
+      if (isImportedBill(bill)) {
+        throw new Error(IMPORTED_BILL_NO_DISPATCH);
       }
 
+      // Goods can go out in more than one trip, but never more of an item than the bill has:
+      // each trip may send at most (quantity on the bill − already sent on earlier trips).
+      const ordered = new Map<string, { name: string; qty: number }>();
+      const billLines: any[] =
+        bill.documentLines && bill.documentLines.length > 0 ? bill.documentLines : (bill.branches || []).flatMap((b) => b.items || []);
+      for (const l of billLines) {
+        if (l.entryType === "note" || !l.productId) continue;
+        const cur = ordered.get(l.productId) || { name: l.itemName || "Item", qty: 0 };
+        cur.qty += Math.max(0, Number(l.quantity) || 0);
+        ordered.set(l.productId, cur);
+      }
+      const alreadySent = new Map<string, number>();
       const existingGps = await this.getGatePassesByBillId(data.billId);
-      if (existingGps && existingGps.length > 0) {
-        const actor = this.resolveActor(data.actor);
-        const role = String(actor.role || "").toUpperCase();
-        const isElevated = role === "ADMIN" || role === "SUPER_ADMIN" || role === "OWNER";
-        const isExplicitTrue = data.allowAdditionalDispatch === true;
-
-        if (!isExplicitTrue || !isElevated) {
-          const firstGpNum = existingGps[0].gatePassNumber || (existingGps[0] as any).gate_pass_number || existingGps[0].id;
+      for (const gp of existingGps || []) {
+        for (const gi of gp.items || []) {
+          if (!gi.productId) continue;
+          alreadySent.set(gi.productId, (alreadySent.get(gi.productId) || 0) + Number(gi.quantityDispatched || 0));
+        }
+      }
+      const requested = new Map<string, number>();
+      const cleanItems: any[] = [];
+      for (const it of Array.isArray(data.items) ? data.items : []) {
+        if (!it || it.entryType === "note") continue;
+        const raw = it.quantityDispatched ?? it.quantity;
+        const q = Number(raw);
+        if (!Number.isFinite(q) || !Number.isInteger(q) || q < 0) {
+          throw new Error(`"${it.itemName || "Item"}": type a whole number of pieces to send (0, 1, 2 …).`);
+        }
+        if (q === 0) continue;
+        if (!it.productId || !ordered.has(it.productId)) {
+          throw new Error(`"${it.itemName || "Item"}" is not on this bill, so it cannot be sent on it.`);
+        }
+        requested.set(it.productId, (requested.get(it.productId) || 0) + q);
+        cleanItems.push({ ...it, quantityDispatched: q, quantity: q });
+      }
+      for (const [pid, q] of requested) {
+        const o = ordered.get(pid)!;
+        const left = Math.max(0, o.qty - (alreadySent.get(pid) || 0));
+        if (q > left) {
           throw new Error(
-            `Bill #${bill.billNumber} has already been dispatched under Gate Pass ${firstGpNum}. Duplicate dispatch rejected. Additional dispatches require ADMIN or OWNER authorization with explicit allowAdditionalDispatch flag.`
+            left > 0
+              ? `You can send at most ${left} more ${o.name} on this bill (the bill has ${o.qty}, ${o.qty - left} already sent).`
+              : `All ${o.qty} ${o.name} on this bill have already been sent.`
           );
         }
       }
+      if (cleanItems.length === 0) {
+        const anyLeft = Array.from(ordered.entries()).some(([pid, o]) => o.qty - (alreadySent.get(pid) || 0) > 0);
+        throw new Error(anyLeft ? "Type how many pieces to send first." : "All the goods on this bill have already been sent.");
+      }
+      data = { ...data, items: cleanItems };
     }
 
     // 2. Lock company row and generate unique gate pass number
@@ -4237,15 +4668,16 @@ export class SupabaseStore {
     const shortfallReason = String(data.stockShortfallReason || "").trim() || "Dispatched beyond recorded stock";
     if (data.items && Array.isArray(data.items) && data.items.length > 0) {
       for (const it of data.items) {
-        const qty = Number(it.quantityDispatched || it.quantity || 1);
-        if (qty <= 0) continue;
+        const qty = Number(it.quantityDispatched ?? it.quantity ?? 0);
+        if (!Number.isFinite(qty) || qty <= 0) continue;
+        if (!Number.isInteger(qty)) throw new Error(`"${it.itemName || "Item"}": type a whole number of pieces to send.`);
         const gpItemId = toValidUuid(it.id);
 
         if (it.productId) {
           // 3a. Lock product row and re-read stock quantities
           const prod = await this.getProduct(it.productId, { forUpdate: Boolean(this.executorOverride) });
           if (!prod) {
-            throw new Error(`Product ${it.productId} not found for dispatch.`);
+            throw new Error(`"${it.itemName || "An item"}" is no longer in the item list, so it cannot be sent. Ask the owner to check the item list.`);
           }
 
           // 3b. Guard against insufficient stock (prevent negative stock). When the recorded availability is wrong or zero the goods still
@@ -4462,30 +4894,31 @@ export class SupabaseStore {
 
   async getUserByUsernameOrEmail(identifier: string, includeSensitive = false): Promise<User | undefined> {
     const trimmed = identifier.trim().toLowerCase();
+    if (!trimmed) return undefined;
+    // A bare username also matches the login email a username-only account gets (<username>@tamilnadusuppliers.com).
     const emailToSearch = trimmed.includes("@") ? trimmed : `${trimmed}@tamilnadusuppliers.com`;
 
-    let { data, error } = await this.supabase
+    // Exact matches only (case does not matter); never "starts with", so "adm" can never open "administrator".
+    const { data: byEmail, error } = await this.supabase
       .from("users")
       .select("*")
-      .eq("email", emailToSearch)
+      .ilike("email", escapeLike(emailToSearch))
+      .limit(1)
       .maybeSingle();
+    if (error) throw new Error(friendlyDbError("fetching user", error));
+    let data = byEmail;
 
     if (!data && !trimmed.includes("@")) {
-      // exact username match first, then the legacy "starts with" lookup
-      const byUsername = await this.supabase.from("users").select("*").ilike("username", trimmed).limit(1).maybeSingle();
+      const byUsername = await this.supabase
+        .from("users")
+        .select("*")
+        .ilike("username", escapeLike(trimmed))
+        .limit(1)
+        .maybeSingle();
+      if (byUsername.error) throw new Error(friendlyDbError("fetching user", byUsername.error));
       data = byUsername.data;
     }
 
-    if (!data && !trimmed.includes("@")) {
-      const res = await this.supabase
-        .from("users")
-        .select("*")
-        .ilike("email", `${trimmed}%`)
-        .maybeSingle();
-      data = res.data;
-    }
-
-    if (error) throw new Error(friendlyDbError("fetching user", error));
     return data ? mapUserFromRow(data, includeSensitive) : undefined;
   }
 
@@ -4504,7 +4937,9 @@ export class SupabaseStore {
     if (data.role !== undefined && !["SUPER_ADMIN", "ADMIN", "BILLING", "EMPLOYEE"].includes(data.role)) {
       throw new Error("Role must be SUPER_ADMIN, ADMIN, BILLING or EMPLOYEE.");
     }
-    if (!data.passwordHash && (typeof data.password !== "string" || data.password.length < 6)) {
+    // Spaces before and after are dropped, the same as at sign-in, so the typed password always works.
+    const plainPassword = typeof data.password === "string" ? data.password.trim() : "";
+    if (!data.passwordHash && plainPassword.length < 6) {
       throw new Error("Password must be at least 6 characters.");
     }
     // A username-only account uses its username as the login email (the page allows email OR username)
@@ -4513,14 +4948,14 @@ export class SupabaseStore {
     const loginUsername = usernameInput || emailInput.split("@")[0];
     const sameEmail = await this.supabase.from("users").select("id").eq("email", loginEmail).limit(1).maybeSingle();
     const sameUsername = loginUsername
-      ? await this.supabase.from("users").select("id").ilike("username", loginUsername).limit(1).maybeSingle()
+      ? await this.supabase.from("users").select("id").ilike("username", escapeLike(loginUsername)).limit(1).maybeSingle()
       : { data: null };
     if (sameEmail.data || sameUsername.data) {
       throw new Error("An account with this email or username already exists.");
     }
 
     const id = data.id || crypto.randomUUID();
-    const passwordHash = data.password ? await bcrypt.hash(data.password, 10) : data.passwordHash;
+    const passwordHash = plainPassword ? await bcrypt.hash(plainPassword, 10) : data.passwordHash;
 
     const defaultPerms = data.role === "ADMIN"
       ? ADMIN_PRESET_PERMISSIONS
@@ -4580,8 +5015,15 @@ export class SupabaseStore {
       clean.name = name;
     }
     if (clean.email !== undefined) {
-      const email = String(clean.email ?? "").trim().toLowerCase();
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email address is not valid.");
+      let email = String(clean.email ?? "").trim().toLowerCase();
+      if (!email) {
+        // Email left blank: like a new username-only account, the login email is <username>@tamilnadusuppliers.com
+        const typed = String(clean.username ?? "").trim().toLowerCase();
+        const uname = typed || (await this.getUser(id))?.username || "";
+        if (!uname) throw new Error("Type an email or a username.");
+        email = `${uname}@tamilnadusuppliers.com`;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email address is not valid.");
       clean.email = email;
     }
     if (clean.username !== undefined && clean.username !== null) {
@@ -4599,11 +5041,13 @@ export class SupabaseStore {
 
     // A new password typed on the Edit Account page: same rule as createUser, stored only as a bcrypt hash,
     // and the person must choose their own password at the next sign-in.
+    let passwordReset = false;
     if (password !== undefined && password !== null && password !== "") {
       const plain = typeof password === "string" ? password.trim() : "";
       if (plain.length < 6) throw new Error("Password must be at least 6 characters.");
       clean.passwordHash = await bcrypt.hash(plain, 10);
       clean.mustChangePassword = true;
+      passwordReset = true;
     }
 
     await this.assertActiveSuperAdminRemains(id, clean);
@@ -4619,7 +5063,43 @@ export class SupabaseStore {
       .single();
 
     if (error) throw new Error(friendlyDbError("updating user", error));
+    if (passwordReset) await this.endUserSessions(id, "Password reset by the Super Admin");
     return mapUserFromRow(updated, false);
+  }
+
+  /**
+   * Signs a person out everywhere (their open sessions stop working at once), e.g. after the Super Admin
+   * resets their password: they must sign in again with the new password and then choose their own.
+   */
+  private async endUserSessions(userId: string, reason: string): Promise<void> {
+    const { error } = await this.supabase
+      .from("sessions")
+      .update({ status: "REJECTED", rejected_at: new Date().toISOString(), rejected_by: reason })
+      .eq("user_id", userId)
+      .eq("status", "ACTIVE");
+    if (error) throw new Error(friendlyDbError("signing the person out", error));
+  }
+
+  /** True when the person has made or changed bills, quotations or payments (seen in the history). */
+  private async userHasRecords(user: User): Promise<boolean> {
+    for (const table of ["bills", "quotations", "payments"]) {
+      const { data, error } = await this.supabase.from(table).select("id").eq("created_by", user.id).limit(1);
+      if (error) throw new Error(friendlyDbError("checking the person's records", error));
+      if (Array.isArray(data) && data.length > 0) return true;
+    }
+    const lookups: [string, string][] = [["actor_id", user.id]];
+    if (user.username) lookups.push(["actor_username", user.username]);
+    for (const [column, value] of lookups) {
+      const { data, error } = await this.supabase
+        .from("audit_logs")
+        .select("id")
+        .eq(column, value)
+        .in("entity_type", ["BILL", "QUOTATION", "PAYMENT"])
+        .limit(1);
+      if (error) throw new Error(friendlyDbError("checking the person's records", error));
+      if (Array.isArray(data) && data.length > 0) return true;
+    }
+    return false;
   }
 
   /** My Account: a signed-in person may change only their own name, phone, email and username. */
@@ -4660,8 +5140,13 @@ export class SupabaseStore {
     }
 
     const user = await this.getUser(id);
-    if (user?.role === "SUPER_ADMIN") {
+    if (!user) throw new Error("Account not found.");
+    if (user.role === "SUPER_ADMIN") {
       throw new Error("Forbidden: The Super Administrator account cannot be deleted.");
+    }
+    // Their name must stay on the bills, quotations and payments they made.
+    if (await this.userHasRecords(user)) {
+      throw new Error(`${user.name} has made bills, quotations or payments, so the account cannot be deleted. Switch the account off instead.`);
     }
 
     const { error } = await this.supabase.from("users").delete().eq("id", id);
@@ -4672,10 +5157,8 @@ export class SupabaseStore {
   async toggleUserStatus(id: string, actorRole?: string): Promise<User> {
     const user = await this.getUser(id);
     if (!user) throw new Error("User not found");
-    if (user.role === "SUPER_ADMIN") {
-      throw new Error("Forbidden: Super Administrator account status cannot be deactivated.");
-    }
-
+    // Same rule as Edit account: a Super Admin may be switched off, but never the last active one
+    // (updateUser -> assertActiveSuperAdminRemains refuses that).
     const newStatus = user.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     return this.updateUser(id, { status: newStatus }, actorRole);
   }
@@ -4685,10 +5168,11 @@ export class SupabaseStore {
       throw new Error("Forbidden: Only Super Administrator can reset user passwords.");
     }
 
+    // updateUser hashes the trimmed password, asks for a new one at the next sign-in and signs the person out
+    // everywhere, so a session opened with the old password stops working at once.
     const pw = String(newPassword || "").trim();
     if (pw.length < 6) throw new Error("Password must be at least 6 characters.");
-    const passwordHash = await bcrypt.hash(pw, 10);
-    await this.updateUser(id, { passwordHash, mustChangePassword: true }, actorRole);
+    await this.updateUser(id, { password: pw }, actorRole);
     return true;
   }
 

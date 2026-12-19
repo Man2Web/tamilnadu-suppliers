@@ -8,24 +8,30 @@ import { Camera, Loader2, PackagePlus, Plus, Search, ShoppingCart, Trash2, Truck
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { formatINR } from "@/lib/calculations/financial";
+import { vendorNameKey } from "@/lib/books/payables";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
 import type { Product } from "@/lib/types";
 import type { Purchase, Vendor } from "@/lib/types/modules";
 
-type Row = { key: string; productId: string; itemName: string; quantity: string; rate: string; gstRate: string };
+/** gstTouched: GST % picked by hand, so a vendor change does not reset it. */
+type Row = { key: string; productId: string; itemName: string; quantity: string; rate: string; gstRate: string; gstTouched?: boolean };
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const todayLocal = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD in the user's time zone
 const formatDate = (d: string) =>
   d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
-const blankRow = (key: string): Row => ({ key, productId: "", itemName: "", quantity: "", rate: "", gstRate: "18" });
+/** A vendor without a GSTIN charges no GST, so items start at 0%; with a GSTIN they start at 18%. */
+const gstDefault = (gstin: string) => (gstin.trim().length === 15 ? "18" : "0");
+const blankRow = (key: string, gstRate = "0"): Row => ({ key, productId: "", itemName: "", quantity: "", rate: "", gstRate });
 let rowSeq = 0;
 /** Only call from event handlers (not while rendering). */
-const newRow = (): Row => blankRow(`r${++rowSeq}`);
+const newRow = (gstRate = "0"): Row => blankRow(`r${++rowSeq}`, gstRate);
 const EMPTY_FORM = {
   vendorId: "",
   vendorName: "",
+  /** The vendor is not in the vendor list: the name is typed. */
+  typedVendor: false,
   vendorGstin: "",
   vendorInvoiceNumber: "",
   purchaseDate: "",
@@ -72,6 +78,10 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
   const [rows, setRows] = useState<Row[]>([blankRow("r0")]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [stockBusy, setStockBusy] = useState(false);
+  /** Correcting a saved purchase: vendor, vendor bill no., date and notes. */
+  const [edit, setEdit] = useState<null | { vendorId: string; vendorName: string; typedVendor: boolean; vendorInvoiceNumber: string; purchaseDate: string; notes: string }>(null);
+  const [editSaving, setEditSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,7 +158,9 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
     const other = round2(Math.max(0, Number(form.otherCharges) || 0));
     return { subtotal, gstAmount, other, total: round2(subtotal + gstAmount + other), count: lines.length };
   }, [rows, form.otherCharges]);
-  const hasCatalogItems = rows.some((r) => r.productId && Number(r.quantity) > 0);
+  const hasStockItems = rows.some((r) => r.productId && Number(r.quantity) > 0);
+  /** The active vendor in the list with this name (any case, extra spaces ignored). */
+  const vendorNamed = (name: string) => (vendorNameKey(name) ? vendors.find((v) => v.isActive && vendorNameKey(v.name) === vendorNameKey(name)) : undefined);
 
   const openNew = () => {
     setForm({ ...EMPTY_FORM, purchaseDate: todayLocal() });
@@ -158,6 +170,8 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
   };
 
   const updateRow = (key: string, patch: Partial<Row>) => setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  /** Rows whose GST % was not picked by hand follow the vendor: 18% with a GSTIN, else 0%. */
+  const applyGstDefault = (gstin: string) => setRows((prev) => prev.map((r) => (r.gstTouched ? r : { ...r, gstRate: gstDefault(gstin) })));
 
   const chooseProduct = (row: Row, productId: string) => {
     const previous = productById.get(row.productId);
@@ -168,15 +182,25 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
 
   const chooseVendor = (vendorId: string) => {
     const v = vendors.find((x) => x.id === vendorId);
-    setForm((f) => ({ ...f, vendorId, vendorName: v ? v.name : "", vendorGstin: v ? v.gstin || "" : f.vendorGstin }));
+    const gstin = v ? v.gstin || "" : form.vendorGstin;
+    setForm((f) => ({ ...f, vendorId, typedVendor: false, vendorName: v ? v.name : "", vendorGstin: gstin }));
+    applyGstDefault(gstin);
+  };
+
+  /** "Not in the list": use the typed name. A name that is in the list picks that vendor instead. */
+  const typeVendor = (typed: string) => {
+    const match = vendorNamed(typed);
+    if (match) return chooseVendor(match.id);
+    setForm((f) => ({ ...f, vendorId: "", typedVendor: true, vendorName: typed }));
   };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.vendorName.trim()) {
-      setError("Choose or enter the vendor.");
+      setError("Choose the vendor from the list, or type the name.");
       return;
     }
+    const typedMatch = !form.vendorId ? vendorNamed(form.vendorName) : undefined;
     if (totals.count === 0) {
       setError("Add at least one item with a name and quantity.");
       return;
@@ -189,13 +213,13 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          vendorId: form.vendorId || null,
-          vendorName: form.vendorName.trim(),
+          vendorId: form.vendorId || typedMatch?.id || null,
+          vendorName: typedMatch?.name || form.vendorName.trim(),
           vendorGstin: form.vendorGstin.trim() || null,
           vendorInvoiceNumber: form.vendorInvoiceNumber.trim() || null,
           purchaseDate: form.purchaseDate,
           otherCharges: Number(form.otherCharges) || 0,
-          addToStock: form.addToStock && hasCatalogItems,
+          addToStock: form.addToStock && hasStockItems,
           notes: form.notes.trim() || null,
           paidNow: isAdmin && Number(form.paidNow) > 0 ? { amount: Number(form.paidNow), paidThrough: form.paidThrough } : null,
           items: rows
@@ -241,6 +265,87 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
     }
   };
 
+  /** Add a purchase to stock later, or take it back out of stock ("undo"). */
+  const changeStock = async (p: Purchase, action: "add-to-stock" | "undo-stock") => {
+    const pieces = p.items.filter((i) => i.productId).map((i) => `${i.itemName} × ${i.quantity}`).join(", ");
+    const question =
+      action === "add-to-stock"
+        ? `Add these items of ${p.purchaseNumber} to stock (In godown)?\n\n${pieces}`
+        : `Take these items of ${p.purchaseNumber} back out of stock?\n\n${pieces}\n\nThe stock history keeps both entries. After this you can delete the purchase.`;
+    if (!window.confirm(question)) return;
+    setStockBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/purchases/${p.id}`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not change the stock.");
+      setNotice(action === "add-to-stock" ? `${p.purchaseNumber} added to stock.` : `${p.purchaseNumber} taken back out of stock.`);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setStockBusy(false);
+    }
+  };
+
+  const closePurchase = () => {
+    setOpenId("");
+    setEdit(null);
+  };
+
+  const openEdit = (p: Purchase) => {
+    setError(null);
+    setEdit({
+      vendorId: p.vendorId || "",
+      vendorName: p.vendorName,
+      typedVendor: !p.vendorId,
+      vendorInvoiceNumber: p.vendorInvoiceNumber || "",
+      purchaseDate: p.purchaseDate.slice(0, 10),
+      notes: p.notes || "",
+    });
+  };
+
+  const saveEdit = async (p: Purchase) => {
+    if (!edit) return;
+    if (!edit.vendorId && !edit.vendorName.trim()) return setError("Choose the vendor from the list, or type the name.");
+    const typedMatch = !edit.vendorId ? vendorNamed(edit.vendorName) : undefined;
+    const vendor = vendors.find((v) => v.id === (edit.vendorId || typedMatch?.id));
+    // Same vendor: keep the GSTIN on the purchase. Another vendor: take theirs.
+    const sameVendor = vendor ? vendor.id === p.vendorId : !p.vendorId && vendorNameKey(edit.vendorName) === vendorNameKey(p.vendorName);
+    const vendorGstin = sameVendor ? p.vendorGstin || vendor?.gstin || null : vendor?.gstin || null;
+    setEditSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/purchases/${p.id}`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendorId: vendor?.id || null,
+          vendorName: vendor?.name || edit.vendorName.trim(),
+          vendorGstin,
+          vendorInvoiceNumber: edit.vendorInvoiceNumber.trim() || null,
+          purchaseDate: edit.purchaseDate,
+          notes: edit.notes.trim() || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not save the purchase.");
+      setNotice(`${p.purchaseNumber} saved.`);
+      setEdit(null);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
 
   if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
@@ -261,7 +366,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
             <ShoppingCart className="w-6 h-6 text-blue-600" />
             Purchase Entry
           </h1>
-          <p className="text-xs text-slate-500 mt-1">Items bought from vendors, with photos of the vendor bill. Catalog items can be added to stock when saving.</p>
+          <p className="text-xs text-slate-500 mt-1">Items bought from vendors, with photos of the vendor bill. Items from the stock list can be added to stock.</p>
         </div>
         <div className="flex gap-2 self-start sm:self-auto">
           <Link href="/vendors" className="text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5">
@@ -304,24 +409,45 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div className="space-y-1 md:col-span-2">
               <span className="font-semibold text-slate-700">Vendor *</span>
-              <SearchableSelect
-                options={vendorOptions}
-                value={form.vendorId}
-                onChange={chooseVendor}
-                placeholder="Choose vendor"
-                searchPlaceholder="Type vendor name or mobile…"
-                clearLabel="Other vendor (type the name)"
-                emptyText="No vendor found. Clear the choice and type the name, or add it under Vendors."
-                ariaLabel="Vendor"
-              />
-              {!form.vendorId && (
-                <input
-                  type="text"
-                  value={form.vendorName}
-                  onChange={(e) => setForm((f) => ({ ...f, vendorName: e.target.value }))}
-                  placeholder="Or type the vendor name"
-                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
-                />
+              {!form.typedVendor ? (
+                <>
+                  <SearchableSelect
+                    options={vendorOptions}
+                    value={form.vendorId}
+                    onChange={chooseVendor}
+                    placeholder="Choose vendor"
+                    searchPlaceholder="Type vendor name or mobile…"
+                    emptyText="No vendor found."
+                    ariaLabel="Vendor"
+                    onCreate={typeVendor}
+                    createLabel="Not in the list, use the name"
+                  />
+                  {!form.vendorId && (
+                    <button type="button" onClick={() => typeVendor("")} className="text-blue-700 hover:underline">
+                      Vendor not in the list? Type the name
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={form.vendorName}
+                    onChange={(e) => setForm((f) => ({ ...f, vendorName: e.target.value }))}
+                    placeholder="Vendor name"
+                    aria-label="Vendor name"
+                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                  />
+                  {vendorNamed(form.vendorName) ? (
+                    <span className="block text-emerald-700">
+                      This is {vendorNamed(form.vendorName)?.name} from the vendor list. It will be saved under that vendor.
+                    </span>
+                  ) : null}
+                  <button type="button" onClick={() => chooseVendor("")} className="text-blue-700 hover:underline">
+                    Choose from the vendor list
+                  </button>
+                </>
               )}
             </div>
             <label className="space-y-1">
@@ -330,9 +456,14 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                 type="text"
                 maxLength={15}
                 value={form.vendorGstin}
-                onChange={(e) => setForm((f) => ({ ...f, vendorGstin: e.target.value.toUpperCase().replace(/\s+/g, "") }))}
+                onChange={(e) => {
+                  const gstin = e.target.value.toUpperCase().replace(/\s+/g, "");
+                  setForm((f) => ({ ...f, vendorGstin: gstin }));
+                  applyGstDefault(gstin);
+                }}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-mono uppercase"
               />
+              <span className="block text-slate-500">No GSTIN: items start at 0% GST.</span>
             </label>
             <label className="space-y-1">
               <span className="font-semibold text-slate-700">Vendor bill / invoice no.</span>
@@ -359,10 +490,10 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
             <table className="w-full text-left text-xs min-w-[760px]">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
-                  <th className="py-2 px-2 w-64">Catalog product</th>
+                  <th className="py-2 px-2 w-64">Item from stock list</th>
                   <th className="py-2 px-2">Item description *</th>
                   <th className="py-2 px-2 w-20 text-right">Qty *</th>
-                  <th className="py-2 px-2 w-28 text-right">Rate (₹)</th>
+                  <th className="py-2 px-2 w-32 text-right">Rate before GST (₹)</th>
                   <th className="py-2 px-2 w-20 text-right">GST %</th>
                   <th className="py-2 px-2 w-28 text-right">Amount</th>
                   <th className="py-2 px-2 w-8" />
@@ -376,10 +507,10 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                         options={productOptions}
                         value={r.productId}
                         onChange={(v) => chooseProduct(r, v)}
-                        placeholder="Not a catalog item"
-                        searchPlaceholder="Type product name…"
-                        clearLabel="Not a catalog item"
-                        ariaLabel="Catalog product"
+                        placeholder="Other item"
+                        searchPlaceholder="Type item name…"
+                        clearLabel="Other item (not in the stock list)"
+                        ariaLabel="Item from stock list"
                       />
                     </td>
                     <td className="py-2 px-2">
@@ -414,7 +545,8 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                     <td className="py-2 px-2">
                       <select
                         value={r.gstRate}
-                        onChange={(e) => updateRow(r.key, { gstRate: e.target.value })}
+                        aria-label="GST %"
+                        onChange={(e) => updateRow(r.key, { gstRate: e.target.value, gstTouched: true })}
                         className="w-full bg-white border border-slate-300 rounded-lg px-1 py-1.5 text-right text-slate-900"
                       >
                         {["0", "5", "12", "18", "28"].map((g) => (
@@ -437,7 +569,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
               </tbody>
             </table>
             <div className="p-2 border-t border-slate-100">
-              <button type="button" onClick={() => setRows((prev) => [...prev, newRow()])} className="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1">
+              <button type="button" onClick={() => setRows((prev) => [...prev, newRow(gstDefault(form.vendorGstin))])} className="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1">
                 <Plus className="w-3.5 h-3.5" /> Add item
               </button>
             </div>
@@ -454,18 +586,18 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
                 />
               </label>
-              <label className={`flex items-start gap-2 ${hasCatalogItems ? "text-slate-800" : "text-slate-500"}`}>
+              <label className={`flex items-start gap-2 ${hasStockItems ? "text-slate-800" : "text-slate-500"}`}>
                 <input
                   type="checkbox"
                   className="mt-0.5"
-                  checked={form.addToStock && hasCatalogItems}
-                  disabled={!hasCatalogItems}
+                  checked={form.addToStock && hasStockItems}
+                  disabled={!hasStockItems}
                   onChange={(e) => setForm((f) => ({ ...f, addToStock: e.target.checked }))}
                 />
                 <span>
-                  <span className="font-semibold">Add catalog items to stock now</span>
+                  <span className="font-semibold">Add the stock-list items to stock now</span>
                   <span className="block text-xs text-slate-500">
-                    Increases owned and in-godown quantity of each catalog product. A purchase added to stock cannot be deleted later.
+                    Adds the pieces to Owned and In godown. You can also do it later from the purchase.
                   </span>
                 </span>
               </label>
@@ -520,7 +652,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                       Paid in full
                     </button>
                     <select
-                      aria-label="Paid through"
+                      aria-label="Paid by"
                       value={form.paidThrough}
                       onChange={(e) => setForm((f) => ({ ...f, paidThrough: e.target.value }))}
                       className="bg-white border border-slate-300 rounded-lg px-2 py-1"
@@ -533,7 +665,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                     </select>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Still to pay</span>
+                    <span className="text-slate-600">We owe</span>
                     <span className="font-semibold text-slate-900">{formatINR(Math.max(0, totals.total - (Number(form.paidNow) || 0)))}</span>
                   </div>
                 </div>
@@ -612,7 +744,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                       <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Paid</span>
                     ) : (
                       <span className="inline-flex items-center gap-2">
-                        <span className="text-rose-700 font-semibold">{formatINR(p.balanceDue ?? p.totalAmount)} to pay</span>
+                        <span className="text-rose-700 font-semibold">We owe {formatINR(p.balanceDue ?? p.totalAmount)}</span>
                         {isAdmin && (
                           <Link
                             href={`/purchases/payments?purchase=${p.id}`}
@@ -641,7 +773,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
       </div>
 
       {selected && (
-        <div role="dialog" aria-modal="true" aria-label={`Purchase ${selected.purchaseNumber}`} className="fixed inset-0 z-50 bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto" onClick={() => setOpenId("")}>
+        <div role="dialog" aria-modal="true" aria-label={`Purchase ${selected.purchaseNumber}`} className="fixed inset-0 z-50 bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto" onClick={closePurchase}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl my-8 p-5 space-y-4 text-xs" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -659,7 +791,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                   {selected.createdBy ? ` · entered by ${selected.createdBy}` : ""}
                 </p>
               </div>
-              <button onClick={() => setOpenId("")} aria-label="Close" className="text-slate-500 hover:text-slate-800">
+              <button onClick={closePurchase} aria-label="Close" className="text-slate-500 hover:text-slate-800">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -673,21 +805,121 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <div className="text-xs text-slate-500 font-semibold">Vendor</div>
-                <div className="font-semibold text-slate-900">{selected.vendorName}</div>
-                {selected.vendorGstin && <div className="font-mono text-slate-600">{selected.vendorGstin}</div>}
+            {edit ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveEdit(selected);
+                }}
+                className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1 sm:col-span-2">
+                    <span className="font-semibold text-slate-700">Vendor *</span>
+                    {!edit.typedVendor ? (
+                      <>
+                        <SearchableSelect
+                          options={vendorOptions}
+                          value={edit.vendorId}
+                          onChange={(v) => setEdit((x) => (x ? { ...x, vendorId: v, vendorName: vendors.find((y) => y.id === v)?.name || "" } : x))}
+                          placeholder="Choose vendor"
+                          searchPlaceholder="Type vendor name or mobile…"
+                          emptyText="No vendor found."
+                          ariaLabel="Vendor"
+                          onCreate={(typed) => {
+                            const match = vendorNamed(typed);
+                            setEdit((x) => (x ? (match ? { ...x, vendorId: match.id, vendorName: match.name } : { ...x, vendorId: "", vendorName: typed, typedVendor: true }) : x));
+                          }}
+                          createLabel="Not in the list, use the name"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <input
+                          type="text"
+                          value={edit.vendorName}
+                          onChange={(e) => setEdit((x) => (x ? { ...x, vendorName: e.target.value } : x))}
+                          aria-label="Vendor name"
+                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                        />
+                        {vendorNamed(edit.vendorName) && (
+                          <span className="block text-emerald-700">
+                            This is {vendorNamed(edit.vendorName)?.name} from the vendor list. It will be saved under that vendor.
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEdit((x) => (x ? { ...x, vendorId: "", vendorName: "", typedVendor: false } : x))}
+                          className="text-blue-700 hover:underline"
+                        >
+                          Choose from the vendor list
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Vendor bill / invoice no.</span>
+                    <input
+                      type="text"
+                      value={edit.vendorInvoiceNumber}
+                      onChange={(e) => setEdit((x) => (x ? { ...x, vendorInvoiceNumber: e.target.value } : x))}
+                      className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Purchase date</span>
+                    <input
+                      type="date"
+                      required
+                      value={edit.purchaseDate}
+                      onChange={(e) => setEdit((x) => (x ? { ...x, purchaseDate: e.target.value } : x))}
+                      className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                    />
+                  </label>
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="font-semibold text-slate-700">Notes</span>
+                    <textarea
+                      rows={2}
+                      value={edit.notes}
+                      onChange={(e) => setEdit((x) => (x ? { ...x, notes: e.target.value } : x))}
+                      className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                    />
+                  </label>
+                </div>
+                <p className="text-slate-500">
+                  Items and amounts cannot be changed here. To change them: {selected.addedToStock ? "undo add to stock, " : ""}delete this purchase and enter it again.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setEdit(null)} className="text-xs font-semibold px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={editSaving} className="text-xs font-semibold px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 disabled:opacity-60">
+                    {editSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Save changes
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <div className="text-xs text-slate-500 font-semibold">Vendor</div>
+                  <div className="font-semibold text-slate-900">{selected.vendorName}</div>
+                  {selected.vendorGstin && <div className="font-mono text-slate-600">{selected.vendorGstin}</div>}
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500 font-semibold">Vendor bill no.</div>
+                  <div className="text-slate-900">{selected.vendorInvoiceNumber || "—"}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500 font-semibold">Notes</div>
+                  <div className="text-slate-700">{selected.notes || "—"}</div>
+                  {canManage && (
+                    <button type="button" onClick={() => openEdit(selected)} className="mt-1 text-blue-700 hover:underline font-semibold">
+                      Edit vendor, bill no., date or notes
+                    </button>
+                  )}
+                </div>
               </div>
-              <div>
-                <div className="text-xs text-slate-500 font-semibold">Vendor bill no.</div>
-                <div className="text-slate-900">{selected.vendorInvoiceNumber || "—"}</div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 font-semibold">Notes</div>
-                <div className="text-slate-700">{selected.notes || "—"}</div>
-              </div>
-            </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
               <span className="text-slate-700">
@@ -697,7 +929,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                   <span className="font-semibold text-emerald-700">Fully paid</span>
                 ) : (
                   <>
-                    Still to pay <span className="font-semibold text-rose-700">{formatINR(selected.balanceDue ?? selected.totalAmount)}</span>
+                    We owe <span className="font-semibold text-rose-700">{formatINR(selected.balanceDue ?? selected.totalAmount)}</span>
                   </>
                 )}
               </span>
@@ -721,7 +953,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                   <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                     <th className="py-2 px-3">Item</th>
                     <th className="py-2 px-3 text-right">Qty</th>
-                    <th className="py-2 px-3 text-right">Rate</th>
+                    <th className="py-2 px-3 text-right">Rate before GST</th>
                     <th className="py-2 px-3 text-right">GST</th>
                     <th className="py-2 px-3 text-right">Amount</th>
                   </tr>
@@ -732,7 +964,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                       <td className="py-2 px-3">
                         <span className="font-semibold text-slate-900">{it.itemName}</span>
                         {it.productId ? (
-                          <span className="ml-2 text-2xs px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-semibold">Catalog</span>
+                          <span className="ml-2 text-2xs px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-semibold">Stock list</span>
                         ) : null}
                       </td>
                       <td className="py-2 px-3 text-right font-mono">{it.quantity}</td>
@@ -776,13 +1008,33 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {selected.addedToStock ? (
-                <Link href="/inventory/stock-entry" className="text-blue-600 hover:underline font-semibold">
-                  See stock entries
-                </Link>
-              ) : (
-                <span />
-              )}
+              <div className="flex flex-wrap items-center gap-3">
+                {selected.addedToStock && (
+                  <Link href="/inventory/stock-entry" className="text-blue-600 hover:underline font-semibold">
+                    See stock entries
+                  </Link>
+                )}
+                {canManage && selected.addedToStock && (
+                  <button
+                    type="button"
+                    onClick={() => changeStock(selected, "undo-stock")}
+                    disabled={stockBusy}
+                    className="text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    {stockBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Undo add to stock
+                  </button>
+                )}
+                {canManage && !selected.addedToStock && selected.items.some((i) => i.productId) && (
+                  <button
+                    type="button"
+                    onClick={() => changeStock(selected, "add-to-stock")}
+                    disabled={stockBusy}
+                    className="text-xs font-semibold px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    {stockBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PackagePlus className="w-3.5 h-3.5" />} Add to stock now
+                  </button>
+                )}
+              </div>
               <div className="flex gap-2">
                 {canManage && !selected.addedToStock && (
                   <button
@@ -793,7 +1045,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                     <Trash2 className="w-3.5 h-3.5" /> Delete purchase
                   </button>
                 )}
-                <button onClick={() => setOpenId("")} className="text-xs font-semibold px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white">
+                <button onClick={closePurchase} className="text-xs font-semibold px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white">
                   Close
                 </button>
               </div>

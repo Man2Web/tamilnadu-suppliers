@@ -21,10 +21,11 @@ import {
 import { useAuth } from "@/lib/auth/AuthContext";
 
 // ============================================================================
-// Top menu bar, in the order of the client's handwritten notes:
-// Home | Bill Entry | Make Bill | Quotations | Alert | Reprint |
-// Finished Bill Details | Amount Pending Bills | Shortage List | Account Entry | Search
-// "Home" holds the admin / stock / masters items from the first page of notes.
+// Staff top menu, in the order of the client's handwritten notes:
+// Home | Bill Entry | Make bill | Quotations | Deliveries due | Reprint |
+// Finished bills | Money to collect | Shortage list | Take payment | Search
+// Each page has one name, the same here, in the owner's sidebar and on the page itself.
+// Owner screens (Business overview, reports, settings, imports) are in the owner's sidebar only.
 // ============================================================================
 
 interface MenuLink {
@@ -33,8 +34,6 @@ interface MenuLink {
   /** Shown when the account has ANY of these permissions. */
   anyOf: string[];
   hint?: string;
-  /** Super Admin only (these pages and their APIs refuse every other role, whatever its permissions). */
-  superAdminOnly?: boolean;
 }
 
 interface MenuGroup {
@@ -62,48 +61,29 @@ const MENU: TopItem[] = [
     key: "home",
     name: "Home",
     icon: Home,
-    activeOn: [
-      "/dashboard", "/overview", "/admin", "/companies", "/settings", "/inventory", "/purchases", "/vendors",
-      "/customers", "/gst-search", "/eway-bills", "/records", "/operations", "/reports", "/my-account",
-    ],
+    activeOn: ["/dashboard", "/inventory", "/purchases", "/vendors", "/customers", "/gst-search", "/eway-bills", "/my-account"],
     groups: [
       {
-        title: "Home and admin",
-        links: [
-          { name: "Home", href: "/dashboard", anyOf: [] },
-          { name: "Business overview", href: "/overview", anyOf: ["dashboard:view"] },
-          { name: "Login Activity", href: "/admin/sessions", anyOf: [], superAdminOnly: true },
-          { name: "Account Management", href: "/admin/users", anyOf: [], superAdminOnly: true },
-          { name: "Company Management", href: "/companies", anyOf: [], superAdminOnly: true },
-          { name: "Financial Years for Billing", href: "/settings/financial-years", anyOf: ["companies:manage", "bills:view"] },
-        ],
+        title: "Home",
+        links: [{ name: "Home", href: "/dashboard", anyOf: [] }],
       },
       {
         title: "Stock and purchase",
         links: [
-          { name: "Stock Entry", href: "/inventory/stock-entry", anyOf: ["products:edit", "products:write", "stock:adjust"] },
-          { name: "Stock count (all items)", href: "/inventory/stock-count", anyOf: ["products:edit", "products:write", "stock:adjust"] },
-          { name: "Purchase Entry (with photos)", href: "/purchases", anyOf: ["products:view", "products:edit", "inventory:availability"] },
-          { name: "Vendor List", href: "/vendors", anyOf: ["products:view", "products:edit", "inventory:availability"] },
+          { name: "Stock count", href: "/inventory/stock-count", anyOf: ["products:edit", "products:write", "stock:adjust"] },
+          { name: "Stock entry", href: "/inventory/stock-entry", anyOf: ["products:edit", "products:write", "stock:adjust"] },
           { name: "Products and stock", href: "/inventory/products", anyOf: ["products:view", "inventory:availability"] },
+          { name: "Purchase entry", href: "/purchases", anyOf: ["products:view", "products:edit", "inventory:availability"] },
+          { name: "Vendors", href: "/vendors", anyOf: ["products:view", "products:edit", "inventory:availability"] },
         ],
       },
       {
         title: "Customers and GST",
         links: [
           { name: "Customers", href: "/customers", anyOf: ["customers:view"] },
-          { name: "Regular Customer Rates", href: "/customers/rates", anyOf: ["customers:view", "customers:edit"] },
-          { name: "GST Search", href: "/gst-search", anyOf: ["customers:view", "customers:create", "quotations:create", "bills:create"] },
-          { name: "E-way Bill Entry", href: "/eway-bills", anyOf: ["bills:view", "bills:create", "bills:amend"] },
-        ],
-      },
-      {
-        title: "Records",
-        links: [
-          { name: "Import Old Records", href: "/records/import", anyOf: ["bills:create"] },
-          { name: "Gate passes", href: "/operations/gate-passes", anyOf: ["bills:view"] },
-          { name: "Returns and damages", href: "/operations/returns", anyOf: ["returns:process"] },
-          { name: "Reports", href: "/reports", anyOf: ["bills:view"] },
+          { name: "Regular customer rates", href: "/customers/rates", anyOf: ["customers:view", "customers:edit"] },
+          { name: "GST search", href: "/gst-search", anyOf: ["customers:view", "customers:create", "quotations:create", "bills:create"] },
+          { name: "E-way bills", href: "/eway-bills", anyOf: ["bills:view", "bills:create", "bills:amend"] },
         ],
       },
     ],
@@ -118,19 +98,19 @@ const MENU: TopItem[] = [
         title: "Bill Entry",
         links: [
           { name: "New bill entry", href: "/bills/create", anyOf: ["bills:create"], hint: "Ctrl+B" },
-          { name: "All bill entries", href: "/bills", anyOf: BILL_VIEW },
-          { name: "Attachments", href: "/bills/attachments", anyOf: BILL_VIEW },
+          { name: "Bills", href: "/bills", anyOf: BILL_VIEW },
           { name: "Cancelled bills", href: "/bills/cancelled", anyOf: BILL_VIEW },
+          { name: "Attachments", href: "/bills/attachments", anyOf: BILL_VIEW },
         ],
       },
     ],
   },
-  { key: "make-bill", name: "Make Bill", icon: FileCheck2, href: "/bills/make", anyOf: BILL_VIEW, activeOn: ["/bills/make"] },
+  { key: "make-bill", name: "Make bill", icon: FileCheck2, href: "/bills/make", anyOf: BILL_VIEW, activeOn: ["/bills/make"] },
   {
-    key: "orders",
+    key: "quotations",
     name: "Quotations",
     icon: ClipboardList,
-    activeOn: ["/orders", "/quotations"],
+    activeOn: ["/quotations"],
     groups: [
       {
         title: "Quotations",
@@ -141,12 +121,12 @@ const MENU: TopItem[] = [
       },
     ],
   },
-  { key: "alerts", name: "Alert", icon: BellRing, href: "/alerts", anyOf: [...QUOTE_VIEW, ...BILL_VIEW], activeOn: ["/alerts"], badgeKey: "alerts" },
+  { key: "alerts", name: "Deliveries due", icon: BellRing, href: "/alerts", anyOf: [...QUOTE_VIEW, ...BILL_VIEW], activeOn: ["/alerts"], badgeKey: "alerts" },
   { key: "reprint", name: "Reprint", icon: Printer, href: "/reprint", anyOf: ["bills:pdf", "bills:view", "quotations:pdf", "quotations:view"], activeOn: ["/reprint"] },
-  { key: "finished", name: "Finished Bill Details", icon: CheckCircle2, href: "/bills/finished", anyOf: BILL_VIEW, activeOn: ["/bills/finished"] },
-  { key: "pending", name: "Amount Pending Bills", icon: Wallet, href: "/bills/pending", anyOf: [...BILL_VIEW, "payments:record"], activeOn: ["/bills/pending"] },
-  { key: "shortage", name: "Shortage List", icon: PackageX, href: "/shortages", anyOf: [...BILL_VIEW, "returns:process"], activeOn: ["/shortages"] },
-  { key: "account", name: "Account Entry", icon: IndianRupee, href: "/finance/payments", anyOf: ["payments:record"], activeOn: ["/finance"] },
+  { key: "finished", name: "Finished bills", icon: CheckCircle2, href: "/bills/finished", anyOf: BILL_VIEW, activeOn: ["/bills/finished"] },
+  { key: "pending", name: "Money to collect", icon: Wallet, href: "/bills/pending", anyOf: [...BILL_VIEW, "payments:record"], activeOn: ["/bills/pending"] },
+  { key: "shortage", name: "Shortage list", icon: PackageX, href: "/shortages", anyOf: [...BILL_VIEW, "returns:process"], activeOn: ["/shortages"] },
+  { key: "account", name: "Take payment", icon: IndianRupee, href: "/finance/payments", anyOf: ["payments:record"], activeOn: ["/finance"] },
   {
     key: "search",
     name: "Search",
@@ -158,12 +138,12 @@ const MENU: TopItem[] = [
 ];
 
 function useVisibleMenu(): TopItem[] {
-  const { hasPermission, isSuperAdmin } = useAuth();
+  const { hasPermission } = useAuth();
   const allowed = (perms?: string[]) => !perms || perms.length === 0 || perms.some((p) => hasPermission(p as Parameters<typeof hasPermission>[0]));
   return MENU.map((item) => {
     if (!item.groups) return allowed(item.anyOf) ? item : null;
     const groups = item.groups
-      .map((g) => ({ ...g, links: g.links.filter((l) => (l.superAdminOnly ? isSuperAdmin : allowed(l.anyOf))) }))
+      .map((g) => ({ ...g, links: g.links.filter((l) => allowed(l.anyOf)) }))
       .filter((g) => g.links.length > 0);
     return groups.length > 0 ? { ...item, groups } : null;
   }).filter(Boolean) as TopItem[];

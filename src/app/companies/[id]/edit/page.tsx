@@ -27,7 +27,7 @@ export default function EditCompanyPage({
   const resolvedParams = use(params);
   const companyId = resolvedParams.id;
   const router = useRouter();
-  const { currentUser, isSuperAdmin, hasPermission, fetchWithAuth } = useAuth();
+  const { isSuperAdmin, fetchWithAuth } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -35,6 +35,9 @@ export default function EditCompanyPage({
   const [success, setSuccess] = useState<string | null>(null);
 
   const [company, setCompany] = useState<Company | null>(null);
+  // Where bill numbers stand this financial year, and the "Next bill number" box
+  const [nextBill, setNextBill] = useState<{ yearLabel: string | null; prefix: string; lastUsed: number; nextNo: number; nextBillNumber: string } | null>(null);
+  const [nextBillNumber, setNextBillNumber] = useState("");
 
   useEffect(() => {
     setLoading(true);
@@ -42,7 +45,10 @@ export default function EditCompanyPage({
       .then((res) => res.json())
       .then((data) => {
         if (data.error) throw new Error(data.error);
-        setCompany(data);
+        const { nextBill: nb, ...rest } = data;
+        setCompany(rest);
+        setNextBill(nb || null);
+        setNextBillNumber(nb ? String(nb.nextNo) : "");
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
@@ -61,7 +67,12 @@ export default function EditCompanyPage({
       return;
     }
     if (isGstRegistered(company.gstType) && !company.gstin) {
-      setError("GSTIN is required for GST Registered entities.");
+      setError("Type the company's GSTIN (a GST registered company needs one).");
+      return;
+    }
+    const typedNext = nextBillNumber.trim();
+    if (nextBill && typedNext && !/^\d+$/.test(typedNext)) {
+      setError("Type the next bill number as a whole number, for example 25.");
       return;
     }
 
@@ -73,12 +84,16 @@ export default function EditCompanyPage({
       const res = await fetchWithAuth(`/api/companies/${companyId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(company),
+        body: JSON.stringify({
+          ...company,
+          // Only when changed: the server refuses a number at or below a bill already made
+          ...(nextBill && typedNext && Number(typedNext) !== nextBill.nextNo ? { nextBillNumber: Number(typedNext) } : {}),
+        }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update company");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not save the company.");
 
-      setSuccess("Company profile updated successfully!");
+      setSuccess("Company saved.");
       setTimeout(() => router.push("/companies"), 1200);
     } catch (err: any) {
       setError(err.message);
@@ -112,13 +127,13 @@ export default function EditCompanyPage({
     );
   }
 
-  if (!isSuperAdmin && !hasPermission("companies:manage")) {
+  if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
-          <h2 className="text-lg font-semibold text-amber-900">Access Restricted</h2>
+          <h2 className="text-lg font-semibold text-amber-900">Only the owner can change companies</h2>
           <p className="text-sm text-amber-700 mt-2">
-            Super Admin or Company Management privileges are required to edit issuing companies.
+            Ask the owner to give you access.
           </p>
           <Link
             href="/companies"
@@ -262,8 +277,8 @@ export default function EditCompanyPage({
                 onChange={(e) => handleChange("isActive", e.target.value === "ACTIVE")}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="ACTIVE">Active (Available for new quotes & bills)</option>
-                <option value="INACTIVE">Deactivated (Archived for historical records only)</option>
+                <option value="ACTIVE">Active (used for new quotations and bills)</option>
+                <option value="INACTIVE">Switched off (kept only for old records)</option>
               </select>
             </div>
           </div>
@@ -419,6 +434,34 @@ export default function EditCompanyPage({
                 />
               </div>
             </div>
+
+            {nextBill && (
+              <div className="md:col-span-2 p-3 bg-blue-50/60 border border-blue-200 rounded-lg grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Next bill number{nextBill.yearLabel ? ` (${nextBill.yearLabel})` : ""}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={nextBillNumber}
+                    onChange={(e) => setNextBillNumber(e.target.value.replace(/[^\d]/g, ""))}
+                    className="w-full max-w-[10rem] bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+                <p className="text-slate-600">
+                  The next bill will be{" "}
+                  <span className="font-mono font-semibold text-slate-900">
+                    {nextBill.prefix}
+                    {String(Number(nextBillNumber || nextBill.nextNo) || nextBill.nextNo).padStart(4, "0")}
+                  </span>
+                  .{" "}
+                  {nextBill.lastUsed > 0
+                    ? `The last bill made is number ${nextBill.lastUsed}, so the number must be ${nextBill.lastUsed + 1} or more.`
+                    : "No bill is made yet in this year."}
+                </p>
+              </div>
+            )}
           </div>
         </div>
 

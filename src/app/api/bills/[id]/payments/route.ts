@@ -19,13 +19,19 @@ export async function POST(
       return NextResponse.json({ error: "Bill not found" }, { status: 404 });
     }
 
-    const body = await req.json();
-    if (!body.amount || Number(body.amount) <= 0) {
-      return NextResponse.json({ error: "Valid payment amount is required" }, { status: 400 });
+    const body = await req.json().catch(() => ({}));
+    if (!body?.amount || Number(body.amount) <= 0) {
+      return NextResponse.json({ error: "Type an amount more than ₹0." }, { status: 400 });
     }
 
+    // Only what the Payments panel asks for; the bill, customer, receipt number and who took it are set here
     const payment = await store.recordPayment({
-      ...body,
+      amount: body.amount,
+      paymentType: body.paymentType,
+      paymentMethod: body.paymentMethod ?? body.method,
+      paymentDate: body.paymentDate,
+      referenceNumber: body.referenceNumber,
+      notes: body.notes,
       billId: id,
       companyId: bill.companyId,
       customerId: bill.customerId,

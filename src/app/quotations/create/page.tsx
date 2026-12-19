@@ -53,6 +53,8 @@ export default function CreateQuotationPage() {
   const [products, setProducts] = useState<Product[]>([]);
   // "Add new item" from the item list: which line it is for and the name typed so far
   const [addItemFor, setAddItemFor] = useState<{ lineId: string; name: string } | null>(null);
+  // Shown when "Add new item" found the item already saved (it is picked, and nothing is added to stock)
+  const [itemNotice, setItemNotice] = useState<string | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
 
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
@@ -106,7 +108,7 @@ export default function CreateQuotationPage() {
   const [securityDepositRequired, setSecurityDepositRequired] = useState(0);
 
   const [saving, setSaving] = useState(false);
-  // Set at once on the first press, so a double click cannot send the order twice
+  // Set at once on the first press, so a double click cannot send the quotation twice
   const savingRef = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -115,8 +117,10 @@ export default function CreateQuotationPage() {
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {
-          setCompanies(data);
-          if (data.length > 0) setSelectedCompanyId(data[0].id);
+          // A switched-off company cannot make new quotations, so it is not offered
+          const active = (data as Company[]).filter((c) => c.isActive !== false);
+          setCompanies(active);
+          if (active.length > 0) setSelectedCompanyId(active[0].id);
         }
       });
 
@@ -340,7 +344,11 @@ export default function CreateQuotationPage() {
     }
 
     if (!selectedCompanyId) {
-      setFormError("Choose which company the quotation is from.");
+      setFormError(
+        companies.length === 0
+          ? "No company is switched on. Ask the owner to switch one on in Companies."
+          : "Choose which company the quotation is from."
+      );
       return;
     }
 
@@ -467,7 +475,7 @@ export default function CreateQuotationPage() {
             <h2 className="text-lg font-semibold text-slate-900">Customer</h2>
             {companies.length > 1 && (
               <label className="flex items-center gap-2 text-sm text-slate-600">
-                Order from
+                Quotation from
                 <select
                   value={selectedCompanyId}
                   onChange={(e) => setSelectedCompanyId(e.target.value)}
@@ -673,6 +681,14 @@ export default function CreateQuotationPage() {
               <StickyNote className="w-4 h-4" /> Add a note line
             </button>
           </div>
+          {itemNotice && (
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-base" role="status">
+              <span className="flex-1">{itemNotice}</span>
+              <button type="button" onClick={() => setItemNotice(null)} aria-label="Close message" className="p-1 text-amber-800 hover:text-amber-950">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Money */}
@@ -779,7 +795,7 @@ export default function CreateQuotationPage() {
               <input id="ord-addr" type="text" value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className={fieldCls} />
             </div>
             <div className="lg:pt-4">
-              <label className={labelCls} htmlFor="ord-date">Order date</label>
+              <label className={labelCls} htmlFor="ord-date">Quotation date</label>
               <input id="ord-date" type="date" value={quotationDate} onChange={(e) => setQuotationDate(e.target.value)} className={fieldCls} required />
             </div>
             {isGst && (
@@ -834,10 +850,16 @@ export default function CreateQuotationPage() {
         <AddItemDialog
           initialName={addItemFor.name}
           onClose={() => setAddItemFor(null)}
-          onAdded={(product) => {
+          onAdded={(product, alreadyExisted) => {
             setProducts((prev) => (prev.some((x) => x.id === product.id) ? prev : [...prev, product]));
             handleProductSelect(addItemFor.lineId, product.id, product);
             setAddItemFor(null);
+            // An item with this name was already saved: it is picked, and the number typed is not added to its stock
+            setItemNotice(
+              alreadyExisted
+                ? `This item already exists, so it was picked. Its rate is ${formatINR(customerRates[product.id] ?? product.defaultRentalRate ?? 0)}. The number you typed was not added to stock — use Stock count or Stock entry.`
+                : null
+            );
           }}
         />
       )}

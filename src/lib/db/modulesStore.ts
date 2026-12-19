@@ -30,9 +30,10 @@ import {
   STOCK_ENTRY_LABEL,
 } from "@/lib/types/modules";
 import type { VendorPayment } from "@/lib/types/modules";
-import { insertVendorPayment } from "./booksStore";
-import { computePayables } from "@/lib/books/payables";
+import { insertVendorPayment, matchVendorByName } from "./booksStore";
+import { computePayables, linkTypedVendors } from "@/lib/books/payables";
 import { indiaToday } from "@/lib/utils/indiaDate";
+import { MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
 
 type Exec = any;
 
@@ -200,6 +201,7 @@ async function applyStockMovement(
 ): Promise<StockEntry> {
   const qty = num(input.quantity);
   if (!Number.isInteger(qty) || qty <= 0) throw new Error("Quantity must be a whole number, 1 or more.");
+  if (qty > MAX_STOCK_QUANTITY) throw new Error(MAX_STOCK_QUANTITY_MESSAGE);
 
   let q = exec.from("products").select("*").eq("id", input.productId);
   if (typeof q.forUpdate === "function") q = q.forUpdate();
@@ -315,6 +317,27 @@ async function insertStockEntry(exec: Exec, row: StockEntryRow): Promise<Record<
   }
 }
 
+/** Purchase entry stock: one Purchase stock entry per stock-list item (when saving with "Add to stock", or later). */
+async function addPurchaseItemsToStock(
+  exec: Exec,
+  purchase: Pick<Purchase, "id" | "purchaseNumber" | "vendorName" | "vendorInvoiceNumber" | "items">,
+  createdBy: string | null
+): Promise<void> {
+  for (const it of purchase.items) {
+    if (!it.productId) continue;
+    await applyStockMovement(exec, {
+      productId: it.productId,
+      entryType: "PURCHASE",
+      quantity: it.quantity,
+      notes: `Purchased from ${purchase.vendorName}${purchase.vendorInvoiceNumber ? ` (invoice ${purchase.vendorInvoiceNumber})` : ""}`,
+      referenceType: "PURCHASE",
+      referenceId: purchase.id,
+      referenceLabel: purchase.purchaseNumber,
+      createdBy,
+    });
+  }
+}
+
 // ===========================================================================
 // STORE
 // ===========================================================================
@@ -333,7 +356,11 @@ export const modulesStore = {
     return years.map((y: FinancialYear) => ({ ...y, billCount: counts.get(y.id) || 0 }));
   },
 
-  async createFinancialYear(input: { label?: string; startDate: string; endDate: string; makeActive?: boolean }): Promise<FinancialYear> {
+  /**
+   * Adds a financial year. There is no "active" year: every bill is numbered in the year of its bill date
+   * (missing years are added on their own when the first bill of that year is made).
+   */
+  async createFinancialYear(input: { label?: string; startDate: string; endDate: string }): Promise<FinancialYear> {
     if (!isDate(input.startDate) || !isDate(input.endDate)) throw new Error("Enter both the start and end dates.");
     if (input.endDate <= input.startDate) throw new Error("The end date must be after the start date.");
     const label = text(input.label) || `${input.startDate.slice(0, 4)}-${input.endDate.slice(2, 4)}`;
@@ -352,41 +379,19 @@ export const modulesStore = {
       .select()
       .single();
     if (error) fail("creating the financial year", error);
-    if (input.makeActive) return this.activateFinancialYear(id);
     return mapFy(data);
-  },
-
-  async activateFinancialYear(id: string): Promise<FinancialYear> {
-    return inTransaction(async (exec) => {
-      const { data: target, error } = await exec.from("financial_years").select("*").eq("id", id).maybeSingle();
-      if (error) fail("reading the financial year", error);
-      if (!target) throw new Error("Financial year not found.");
-      const { error: offError } = await exec
-        .from("financial_years")
-        .update({ is_active: false, updated_at: now() })
-        .eq("is_active", true);
-      if (offError) fail("switching financial years", offError);
-      const { data: on, error: onError } = await exec
-        .from("financial_years")
-        .update({ is_active: true, updated_at: now() })
-        .eq("id", id)
-        .select()
-        .single();
-      if (onError) fail("activating the financial year", onError);
-      return mapFy(on);
-    });
-  },
-
-  /** Stop numbering by financial year (bills go back to the company's classic running number). */
-  async deactivateFinancialYears(): Promise<void> {
-    const { error } = await db().from("financial_years").update({ is_active: false, updated_at: now() }).eq("is_active", true);
-    if (error) fail("switching off financial-year numbering", error);
   },
 
   async deleteFinancialYear(id: string): Promise<void> {
     const { data: used, error } = await db().from("bills").select("id").eq("financial_year_id", id).limit(1);
     if (error) fail("checking bills in this financial year", error);
     if ((used || []).length > 0) throw new Error("Bills are already numbered in this financial year, so it cannot be deleted.");
+    // With no years at all, bills would go back to one running number that never restarts.
+    const { data: all, error: allError } = await db().from("financial_years").select("id");
+    if (allError) fail("reading the financial years", allError);
+    if ((all || []).filter((y: { id: string }) => y.id !== id).length === 0) {
+      throw new Error("This is the only financial year, so it cannot be deleted. Bill numbers restart every 1 April.");
+    }
     const { error: delError } = await db().from("financial_years").delete().eq("id", id);
     if (delError) fail("deleting the financial year", delError);
   },
@@ -548,7 +553,15 @@ export const modulesStore = {
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }));
-    const state = computePayables(purchases, payments).purchases;
+    // A vendor typed by name counts as the vendor of that name in the list (same as Payments made).
+    const { data: vendorRows, error: vendorError } = await db().from("vendors").select("id, name, is_active");
+    if (vendorError) fail("reading the vendor list", vendorError);
+    const vendors = (vendorRows || []).map((v: { id: string; name: string; is_active?: boolean | null }) => ({
+      id: v.id,
+      name: v.name,
+      isActive: v.is_active !== false,
+    }));
+    const state = computePayables(linkTypedVendors(purchases, vendors), linkTypedVendors(payments, vendors)).purchases;
     return purchases.map((p: Purchase) => ({
       ...p,
       photoCount: counts.get(p.id) || 0,
@@ -579,8 +592,8 @@ export const modulesStore = {
     /** Money paid to the vendor right now, recorded as a payment against this purchase. */
     paidNow?: { amount?: number | string | null; paidThrough?: string | null; reference?: string | null } | null;
   }): Promise<Purchase> {
-    const vendorName = text(input.vendorName);
-    if (!vendorName) throw new Error("Choose or enter the vendor.");
+    const typedVendorName = text(input.vendorName);
+    if (!typedVendorName) throw new Error("Choose or enter the vendor.");
     const items: PurchaseItem[] = (Array.isArray(input.items) ? input.items : [])
       .map((it) => {
         const quantity = Math.max(0, num(it.quantity));
@@ -607,6 +620,19 @@ export const modulesStore = {
     if (paidNowAmount > totalAmount + 0.005) throw new Error("The amount paid now is more than the purchase total.");
 
     return inTransaction(async (exec) => {
+      // A typed vendor name that is in the vendor list is saved under that vendor (so it is not counted twice).
+      let vendorId = text(input.vendorId);
+      let vendorName = typedVendorName;
+      let vendorGstin = text(input.vendorGstin)?.toUpperCase() || null;
+      if (!vendorId) {
+        const match = await matchVendorByName(exec, typedVendorName);
+        if (match) {
+          vendorId = match.id;
+          vendorName = match.name;
+          vendorGstin = vendorGstin || match.gstin?.toUpperCase() || null;
+        }
+      }
+
       const { data: numbers, error: numError } = await exec.from("purchases").select("purchase_number");
       if (numError) fail("numbering the purchase", numError);
       const used = new Set((numbers || []).map((r: any) => r.purchase_number));
@@ -624,9 +650,9 @@ export const modulesStore = {
         .insert({
           id,
           purchase_number: purchaseNumber,
-          vendor_id: text(input.vendorId),
+          vendor_id: vendorId,
           vendor_name: vendorName,
-          vendor_gstin: text(input.vendorGstin)?.toUpperCase() || null,
+          vendor_gstin: vendorGstin,
           vendor_invoice_number: text(input.vendorInvoiceNumber),
           purchase_date: purchaseDate,
           items,
@@ -657,30 +683,174 @@ export const modulesStore = {
       }
 
       if (addToStock) {
-        for (const it of items) {
-          if (!it.productId) continue;
-          await applyStockMovement(exec, {
-            productId: it.productId,
-            entryType: "PURCHASE",
-            quantity: it.quantity,
-            notes: `Purchased from ${vendorName}${input.vendorInvoiceNumber ? ` (invoice ${input.vendorInvoiceNumber})` : ""}`,
-            referenceType: "PURCHASE",
-            referenceId: id,
-            referenceLabel: purchaseNumber,
-            createdBy: input.createdBy || null,
-          });
-        }
+        await addPurchaseItemsToStock(exec, { ...mapPurchase(data), items }, input.createdBy || null);
       }
       return mapPurchase(data);
     });
   },
 
-  /** Only purchases that did not change stock can be deleted (their photos go with them). */
+  /**
+   * Corrects a purchase's vendor, vendor bill no., date and notes. Items and amounts are not changed
+   * here (stock and payments depend on them): to fix those, undo add to stock, delete and enter again.
+   * Payments made against this purchase move with it to the new vendor.
+   */
+  async updatePurchaseDetails(
+    id: string,
+    input: {
+      vendorId?: string | null;
+      vendorName?: string | null;
+      vendorGstin?: string | null;
+      vendorInvoiceNumber?: string | null;
+      purchaseDate?: string | null;
+      notes?: string | null;
+    }
+  ): Promise<Purchase> {
+    return inTransaction(async (exec) => {
+      const { data: row, error } = await exec.from("purchases").select("*").eq("id", id).maybeSingle();
+      if (error) fail("fetching the purchase", error);
+      if (!row) throw new Error("Purchase not found.");
+      const purchase = mapPurchase(row);
+
+      let vendorId = text(input.vendorId);
+      let vendorName = text(input.vendorName);
+      let vendorGstin = text(input.vendorGstin)?.toUpperCase().replace(/\s+/g, "") || null;
+      if (vendorGstin && vendorGstin.length !== 15) throw new Error("GSTIN must be 15 characters.");
+      if (vendorId) {
+        const { data: vRow, error: vError } = await exec.from("vendors").select("*").eq("id", vendorId).maybeSingle();
+        if (vError) fail("finding the vendor", vError);
+        if (!vRow) throw new Error("That vendor was not found.");
+        vendorName = vRow.name;
+        vendorGstin = vendorGstin || text(vRow.gstin)?.toUpperCase() || null;
+      } else if (vendorName) {
+        const match = await matchVendorByName(exec, vendorName);
+        if (match) {
+          vendorId = match.id;
+          vendorName = match.name;
+          vendorGstin = vendorGstin || match.gstin?.toUpperCase() || null;
+        }
+      }
+      if (!vendorName) throw new Error("Choose or enter the vendor.");
+      if (input.purchaseDate !== undefined && input.purchaseDate !== null && input.purchaseDate !== "" && !isDate(input.purchaseDate)) {
+        throw new Error("Type a correct purchase date.");
+      }
+      const purchaseDate = isDate(input.purchaseDate) ? (input.purchaseDate as string) : purchase.purchaseDate;
+
+      const { data: saved, error: saveError } = await exec
+        .from("purchases")
+        .update({
+          vendor_id: vendorId,
+          vendor_name: vendorName,
+          vendor_gstin: vendorGstin,
+          vendor_invoice_number: text(input.vendorInvoiceNumber),
+          purchase_date: purchaseDate,
+          notes: text(input.notes),
+          updated_at: now(),
+        })
+        .eq("id", id)
+        .select()
+        .single();
+      if (saveError) fail("saving the purchase", saveError);
+
+      if (vendorId !== (purchase.vendorId || null) || vendorName !== purchase.vendorName) {
+        const { error: payError } = await exec
+          .from("vendor_payments")
+          .update({ vendor_id: vendorId, vendor_name: vendorName, updated_at: now() })
+          .eq("purchase_id", id);
+        if (payError) fail("moving this purchase's payments to the vendor", payError);
+      }
+      return mapPurchase(saved);
+    });
+  },
+
+  /** Adds a purchase saved without "Add to stock" to stock now (same Purchase stock entries as when saving). */
+  async addPurchaseToStock(id: string, createdBy?: string | null): Promise<Purchase> {
+    return inTransaction(async (exec) => {
+      let q = exec.from("purchases").select("*").eq("id", id);
+      if (typeof q.forUpdate === "function") q = q.forUpdate();
+      const { data: row, error } = await q.maybeSingle();
+      if (error) fail("fetching the purchase", error);
+      if (!row) throw new Error("Purchase not found.");
+      const purchase = mapPurchase(row);
+      if (purchase.addedToStock) throw new Error(`${purchase.purchaseNumber} is already added to stock.`);
+      if (!purchase.items.some((it) => it.productId)) {
+        throw new Error("None of the items in this purchase are from the stock list, so there is nothing to add to stock.");
+      }
+      await addPurchaseItemsToStock(exec, purchase, createdBy || null);
+      const { data: saved, error: saveError } = await exec
+        .from("purchases")
+        .update({ added_to_stock: true, updated_at: now() })
+        .eq("id", id)
+        .select()
+        .single();
+      if (saveError) fail("saving the purchase", saveError);
+      return mapPurchase(saved);
+    });
+  },
+
+  /**
+   * Takes a purchase back out of stock (a Stock out entry for each item, so the stock history shows
+   * both). Only when all those pieces are still in the godown. After this the purchase can be deleted.
+   */
+  async undoPurchaseStock(id: string, createdBy?: string | null): Promise<Purchase> {
+    return inTransaction(async (exec) => {
+      let q = exec.from("purchases").select("*").eq("id", id);
+      if (typeof q.forUpdate === "function") q = q.forUpdate();
+      const { data: row, error } = await q.maybeSingle();
+      if (error) fail("fetching the purchase", error);
+      if (!row) throw new Error("Purchase not found.");
+      const purchase = mapPurchase(row);
+      if (!purchase.addedToStock) throw new Error(`${purchase.purchaseNumber} is not added to stock.`);
+
+      // Pieces per item (the same item on two lines is added up).
+      const lines = new Map<string, { productId: string; itemName: string; quantity: number }>();
+      for (const it of purchase.items) {
+        if (!it.productId || !(num(it.quantity) > 0)) continue;
+        const line = lines.get(it.productId) || { productId: it.productId, itemName: it.itemName, quantity: 0 };
+        line.quantity += num(it.quantity);
+        lines.set(it.productId, line);
+      }
+      // Check every item first, so nothing changes when one of them cannot be taken out.
+      for (const line of lines.values()) {
+        const { data: product, error: pError } = await exec.from("products").select("*").eq("id", line.productId).maybeSingle();
+        if (pError) fail("reading the product", pError);
+        if (!product) throw new Error(`${line.itemName} is no longer in the stock list, so this purchase cannot be taken out of stock.`);
+        const inGodown = num(product.available_quantity);
+        if (inGodown < line.quantity) {
+          throw new Error(
+            `This purchase added ${line.quantity} ${product.name}, but only ${inGodown} are in the godown now (the rest are out on rent or damaged). ` +
+              `You can undo it when all ${line.quantity} are back in the godown.`
+          );
+        }
+      }
+      for (const line of lines.values()) {
+        await applyStockMovement(exec, {
+          productId: line.productId,
+          entryType: "STOCK_OUT",
+          quantity: line.quantity,
+          notes: `Undo add to stock of ${purchase.purchaseNumber} (from ${purchase.vendorName})`,
+          referenceType: "PURCHASE",
+          referenceId: purchase.id,
+          referenceLabel: purchase.purchaseNumber,
+          createdBy: createdBy || null,
+        });
+      }
+      const { data: saved, error: saveError } = await exec
+        .from("purchases")
+        .update({ added_to_stock: false, updated_at: now() })
+        .eq("id", id)
+        .select()
+        .single();
+      if (saveError) fail("saving the purchase", saveError);
+      return mapPurchase(saved);
+    });
+  },
+
+  /** Only purchases that are not in stock can be deleted (their photos go with them). */
   async deletePurchase(id: string): Promise<void> {
     const purchase = await this.getPurchase(id);
     if (!purchase) throw new Error("Purchase not found.");
     if (purchase.addedToStock) {
-      throw new Error("This purchase was added to stock, so it cannot be deleted. Use Stock Entry to remove stock if needed.");
+      throw new Error('This purchase is added to stock. Press "Undo add to stock" first, then delete it.');
     }
     const { data: paid, error: paidError } = await db().from("vendor_payments").select("id").eq("purchase_id", id).limit(1);
     if (paidError) fail("checking payments for this purchase", paidError);
@@ -717,6 +887,7 @@ export const modulesStore = {
       throw new Error("Choose what kind of stock entry this is.");
     }
     if (input.entryType === "STOCK_OUT" && !text(input.notes)) throw new Error("Enter a reason for removing stock.");
+    if (num(input.quantity) > MAX_STOCK_QUANTITY) throw new Error(MAX_STOCK_QUANTITY_MESSAGE);
     // Only these fields: a request cannot set purchase references on a manual entry.
     const { productId, entryType, quantity, notes, createdBy } = input;
     return inTransaction((exec) => applyStockMovement(exec, { productId, entryType, quantity, notes, createdBy }));
@@ -741,6 +912,7 @@ export const modulesStore = {
       seen.add(c.productId);
       const n = typeof c.counted === "number" ? c.counted : Number(String(c.counted ?? "").trim() || NaN);
       if (!Number.isInteger(n) || n < 0) throw new Error("Counts must be whole numbers, 0 or more.");
+      if (n > MAX_STOCK_QUANTITY) throw new Error(MAX_STOCK_QUANTITY_MESSAGE);
     }
     return inTransaction(async (exec) => {
       let changed = 0, unchanged = 0, added = 0, removed = 0;

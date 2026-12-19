@@ -19,9 +19,14 @@ import { Company } from "@/lib/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { isGstRegistered } from "@/lib/calculations/financial";
 
+/** A company with where its bill numbers stand this financial year (sent to the Super Admin only). */
+type CompanyWithNextBill = Company & {
+  nextBill?: { yearLabel: string | null; nextBillNumber: string; lastUsed: number } | null;
+};
+
 export default function CompaniesPage() {
-  const { currentUser, isSuperAdmin, hasPermission, fetchWithAuth } = useAuth();
-  const [companies, setCompanies] = useState<Company[]>([]);
+  const { isSuperAdmin, fetchWithAuth } = useAuth();
+  const [companies, setCompanies] = useState<CompanyWithNextBill[]>([]);
   const [loading, setLoading] = useState(true);
   const [alertMessage, setAlertMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const alertRef = useRef<HTMLDivElement>(null);
@@ -33,7 +38,7 @@ export default function CompaniesPage() {
 
   const loadCompanies = () => {
     setLoading(true);
-    fetch("/api/companies")
+    fetch("/api/companies?withNextBill=1")
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) setCompanies(data);
@@ -56,7 +61,7 @@ export default function CompaniesPage() {
     if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
 
     try {
-      const res = await fetchWithAuth(`/api/companies?id=${id}`, {
+      const res = await fetchWithAuth(`/api/companies/${id}`, {
         method: "DELETE",
       });
       const data = await res.json().catch(() => ({}));
@@ -74,44 +79,35 @@ export default function CompaniesPage() {
 
   const handleToggleActive = async (id: string, currentActive: boolean) => {
     try {
-      const res = await fetchWithAuth(`/api/companies`, {
+      const res = await fetchWithAuth(`/api/companies/${id}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ id, isActive: !currentActive }),
+        body: JSON.stringify({ isActive: !currentActive }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        showAlert(
-          `Company ${!currentActive ? "activated" : "deactivated"} successfully.`,
-          "success"
-        );
+        showAlert(`Company ${!currentActive ? "switched on" : "switched off"}.`, "success");
         loadCompanies();
       } else {
-        showAlert(data.error || "Failed to update company status.", "error");
+        showAlert(data.error || "Could not switch the company on or off. Please try again.", "error");
       }
     } catch (e: any) {
       showAlert(e.message, "error");
     }
   };
 
-  // Permission Guard: companies:manage
-  if (!isSuperAdmin && !hasPermission("companies:manage")) {
+  // Companies are Super Admin only (the server refuses everyone else too)
+  if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4">
         <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-8 text-center space-y-4 shadow-sm">
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <ShieldAlert className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-semibold text-amber-900">Access Denied: Super Admin Permission Required</h2>
-          <p className="text-sm text-amber-800 max-w-lg mx-auto">
-            Company Management is restricted to the Super Administrator or accounts explicitly granted the <strong>Manage Companies</strong> permission.
-            Your current account (<strong>{currentUser?.name || "User"}</strong>, role: {currentUser?.role || "GUEST"}) does not have access.
-          </p>
-          <p className="text-xs text-amber-700 font-medium">
-            Switch to the Super Admin account via the active user switcher in the sidebar to configure issuing companies.
-          </p>
+          <h2 className="text-xl font-semibold text-amber-900">Only the owner can change companies</h2>
+          <p className="text-sm text-amber-800 max-w-lg mx-auto">Ask the owner to give you access.</p>
         </div>
       </div>
     );
@@ -153,7 +149,7 @@ export default function CompaniesPage() {
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <Building2 className="w-6 h-6 text-blue-600" />
-              Company Management
+              Companies
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-2xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
               <ShieldCheck className="w-3 h-3 text-blue-600" />
@@ -161,7 +157,7 @@ export default function CompaniesPage() {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Configure issuing companies, toggle GST registration, manage bank profiles, and oversee document numbering. Historical quotations and bills preserve original issuing snapshots.
+            The companies that make bills: GST, bank details and bill numbers. Old bills keep the company details they were made with.
           </p>
         </div>
 
@@ -172,7 +168,7 @@ export default function CompaniesPage() {
             className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Company</span>
+            <span>Add company</span>
           </Link>
         </div>
       </div>
@@ -211,7 +207,7 @@ export default function CompaniesPage() {
                           : "bg-red-50 text-red-700 border border-red-200"
                       }`}
                     >
-                      {c.isActive ? "Active" : "Deactivated"}
+                      {c.isActive ? "Active" : "Switched off"}
                     </span>
                   </div>
                   <div className="text-xs font-medium text-slate-600 mt-0.5">{c.name}</div>
@@ -289,11 +285,16 @@ export default function CompaniesPage() {
 
                 <div className="space-y-0.5">
                   <div className="text-slate-500 font-semibold flex items-center gap-1">
-                    <FileText className="w-3 h-3 text-indigo-600" /> Sequential Numbering
+                    <FileText className="w-3 h-3 text-indigo-600" /> Numbers
                   </div>
-                  <div className="text-slate-700">Inv: <code className="text-blue-700 font-semibold">{c.invoicePrefix}</code> (#{c.nextInvoiceNo})</div>
-                  <div className="text-slate-700">Quote: <code className="text-indigo-700 font-semibold">{c.quotationPrefix}</code> (#{c.nextQuotationNo})</div>
-                  <div className="text-slate-700">Gate Pass: <code className="text-emerald-700 font-semibold">{c.gatePassPrefix}</code> (#{c.nextGatePassNo})</div>
+                  <div className="text-slate-700">
+                    Next bill:{" "}
+                    <code className="text-blue-700 font-semibold">
+                      {c.nextBill ? c.nextBill.nextBillNumber : `${c.invoicePrefix}…`}
+                    </code>
+                  </div>
+                  <div className="text-slate-700">Quotation: <code className="text-indigo-700 font-semibold">{c.quotationPrefix}</code></div>
+                  <div className="text-slate-700">Gate pass: <code className="text-emerald-700 font-semibold">{c.gatePassPrefix}</code></div>
                 </div>
               </div>
             </div>

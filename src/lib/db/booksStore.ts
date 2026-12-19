@@ -12,8 +12,8 @@ import { postgresExecutor } from "./postgresClient";
 import type { Payment } from "@/lib/types";
 import type { Expense, MoneyAccount, MoneyEntry, MoneyEntryType, MoneyMethod, Purchase, VendorPayment } from "@/lib/types/modules";
 import { isExpenseCategory, isPaidThrough } from "@/lib/books/expenseCategories";
-import { computePayables, type Payables } from "@/lib/books/payables";
-import { ENTRY_TYPES, accountForMethod, buildLedger, isMoneyMethod, type LedgerLine } from "@/lib/books/banking";
+import { computePayables, linkTypedVendors, vendorNameKey, type Payables } from "@/lib/books/payables";
+import { ENTRY_TYPES, accountForMethod, balanceOf, buildLedger, isMoneyMethod, type LedgerLine } from "@/lib/books/banking";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Exec = any;
@@ -75,6 +75,26 @@ const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{
 
 function fail(context: string, error: unknown): never {
   throw new Error(friendlyDbError(context, error));
+}
+
+const inr = (n: number) => `₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+/** Vendors for matching typed names (id, name, active). */
+async function vendorList(exec: Exec): Promise<Array<{ id: string; name: string; gstin: string | null; isActive: boolean }>> {
+  const { data, error } = await exec.from("vendors").select("id, name, gstin, is_active");
+  if (error) fail("reading the vendor list", error);
+  return (data || []).map((v: Row) => ({ id: v.id, name: v.name, gstin: v.gstin || null, isActive: v.is_active !== false }));
+}
+
+/**
+ * The active vendor whose name matches a typed name (any case, extra spaces ignored), or null.
+ * Used when a purchase or a payment is saved with a typed vendor name, so it is stored under that vendor.
+ */
+export async function matchVendorByName(exec: Exec, name?: string | null): Promise<{ id: string; name: string; gstin: string | null } | null> {
+  const key = vendorNameKey(name);
+  if (!key) return null;
+  const found = (await vendorList(exec)).filter((v) => v.isActive && vendorNameKey(v.name) === key);
+  return found.length === 1 ? { id: found[0].id, name: found[0].name, gstin: found[0].gstin } : null;
 }
 
 /** A date from the form, or today. Dates far in the future are almost always a typing mistake. */
@@ -196,7 +216,11 @@ export async function insertVendorPayment(exec: Exec, input: VendorPaymentInput)
     if (payErr) fail("checking earlier payments", payErr);
     const { data: allPurchases, error: allErr } = await exec.from("purchases").select("*");
     if (allErr) fail("checking purchases", allErr);
-    const state = computePayables((allPurchases || []).map(purchaseFromRow), (payRows || []).map(mapVendorPayment)).purchases[purchaseId];
+    const vendors = await vendorList(exec);
+    const state = computePayables(
+      linkTypedVendors((allPurchases || []).map(purchaseFromRow), vendors),
+      linkTypedVendors((payRows || []).map(mapVendorPayment), vendors)
+    ).purchases[purchaseId];
     const left = state ? state.balance : purchase.totalAmount;
     if (amount > left + 0.005) {
       throw new Error(
@@ -210,6 +234,14 @@ export async function insertVendorPayment(exec: Exec, input: VendorPaymentInput)
     if (vErr) fail("finding the vendor", vErr);
     if (!vRow) throw new Error("That vendor was not found.");
     vendorName = vRow.name;
+  }
+  if (!vendorId && vendorName) {
+    // A typed name that is a vendor in the list is saved under that vendor, so it is not counted twice.
+    const match = await matchVendorByName(exec, vendorName);
+    if (match) {
+      vendorId = match.id;
+      vendorName = match.name;
+    }
   }
   if (!vendorName) throw new Error("Choose the vendor you paid.");
 
@@ -360,10 +392,22 @@ export const booksStore = {
 
   async updateExpense(id: string, input: ExpenseInput): Promise<Expense> {
     const fields = expenseFields(input);
-    const { data, error } = await db().from("expenses").update(fields).eq("id", id).select().maybeSingle();
-    if (error) fail("saving the expense", error);
-    if (!data) throw new Error("That expense was not found.");
-    return mapExpense(data);
+    return inTransaction(async (exec) => {
+      const { data: old, error: oldErr } = await exec.from("expenses").select("*").eq("id", id).maybeSingle();
+      if (oldErr) fail("reading the expense", oldErr);
+      if (!old) throw new Error("That expense was not found.");
+      const update: Row = { ...fields };
+      // Paid by changed (say Cash to UPI): the expense moves to the account that takes the new way of paying.
+      if (old.paid_through !== fields.paid_through) {
+        const { data: accRows, error: accErr } = await exec.from("money_accounts").select("*");
+        if (accErr) fail("reading the accounts", accErr);
+        update.money_account_id = accountForMethod((accRows || []).map(mapAccount), fields.paid_through);
+      }
+      const { data, error } = await exec.from("expenses").update(update).eq("id", id).select().maybeSingle();
+      if (error) fail("saving the expense", error);
+      if (!data) throw new Error("That expense was not found.");
+      return mapExpense(data);
+    });
   },
 
   async deleteExpense(id: string): Promise<void> {
@@ -418,6 +462,11 @@ export const booksStore = {
       await pinMoneyToAccounts(exec);
       const { data: all, error: allErr } = await exec.from("money_accounts").select("*");
       if (allErr) fail("checking accounts", allErr);
+      const self = id ? (all || []).map(mapAccount).find((a: MoneyAccount) => a.id === id) : null;
+      if (id && !self) throw new Error("That account was not found.");
+      if (self && !self.isActive && usedFor.length > 0) {
+        throw new Error("This account is switched off, so it cannot take payments. Untick the payment types, or add a new account for them.");
+      }
       const others = (all || []).map(mapAccount).filter((a: MoneyAccount) => a.id !== id);
       if (others.some((a: MoneyAccount) => a.isActive && a.name.trim().toLowerCase() === name.toLowerCase())) {
         throw new Error("There is already an account with this name.");
@@ -449,12 +498,17 @@ export const booksStore = {
     });
   },
 
-  /** Removes an account; one with money moved in or out of it by hand is only switched off, so the books stay right. */
+  /**
+   * Removes an account. One that was never used is deleted. One with entries in its book is only
+   * switched off (its past entries stay), and only when no money is left in it: otherwise that money
+   * would drop out of every total.
+   */
   async removeMoneyAccount(id: string): Promise<{ deleted: boolean; message: string }> {
     await inTransaction((exec) => pinMoneyToAccounts(exec));
-    const { data: entries, error } = await db().from("money_entries").select("*");
-    if (error) fail("checking money entries", error);
-    let used = (entries || []).some((e: Row) => e.from_account_id === id || e.to_account_id === id);
+    const { accounts, entries, lines } = await this.getBankingData();
+    const account = accounts.find((a) => a.id === id);
+    if (!account) throw new Error("That account was not found.");
+    let used = entries.some((e) => e.fromAccountId === id || e.toAccountId === id);
     for (const table of ["payments", "expenses", "vendor_payments"]) {
       if (used) break;
       const { data: pinned, error: pinErr } = await db().from(table).select("id").eq("money_account_id", id).limit(1);
@@ -462,9 +516,16 @@ export const booksStore = {
       used = (pinned || []).length > 0;
     }
     if (used) {
+      const balance = balanceOf(account, lines);
+      if (balance > 0.005) {
+        throw new Error(`${account.name} still has ${inr(balance)} in it. Move ${inr(balance)} to another account first, then remove it.`);
+      }
+      if (balance < -0.005) {
+        throw new Error(`${account.name} is ${inr(balance)} below zero. Move ${inr(balance)} into it from another account first, then remove it.`);
+      }
       const { error: offErr } = await db().from("money_accounts").update({ is_active: false, used_for: [], updated_at: now() }).eq("id", id);
       if (offErr) fail("switching off the account", offErr);
-      return { deleted: false, message: "This account has money in its book, so it was switched off instead of deleted. Its past entries stay in the books." };
+      return { deleted: false, message: `${account.name} is switched off. Its past entries stay in the books.` };
     }
     const { data, error: delErr } = await db().from("money_accounts").delete().eq("id", id).select();
     if (delErr) fail("deleting the account", delErr);
@@ -494,10 +555,12 @@ export const booksStore = {
       const { data: accRows, error: accErr } = await exec.from("money_accounts").select("*");
       if (accErr) fail("checking accounts", accErr);
       const accounts = (accRows || []).map(mapAccount);
-      for (const accountId of [fromId, toId]) {
+      // Money can still be moved out of a switched-off account (to empty it), never into one.
+      for (const [accountId, side] of [[fromId, "from"], [toId, "to"]] as const) {
         if (!accountId) continue;
         const acc = accounts.find((a: MoneyAccount) => a.id === accountId);
-        if (!acc || !acc.isActive) throw new Error("That account was not found or is switched off.");
+        if (!acc) throw new Error("That account was not found.");
+        if (side === "to" && !acc.isActive) throw new Error(`${acc.name} is switched off. Choose another account to put the money into.`);
       }
       const entryNumber = await nextNumber(exec, "money_entries", "entry_number", "ME");
       const { data, error } = await exec
@@ -579,11 +642,19 @@ export const booksStore = {
     return { accounts, entries, lines };
   },
 
-  /** Purchases, payments made, and what we owe each vendor. */
+  /**
+   * Purchases, payments made, and what we owe each vendor. Rows saved with a typed vendor name are
+   * linked to the vendor of that name (see linkTypedVendors), so Home and Payments made count one vendor once.
+   */
   async getPayables(): Promise<{ purchases: Purchase[]; payments: VendorPayment[]; payables: Payables }> {
-    const [{ data: pRows, error: pErr }, payments] = await Promise.all([db().from("purchases").select("*"), this.getVendorPayments()]);
+    const [{ data: pRows, error: pErr }, paid, vendors] = await Promise.all([
+      db().from("purchases").select("*"),
+      this.getVendorPayments(),
+      vendorList(db()),
+    ]);
     if (pErr) fail("fetching purchases", pErr);
-    const purchases = (pRows || []).map(purchaseFromRow);
+    const purchases = linkTypedVendors<Purchase>((pRows || []).map(purchaseFromRow), vendors);
+    const payments = linkTypedVendors<VendorPayment>(paid, vendors);
     return { purchases, payments, payables: computePayables(purchases, payments) };
   },
 };

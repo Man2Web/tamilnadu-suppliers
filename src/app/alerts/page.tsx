@@ -2,9 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowRightLeft, Clock, Loader2, MapPin, Phone, Truck, X } from "lucide-react";
-import NumberInput from "@/components/ui/NumberInput";
+import { ArrowRightLeft, Clock, Loader2, MapPin, Phone, Truck } from "lucide-react";
 import { formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
@@ -35,11 +33,11 @@ const groupLabel = (daysAway: number) =>
   daysAway < 0 ? "Late" : daysAway === 0 ? "Today" : daysAway === 1 ? "Tomorrow" : "Upcoming";
 
 /**
- * Alert: deliveries that are overdue, due today or coming up — open orders still to be billed and
- * bills whose goods have not left yet. Orders the customer has OK'd can be made into a bill from here.
+ * Deliveries due: goods that are late, due today or coming up — quotations the customer has OK'd (still to be made
+ * into a bill entry) and bill entries whose goods have not left yet. "Make bill entry" opens the quotation's own
+ * Make bill entry box, the one place a quotation becomes a bill.
  */
 export default function AlertsPage() {
-  const router = useRouter();
   const { hasAnyPermission } = useAuth();
   const canConvert = hasAnyPermission([...ROUTE_PERMISSIONS.quotationConvert]);
 
@@ -48,12 +46,6 @@ export default function AlertsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-
-  const [convertAlert, setConvertAlert] = useState<DeliveryAlert | null>(null);
-  const [advancePaid, setAdvancePaid] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState("CASH");
-  const [converting, setConverting] = useState(false);
-  const [convertError, setConvertError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,33 +74,13 @@ export default function AlertsPage() {
     return order.filter((k) => map.has(k)).map((k) => ({ label: k, items: map.get(k)! }));
   }, [alerts]);
 
-  const confirmConvert = async () => {
-    if (!convertAlert) return;
-    setConverting(true);
-    setConvertError(null);
-    try {
-      const res = await fetch(`/api/quotations/${convertAlert.id}/convert`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ advancePaid, paymentMethod }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.bill?.id) throw new Error(data.error || "Could not make the bill.");
-      router.push(`/bills/${data.bill.id}`);
-    } catch (e: any) {
-      setConvertError(e.message);
-      setConverting(false);
-    }
-  };
-
   return (
     <div className="max-w-[1600px] mx-auto space-y-5 text-sm pb-12">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Delivery alerts</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Deliveries due</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Goods to deliver, by date and time. Late ones are shown first.
+            Quotations the customer has OK&apos;d and bill entries whose goods have not gone out, by date and time. Late ones are shown first.
           </p>
         </div>
         <div className="flex gap-1 bg-slate-100 border border-slate-200 rounded-lg p-1 self-start" role="tablist">
@@ -169,10 +141,10 @@ export default function AlertsPage() {
                       <div className="flex items-center gap-2">
                         <span
                           className={`px-2 py-0.5 rounded-full text-xs font-medium border ${
-                            a.kind === "ORDER" ? "bg-blue-50 text-blue-800 border-blue-200" : "bg-amber-50 text-amber-800 border-amber-200"
+                            a.kind !== "BILL" ? "bg-blue-50 text-blue-800 border-blue-200" : "bg-amber-50 text-amber-800 border-amber-200"
                           }`}
                         >
-                          {a.kind === "ORDER" ? "Order" : "Bill entry, goods not sent"}
+                          {a.kind !== "BILL" ? "Quotation" : "Bill entry, goods not sent"}
                         </span>
                         <Link href={a.href} className="font-mono text-slate-700 hover:underline">
                           {a.number}
@@ -205,25 +177,25 @@ export default function AlertsPage() {
 
                   <div className="flex items-center justify-between pt-3 border-t border-slate-100">
                     <span className="tabular-nums text-base text-slate-900">{formatINR(a.amount)}</span>
-                    {a.kind === "ORDER" && canConvert && a.status === "ACCEPTED" ? (
-                      <button
-                        onClick={() => {
-                          setConvertAlert(a);
-                          setAdvancePaid(0);
-                          setPaymentMethod("CASH");
-                          setConvertError(null);
-                        }}
+                    {a.kind !== "BILL" && canConvert && a.status === "ACCEPTED" ? (
+                      // Opens the quotation with its Make bill entry box (the one place a quotation becomes a bill)
+                      <Link
+                        href={`/quotations/${a.id}?make=1`}
                         className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-medium transition-colors"
                       >
-                        <ArrowRightLeft className="w-4 h-4" strokeWidth={1.75} /> Make bill
-                      </button>
+                        <ArrowRightLeft className="w-4 h-4" strokeWidth={1.75} /> Make bill entry
+                      </Link>
                     ) : (
                       <Link
                         href={a.href}
                         className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-medium transition-colors"
                       >
                         {a.kind === "BILL" ? <Truck className="w-4 h-4" strokeWidth={1.75} /> : null}
-                        {a.kind === "BILL" ? "Open bill to send goods" : a.status === "ACCEPTED" ? "Open order" : "Open order – needs customer OK"}
+                        {a.kind === "BILL"
+                          ? "Open bill to send goods"
+                          : a.status === "ACCEPTED"
+                            ? "Open quotation"
+                            : "Open quotation – needs customer OK"}
                       </Link>
                     )}
                   </div>
@@ -234,64 +206,6 @@ export default function AlertsPage() {
         ))
       )}
 
-      {convertAlert && (
-        <div role="dialog" aria-modal="true" aria-label="Make bill" className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 space-y-5 text-sm">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-semibold text-slate-900">Make bill</h2>
-                <p className="text-slate-600 mt-1">
-                  Order <span className="font-mono">{convertAlert.number}</span> for {convertAlert.customerName},{" "}
-                  {formatINR(convertAlert.amount)}.
-                </p>
-              </div>
-              <button onClick={() => setConvertAlert(null)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-slate-700 mb-1">Advance paid now (₹)</label>
-                <NumberInput
-                  min="0"
-                  step="0.01"
-                  value={advancePaid || ""}
-                  onChange={(e) => setAdvancePaid(Number(e.target.value) || 0)}
-                  placeholder="0.00"
-                  className="w-full h-11 bg-white border border-slate-300 rounded-lg px-3 text-base tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-700 mb-1">Paid by</label>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full h-11 bg-white border border-slate-300 rounded-lg px-3 text-base"
-                >
-                  <option value="CASH">Cash</option>
-                  <option value="UPI">UPI / GPay / PhonePe</option>
-                  <option value="BANK_TRANSFER">Bank transfer</option>
-                  <option value="CHEQUE">Cheque</option>
-                </select>
-              </div>
-            </div>
-            {convertError && <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{convertError}</div>}
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setConvertAlert(null)} className="h-11 px-4 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-base">
-                Cancel
-              </button>
-              <button
-                onClick={confirmConvert}
-                disabled={converting}
-                className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium disabled:opacity-60"
-              >
-                {converting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRightLeft className="w-4 h-4" />}
-                {converting ? "Making bill…" : "Make bill"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

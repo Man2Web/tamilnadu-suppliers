@@ -4,6 +4,7 @@ import { checkPermissionGuardAsync, checkAnyPermissionGuardAsync, getActorFromRe
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { addOpeningStock, refuseStockChange } from "@/lib/inventory/productStock";
+import { categoryOrDefault, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
 
 /** Blank means 0; anything else must be a whole number 0 or more (null when it is not). */
 function wholeCount(value: unknown): number | null {
@@ -20,6 +21,11 @@ export async function GET(req: Request) {
   const category = searchParams.get("category");
 
   let products = await store.getProducts();
+  // Items ticked "Not in use" are hidden from bills, quotations and the other item lists;
+  // the Products page asks for all=1 so the owner can still see and switch them back on.
+  if (searchParams.get("all") !== "1") {
+    products = products.filter((p) => p.isActive !== false);
+  }
 
   if (query) {
     products = products.filter(
@@ -31,7 +37,8 @@ export async function GET(req: Request) {
   }
 
   if (category) {
-    products = products.filter((p) => p.categoryName === category);
+    // An item with no category is in "General"
+    products = products.filter((p) => categoryOrDefault(p.categoryName) === categoryOrDefault(category));
   }
 
   return NextResponse.json(products);
@@ -43,22 +50,21 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    if (!body.name || body.name.trim().length === 0) {
-      return NextResponse.json({ error: "Product name is required" }, { status: 400 });
+    if (!body || typeof body !== "object" || !String(body.name ?? "").trim()) {
+      return NextResponse.json({ error: "Type the item name." }, { status: 400 });
     }
     // A new product starts with nothing on rent, reserved or missing: ready to rent = owned - damaged.
     const owned = wholeCount(body.totalOwnedQuantity);
     const damaged = wholeCount(body.damagedQuantity);
     if (owned === null) return NextResponse.json({ error: "Total owned must be a whole number, 0 or more." }, { status: 400 });
     if (damaged === null) return NextResponse.json({ error: "Damaged must be a whole number, 0 or more." }, { status: 400 });
-    if (damaged > owned) return NextResponse.json({ error: "Damaged cannot be more than total owned." }, { status: 400 });
-    // Same name and size twice would split stock across two items
-    const key = (n: unknown, sz: unknown) => `${String(n || "").trim().toLowerCase()}|${String(sz || "").trim().toLowerCase()}`;
-    const wanted = key(body.name, body.sizeSpec);
-    if ((await store.getProducts()).some((p) => key(p.name, p.sizeSpec) === wanted)) {
-      return NextResponse.json({ error: "An item with this name and size already exists. Add stock to it instead (Stock entry)." }, { status: 400 });
+    if (owned > MAX_STOCK_QUANTITY || damaged > MAX_STOCK_QUANTITY) {
+      return NextResponse.json({ error: MAX_STOCK_QUANTITY_MESSAGE }, { status: 400 });
     }
+    if (damaged > owned) return NextResponse.json({ error: "Damaged cannot be more than total owned." }, { status: 400 });
     // The item starts at 0; its opening stock is saved as a Stock in entry so it shows in the stock history.
+    // createProduct trims the name, saves a blank category as "General", checks the rates and refuses a second
+    // item in use with the same name and size.
     const product = await store.createProduct({
       ...body,
       totalOwnedQuantity: 0,
@@ -70,12 +76,8 @@ export async function POST(req: Request) {
       maintenanceQuantity: 0,
     });
     const actor = await getActorFromRequestAsync(req);
-    try {
-      await addOpeningStock(product.id, owned, damaged, actor.name || actor.username || null);
-    } catch (stockErr) {
-      await store.deleteProduct(product.id).catch(() => undefined);
-      throw stockErr;
-    }
+    // On failure addOpeningStock removes the new item again.
+    await addOpeningStock(product.id, owned, damaged, actor.name || actor.username || null);
     return NextResponse.json((await store.getProduct(product.id)) || product, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

@@ -121,6 +121,8 @@ export default function QuotationDetailPage({
   const [discountAmount, setDiscountAmount] = useState(0);
   const [advanceRequired, setAdvanceRequired] = useState(0);
   const [securityDepositRequired, setSecurityDepositRequired] = useState(0);
+  // Special rates agreed with this quotation's customer (productId -> rate)
+  const [customerRates, setCustomerRates] = useState<Record<string, number>>({});
 
   // Autosave State
   const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -341,6 +343,41 @@ export default function QuotationDetailPage({
       });
   }, [quotationId]);
 
+  // The customer's own rates (same as on the New quotation and New bill entry pages): used when an item is picked
+  const quoteCustomerId = quotation?.customerId || "";
+  useEffect(() => {
+    if (!quoteCustomerId) return;
+    let ignore = false;
+    fetch(`/api/customer-rates?customerId=${encodeURIComponent(quoteCustomerId)}`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (ignore) return;
+        const rates: Record<string, number> = {};
+        if (Array.isArray(data)) for (const r of data) rates[r.productId] = Number(r.rate) || 0;
+        setCustomerRates(rates);
+      })
+      .catch(() => !ignore && setCustomerRates({}));
+    return () => {
+      ignore = true;
+    };
+  }, [quoteCustomerId]);
+
+  // Opened from the Quotations list or Deliveries due with ?make=1: open the Make bill entry box once
+  const makeBoxOpenedRef = useRef(false);
+  useEffect(() => {
+    if (makeBoxOpenedRef.current || !quotation) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("make") !== "1") return;
+    makeBoxOpenedRef.current = true;
+    // Take ?make=1 off the address, so a refresh does not open the box again
+    window.history.replaceState(null, "", window.location.pathname);
+    if (quotation.status === "ACCEPTED" && !quotation.convertedBillId) {
+      // Runs once, after the quotation has loaded (the address is only readable in the browser)
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setShowConvertModal(true);
+    }
+  }, [quotation]);
+
   // Recalculate duration when dates change
   const handleStartDateChange = (val: string) => {
     setRentalStartDate(val);
@@ -402,6 +439,8 @@ export default function QuotationDetailPage({
     discountAmount,
     isInterState: interState,
   });
+  // The advance paid when the bill is made can never be more than the bill total
+  const advanceTooBig = Math.round(advancePaidInput * 100) > Math.round(liveFinancials.grandTotal * 100);
 
   // Autosave execution - strictly disabled for converted quotations
   const triggerAutoSave = (immediate = false) => {
@@ -608,7 +647,7 @@ export default function QuotationDetailPage({
     setLines((prev) =>
       prev.map((l) => {
         if (l.id !== lineId) return l;
-        const price = prod?.defaultRentalRate || 0;
+        const price = customerRates[prodId] ?? prod?.defaultRentalRate ?? 0;
         const q = l.quantity || 1;
         const d = l.days || rentalDays || 1;
         return {
@@ -683,7 +722,7 @@ export default function QuotationDetailPage({
 
   // Quotation-to-Bill Conversion (only after the customer's OK)
   const handleConfirmConvert = async () => {
-    if (!quotation || isConverted || !isAccepted) return;
+    if (!quotation || isConverted || !isAccepted || advanceTooBig) return;
     setConverting(true);
     try {
       await flushPendingSave();
@@ -700,7 +739,7 @@ export default function QuotationDetailPage({
         setShowConvertModal(false);
         router.push(`/bills/${data.bill.id}`);
       } else {
-        alert(data.error || "Could not make the bill.");
+        alert(data.error || "Could not make the bill entry.");
       }
     } catch (e: any) {
       alert(e.message);
@@ -849,13 +888,13 @@ export default function QuotationDetailPage({
             </button>
           )}
 
-          {/* Activity History Link */}
+          {/* History: who did what on this quotation */}
           <a
             href="#document-activity-history-section"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-xs font-semibold border border-purple-200 transition"
           >
             <History className="w-3.5 h-3.5 text-purple-600" />
-            <span>Activity History</span>
+            <span>History</span>
           </a>
 
           {/* Customer's answer: only an OK'd quotation becomes a bill */}
@@ -893,7 +932,7 @@ export default function QuotationDetailPage({
               className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Make bill</span>
+              <span>Make bill entry</span>
             </button>
           )}
         </div>
@@ -934,7 +973,7 @@ export default function QuotationDetailPage({
               href={`/bills/${quotation.convertedBillId}`}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition shrink-0"
             >
-              <span>View Generated Bill</span>
+              <span>Open bill</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           )}
@@ -945,7 +984,7 @@ export default function QuotationDetailPage({
       {waitingForOk && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-900">
           Waiting for the customer&apos;s OK{quotation.sentAt ? ` (sent ${new Date(quotation.sentAt).toLocaleDateString("en-IN")})` : ""}. When the customer agrees, press{" "}
-          <strong>Customer OK&apos;d</strong>. Then you can make the bill.
+          <strong>Customer OK&apos;d</strong>. Then you can make the bill entry.
         </div>
       )}
       {isAccepted && (
@@ -953,7 +992,7 @@ export default function QuotationDetailPage({
           <span>
             Customer OK&apos;d
             {quotation.acceptedAt ? ` on ${new Date(quotation.acceptedAt).toLocaleDateString("en-IN")}` : ""}
-            {quotation.acceptedBy ? ` (marked by ${quotation.acceptedBy})` : ""}. Press <strong>Make bill</strong> when ready. If the amount
+            {quotation.acceptedBy ? ` (marked by ${quotation.acceptedBy})` : ""}. Press <strong>Make bill entry</strong> when ready. If the amount
             changes, the customer must OK it again.
           </span>
           <button type="button" onClick={() => changeStatus("ISSUED")} disabled={statusSaving} className="text-xs text-blue-700 underline disabled:opacity-50">
@@ -1271,13 +1310,13 @@ export default function QuotationDetailPage({
           <div>
             <h2 className="text-xs font-semibold text-slate-800 flex items-center gap-2">
               <Layers className="w-4 h-4 text-indigo-600" />
-              <span>Rental Items & Document Notes</span>
+              <span>Items and notes</span>
               <span className="text-xs font-normal text-slate-500">
-                ({lines.filter((l) => l.entryType === "product").length} products, {lines.filter((l) => l.entryType === "note").length} notes)
+                ({lines.filter((l) => l.entryType === "product").length} items, {lines.filter((l) => l.entryType === "note").length} notes)
               </span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Add products and inline document notes in any alternating order. The exact sequence is permanently preserved in the ERP and PDF.
+              Add items and notes in any order. They print on the quotation in the same order.
             </p>
           </div>
           {canEdit && (
@@ -1898,15 +1937,15 @@ export default function QuotationDetailPage({
         />
       </div>
 
-      {/* Convert to Bill Modal */}
-      {showConvertModal && canEdit && !isConverted && (
+      {/* Make bill entry box: the one place a quotation becomes a bill (the list and Deliveries due open it with ?make=1) */}
+      {showConvertModal && isAccepted && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                 <h3 className="text-base font-semibold text-slate-900">
-                  Make bill from this quotation
+                  Make bill entry
                 </h3>
               </div>
               <button
@@ -1928,45 +1967,53 @@ export default function QuotationDetailPage({
                   <span className="font-semibold text-slate-900">{quotation.customerName}</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
-                  <span>Grand Total:</span>
+                  <span>Bill total:</span>
                   <span className="font-mono font-semibold text-slate-900">{formatINR(liveFinancials.grandTotal)}</span>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Recommended Advance:</span>
-                  <span className="font-mono font-semibold text-emerald-700">{formatINR(advanceRequired)}</span>
-                </div>
+                {advanceRequired > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Advance asked for:</span>
+                    <span className="font-mono font-semibold text-emerald-700">{formatINR(advanceRequired)}</span>
+                  </div>
+                )}
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">
+                <label className="block text-slate-700 font-semibold mb-1" htmlFor="make-bill-advance">
                   Advance paid now (₹)
                 </label>
                 <NumberInput
-                  
+                  id="make-bill-advance"
                   min="0"
                   step="0.01"
                   max={liveFinancials.grandTotal}
                   value={advancePaidInput || ""}
-                  onChange={(e) => setAdvancePaidInput(Number(e.target.value) || 0)}
+                  onChange={(e) => setAdvancePaidInput(Math.max(0, Number(e.target.value) || 0))}
                   placeholder="0.00"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className={`w-full border rounded-lg px-3 py-2 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-1 ${
+                    advanceTooBig ? "border-rose-400 focus:ring-rose-500" : "border-slate-300 focus:ring-emerald-500"
+                  }`}
                 />
-                <p className="text-xs text-slate-500 mt-1">
-                  Only money the customer has actually paid.
-                  {(quotation.advanceRequired || 0) > 0 ? ` Asked for: ₹${Number(quotation.advanceRequired).toLocaleString("en-IN")}.` : ""}
-                </p>
+                {advanceTooBig ? (
+                  <p className="text-xs text-rose-700 font-semibold mt-1" role="alert">
+                    The advance cannot be more than the bill total {formatINR(liveFinancials.grandTotal)}.
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-500 mt-1">Only money the customer has actually paid.</p>
+                )}
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Payment Method</label>
+                <label className="block text-slate-700 font-semibold mb-1" htmlFor="make-bill-paid-by">Paid by</label>
                 <select
+                  id="make-bill-paid-by"
                   value={paymentModeInput}
                   onChange={(e) => setPaymentModeInput(e.target.value)}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 >
                   <option value="CASH">Cash</option>
                   <option value="UPI">UPI / GPay / PhonePe</option>
-                  <option value="BANK_TRANSFER">Bank Transfer / NEFT</option>
+                  <option value="BANK_TRANSFER">Bank transfer</option>
                   <option value="CHEQUE">Cheque</option>
                 </select>
               </div>
@@ -1983,18 +2030,18 @@ export default function QuotationDetailPage({
               <button
                 type="button"
                 onClick={handleConfirmConvert}
-                disabled={converting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition"
+                disabled={converting || advanceTooBig}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {converting ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Making bill...</span>
+                    <span>Making bill entry…</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Make bill</span>
+                    <span>Make bill entry</span>
                   </>
                 )}
               </button>

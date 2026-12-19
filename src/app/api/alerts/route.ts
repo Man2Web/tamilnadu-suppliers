@@ -3,6 +3,7 @@ import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/au
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { isImportedBill } from "@/lib/excel/importedBill";
 
 export interface DeliveryAlert {
   kind: "ORDER" | "BILL";
@@ -22,8 +23,27 @@ export interface DeliveryAlert {
   href: string;
 }
 
-const OPEN_ORDER_STATUSES = new Set(["DRAFT", "ISSUED", "SENT", "ACCEPTED", "REQUIRES_REVISION"]);
+// Only quotations the customer has said OK to are deliveries; quotations still waiting for the
+// customer's OK are on the Quotations page and are not counted here.
+const OPEN_ORDER_STATUSES = new Set(["ACCEPTED"]);
 const FINISHED_BILL_STATUSES = new Set(["CANCELLED", "CLOSED", "SETTLED", "PAID"]);
+
+/** Pieces on the bill (item lines), or null when the bill has no item lines to count. */
+function piecesOnBill(lines: Array<{ entryType?: string; productId?: string; quantity?: number }> | null | undefined): number | null {
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  let total = 0;
+  for (const l of lines) {
+    if (l && l.entryType !== "note" && (l.productId || l.entryType === "product")) total += Math.max(0, Number(l.quantity) || 0);
+  }
+  return total > 0 ? total : null;
+}
+
+/** True while some goods on the bill have not been sent yet. */
+function goodsStillToSend(b: { totalDispatched?: number; documentLines?: any[] | null }): boolean {
+  const sent = Number(b.totalDispatched || 0);
+  const pieces = piecesOnBill(b.documentLines);
+  return pieces === null ? sent <= 0 : sent < pieces;
+}
 const MAX_DAYS_AHEAD = 60;
 
 /** Today's date in India (YYYY-MM-DD), whatever time zone the server runs in. */
@@ -34,8 +54,8 @@ const daysBetween = (from: string, to: string) =>
 
 /**
  * GET /api/alerts?days=3 lists deliveries that are overdue, due today or due within the next N days:
- *   - open orders (quotations not yet turned into a bill), and
- *   - bills whose goods have not been dispatched yet.
+ *   - quotations the customer has OK'd (status ACCEPTED) that are not billed yet, and
+ *   - bills with goods still to send (old bills from Import old records are left out).
  * The delivery date falls back to the rental start date when none was entered.
  * GET /api/alerts?countOnly=1 returns { dueCount } (overdue + today) for the menu badge.
  */
@@ -85,7 +105,8 @@ export async function GET(req: Request) {
     }
 
     for (const b of bills) {
-      if (FINISHED_BILL_STATUSES.has(b.status) || Number(b.totalDispatched || 0) > 0) continue;
+      // Old bills from Import old records are past rentals: never a delivery to make.
+      if (FINISHED_BILL_STATUSES.has(b.status) || isImportedBill(b) || !goodsStillToSend(b)) continue;
       const date = b.deliveryDate || b.rentalStartDate;
       if (!date) continue;
       const daysAway = daysBetween(today, date);

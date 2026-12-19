@@ -22,8 +22,12 @@ export const ROUTE_PERMISSIONS = {
   returnsProcess: ["returns:process", "returns:record", "damages:record"],
   operationsRead: ["bills:view", "dispatch:manage", "returns:process", "returns:record", "damages:record"],
   share: ["quotations:share", "quotations:view", "bills:view"],
-  productImport: ["products:create", "products:write"],
-  recordsImport: ["bills:create"],
+  // Import old records is for the owner / admins: it adds bills, customers and items and changes stock.
+  // The route also needs bills:create (recordsImportAlso).
+  recordsImport: ["products:edit"],
+  recordsImportAlso: ["bills:create"],
+  // Add / rename product categories
+  categoryManage: ["products:edit"],
   // New menu modules (20261208). They reuse existing permissions so current accounts keep working.
   financialYearRead: ["bills:view", "bills:create", "companies:manage"],
   financialYearManage: ["companies:manage"],

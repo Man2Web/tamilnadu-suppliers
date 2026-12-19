@@ -8,6 +8,7 @@ import { formatINR } from "@/lib/calculations/financial";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import type { Customer, Product } from "@/lib/types";
 import type { CustomerRate } from "@/lib/types/modules";
+import { productLabel } from "@/lib/inventory/productKey";
 
 const UNIT_LABEL: Record<string, string> = { PER_DAY: "per day", PER_EVENT: "per event", PER_SQFT: "per sq.ft" };
 const standardRate = (p?: Product) => (p ? Number(p.rentalRate ?? p.defaultRentalRate ?? 0) : 0);
@@ -38,7 +39,8 @@ export default function CustomerRatesPage() {
     let cancelled = false;
     Promise.all([
       fetch("/api/customers", { credentials: "include" }).then((r) => r.json().catch(() => [])),
-      fetch("/api/products", { credentials: "include" }).then((r) => r.json().catch(() => [])),
+      // all=1: rates of items marked "Not in use" still show the item's name (the picker leaves them out)
+      fetch("/api/products?all=1", { credentials: "include" }).then((r) => r.json().catch(() => [])),
     ]).then(([c, p]) => {
       if (cancelled) return;
       if (Array.isArray(c)) setCustomers(c);
@@ -80,9 +82,9 @@ export default function CustomerRatesPage() {
         .filter((p) => p.isActive !== false)
         .map((p) => ({
           value: p.id,
-          label: p.name,
+          label: productLabel(p),
           hint: `Standard ${formatINR(standardRate(p))} ${UNIT_LABEL[p.rentalRateUnit] || ""}`.trim(),
-          searchText: `${p.alias || ""} ${p.sku || ""} ${p.categoryName || ""}`,
+          searchText: `${p.sizeSpec || ""} ${p.alias || ""} ${p.sku || ""} ${p.categoryName || ""}`,
         })),
     [products]
   );
@@ -92,9 +94,12 @@ export default function CustomerRatesPage() {
     return rates.filter(
       (r) =>
         (!customerFilter || r.customerId === customerFilter) &&
-        (!needle || `${r.customerName} ${r.productName} ${r.notes || ""}`.toLowerCase().includes(needle))
+        (!needle ||
+          `${r.customerName} ${r.productName} ${productLabel(productById.get(r.productId) || {})} ${r.notes || ""}`
+            .toLowerCase()
+            .includes(needle))
     );
-  }, [rates, customerFilter, search]);
+  }, [rates, customerFilter, search, productById]);
 
   const customerCount = useMemo(() => new Set(rates.map((r) => r.customerId)).size, [rates]);
 
@@ -184,7 +189,7 @@ export default function CustomerRatesPage() {
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <BadgeIndianRupee className="w-6 h-6 text-blue-600" />
-            Regular Customer Rates
+            Regular customer rates
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Special prices agreed with regular customers. {rates.length} rate{rates.length === 1 ? "" : "s"} for {customerCount} customer
@@ -356,7 +361,8 @@ export default function CustomerRatesPage() {
                 return (
                   <tr key={r.id} className="hover:bg-slate-50">
                     <td className="py-3 px-3 font-semibold text-slate-900">{r.customerName}</td>
-                    <td className="py-3 px-3 text-slate-700">{r.productName}</td>
+                    {/* The item's name and size as they are now (the saved name may be from before a rename) */}
+                    <td className="py-3 px-3 text-slate-700">{product ? productLabel(product) : r.productName}</td>
                     <td className="py-3 px-3 text-right text-slate-500">
                       {product ? `${formatINR(std)} ${UNIT_LABEL[product.rentalRateUnit] || ""}` : "—"}
                     </td>

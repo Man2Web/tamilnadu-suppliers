@@ -10,14 +10,14 @@ export async function POST(
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
     return NextResponse.json(
-      { error: "Unauthorized: Authentication required." },
+      { error: "Please log in again." },
       { status: 401 }
     );
   }
 
   if (actor.role !== "SUPER_ADMIN" && actor.role !== "ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Super Admin or Admin authorization required to reopen a closed bill." },
+      { error: "Only the owner or admin can open a finished bill again." },
       { status: 403 }
     );
   }
@@ -25,18 +25,17 @@ export async function POST(
   try {
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
-    const reason = body.reason || "Authorized adjustment";
+    const reason = body.reason || "Opened again to correct a mistake";
     const bill = await store.reopenBill(id, reason, actor);
-
 
     return NextResponse.json({
       success: true,
-      message: `Bill #${bill.billNumber} reopened successfully.`,
+      message: `Bill ${bill.billNumber} is open again.`,
       bill,
     });
   } catch (err: any) {
     return NextResponse.json(
-      { error: friendlyApiError(err, "Failed to reopen bill.") },
+      { error: friendlyApiError(err, "Could not open the bill again.") },
       { status: 400 }
     );
   }

@@ -14,14 +14,14 @@ export interface AppShortcut {
 
 // Routes are the same ones the sidebar and list pages link to.
 export const APP_SHORTCUTS: AppShortcut[] = [
-  { key: "b", label: "New Bill", href: "/bills/create", permission: "bills:create" },
-  { key: "q", label: "New Quotation", href: "/quotations/create", permission: "quotations:create" },
-  { key: "c", label: "Customer Master", href: "/customers", permission: "customers:view" },
+  { key: "b", label: "New bill entry", href: "/bills/create", permission: "bills:create" },
+  { key: "q", label: "New quotation", href: "/quotations/create", permission: "quotations:create" },
+  { key: "c", label: "Customers", href: "/customers", permission: "customers:view" },
 ];
 
 export function shortcutHint(key: string): string {
-  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || "");
-  return `${isMac ? "⌘" : "Ctrl+"}${key.toUpperCase()}`;
+  // Always Ctrl: on a Mac, ⌘Q would quit the browser instead of opening a new quotation.
+  return `Ctrl+${key.toUpperCase()}`;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {

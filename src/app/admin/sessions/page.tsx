@@ -72,7 +72,7 @@ export default function AdminSessionsPage() {
     const displayName = session.userName || session.username || "User";
     const displayUsername = session.username || "Account";
     const confirmPrompt = window.confirm(
-      `Are you sure you want to terminate this active session for ${displayName} (${displayUsername})?\n\nThis will immediately revoke their access and redirect them to the login screen.`
+      `Sign out ${displayName} (${displayUsername}) on this device?\n\nThey go back to the sign-in screen at once and can sign in again.`
     );
     if (!confirmPrompt) return;
 
@@ -91,7 +91,7 @@ export default function AdminSessionsPage() {
       if (res.ok) {
         setFeedback({
           type: "success",
-          message: data.message || `Session for ${session.userName} terminated successfully.`,
+          message: `${session.userName || "The person"} is signed out.`,
         });
         // Update local session state immediately
         setSessions((prev) =>
@@ -150,7 +150,7 @@ export default function AdminSessionsPage() {
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
             <XCircle className="w-3.5 h-3.5 text-rose-500" />
-            Rejected
+            Signed out by owner
           </span>
         );
       case "SIGNED_OUT":
@@ -234,10 +234,10 @@ export default function AdminSessionsPage() {
               <span className="text-xs font-medium text-slate-500">Security & Access Audits</span>
             </div>
             <h1 className="text-2xl font-semibold text-slate-900 tracking-tight mt-1">
-              Login Activity & Sessions
+              Login activity
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Real-time audit log of user logins with single-session rejection control.
+              Who signed in, and when. You can sign a person out.
             </p>
           </div>
 
@@ -314,7 +314,7 @@ export default function AdminSessionsPage() {
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                {st === "ALL" ? "All Sessions" : st.replace("_", " ")}
+                {st === "ALL" ? "All" : st === "ACTIVE" ? "Signed in" : st === "REJECTED" ? "Signed out by owner" : st === "SIGNED_OUT" ? "Signed out" : st.replace("_", " ")}
               </button>
             ))}
           </div>
@@ -331,8 +331,8 @@ export default function AdminSessionsPage() {
                   <th className="py-3.5 px-4">Login Timestamp</th>
                   <th className="py-3.5 px-4">Last Activity</th>
                   <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4">Rejection Details</th>
-                  <th className="py-3.5 px-4 text-right">Session Action</th>
+                  <th className="py-3.5 px-4">Signed out by</th>
+                  <th className="py-3.5 px-4 text-right">Sign out</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -434,24 +434,24 @@ export default function AdminSessionsPage() {
                             <button
                               onClick={() => handleRejectSession(sess)}
                               disabled={isRejecting}
-                              title="Immediately terminate this session and revoke application access"
+                              title="Sign this person out now"
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 hover:text-rose-800 border border-rose-200 rounded-lg shadow-2xs transition disabled:opacity-50"
                             >
                               {isRejecting ? (
                                 <>
                                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  <span>Terminating...</span>
+                                  <span>Signing out...</span>
                                 </>
                               ) : (
                                 <>
                                   <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-                                  <span>Reject Session</span>
+                                  <span>Sign out</span>
                                 </>
                               )}
                             </button>
                           ) : sess.status === "REJECTED" ? (
                             <span className="text-xs font-semibold text-rose-600/80">
-                              Terminated
+                              Signed out
                             </span>
                           ) : sess.role === "SUPER_ADMIN" ? (
                             <span className="text-xs font-medium text-slate-500">

@@ -9,11 +9,9 @@ import {
   CheckCircle2,
   Search,
   History,
-  Calendar,
-  X,
   Eye,
 } from "lucide-react";
-import { Quotation, QuotationRevision } from "@/lib/types";
+import { Quotation } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { StatusPill, isWaitingForOk } from "@/lib/statusLabels";
 
@@ -39,12 +37,8 @@ export default function QuotationsPage() {
   const [search, setSearch] = useState("");
   // Opens on the quotations still to be billed (what the old Order list showed)
   const [statusFilter, setStatusFilter] = useState("OPEN");
+  // Quotation being marked as OK'd (its button waits while it saves)
   const [convertingId, setConvertingId] = useState<string | null>(null);
-
-  // Conversion Modal with single Advance Paid (₹) input
-  const [convertModalQuote, setConvertModalQuote] = useState<Quotation | null>(null);
-  const [advancePaidInput, setAdvancePaidInput] = useState<number>(0);
-  const [paymentModeInput, setPaymentModeInput] = useState<string>("CASH");
 
   // History Modal State
   const [historyQuote, setHistoryQuote] = useState<Quotation | null>(null);
@@ -60,33 +54,6 @@ export default function QuotationsPage() {
   useEffect(() => {
     loadQuotations();
   }, [statusFilter]);
-
-  const handleConfirmConvert = async () => {
-    if (!convertModalQuote) return;
-    setConvertingId(convertModalQuote.id);
-    try {
-      const res = await fetch(`/api/quotations/${convertModalQuote.id}/convert`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          advancePaid: advancePaidInput,
-          paymentMethod: paymentModeInput,
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        alert(`Bill made: ${data.bill?.billNumber || ""}. It is a Draft until you share, print or mark it as sent.`);
-        setConvertModalQuote(null);
-        loadQuotations();
-      } else {
-        alert(data.error || "Could not make the bill.");
-      }
-    } catch (e: any) {
-      alert(e.message);
-    } finally {
-      setConvertingId(null);
-    }
-  };
 
   // The customer agreed: only an OK'd quotation can become a bill.
   const markOk = async (quote: Quotation) => {
@@ -150,7 +117,7 @@ export default function QuotationsPage() {
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Quotations</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Shows quotations not billed yet, nearest delivery first. When the customer agrees, press &ldquo;Customer OK&apos;d&rdquo;, then &ldquo;Make bill&rdquo;.
+            Shows quotations not billed yet, nearest delivery first. When the customer agrees, press &ldquo;Customer OK&apos;d&rdquo;, then &ldquo;Make bill entry&rdquo;.
           </p>
         </div>
 
@@ -185,7 +152,7 @@ export default function QuotationsPage() {
           <option value="">All quotations</option>
           <option value="ISSUED">Waiting for OK</option>
           <option value="SENT">Sent – waiting for OK</option>
-          <option value="ACCEPTED">Customer OK&apos;d – make bill</option>
+          <option value="ACCEPTED">Customer OK&apos;d – make bill entry</option>
           <option value="CONVERTED">Bill made</option>
           <option value="REJECTED">Customer said no</option>
         </select>
@@ -301,17 +268,14 @@ export default function QuotationsPage() {
                           Bill: {q.convertedBillNumber}
                         </span>
                       ) : q.status === "ACCEPTED" ? (
-                        <button
-                          onClick={() => {
-                            setConvertModalQuote(q);
-                            setAdvancePaidInput(0);
-                          }}
-                          disabled={convertingId === q.id}
+                        // One place makes the bill: the quotation page's Make bill entry box (opened by ?make=1)
+                        <Link
+                          href={`/quotations/${q.id}?make=1`}
                           className="inline-flex items-center gap-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1 rounded shadow-xs transition"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Make bill</span>
-                        </button>
+                          <span>Make bill entry</span>
+                        </Link>
                       ) : isWaitingForOk(q.status) ? (
                         <button
                           onClick={() => markOk(q)}
@@ -400,124 +364,6 @@ export default function QuotationsPage() {
         </div>
       )}
 
-      {/* Quotation-to-Bill Conversion Modal with Single Advance Paid (₹) Input */}
-      {convertModalQuote && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-indigo-600" />
-                  Make bill from this quotation
-                </h3>
-                <p className="text-xs text-slate-500 font-medium">
-                  #{convertModalQuote.quotationNumber} • {convertModalQuote.customerName}
-                </p>
-              </div>
-              <button
-                onClick={() => setConvertModalQuote(null)}
-                className="text-slate-500 hover:text-slate-600 p-1 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-4 text-xs">
-              {/* Grand Total Preserved */}
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <span className="text-2xs font-semibold text-slate-500 block">
-                    Preserved Quotation Grand Total
-                  </span>
-                  <span className="text-lg font-semibold text-slate-900">
-                    {formatINR(convertModalQuote.grandTotal)}
-                  </span>
-                </div>
-                <div className="text-right text-xs text-slate-500 font-medium">
-                  {convertModalQuote.rentalDays || 1} rental day(s)
-                </div>
-              </div>
-
-              {/* Single Advance Paid (₹) Field */}
-              <div>
-                <label className="block text-slate-800 font-semibold mb-1.5 text-xs">
-                  Advance paid now (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max={convertModalQuote.grandTotal}
-                  value={advancePaidInput === 0 ? "" : advancePaidInput}
-                  onChange={(e) => {
-                    const val = Number(e.target.value) || 0;
-                    setAdvancePaidInput(Math.min(convertModalQuote.grandTotal, Math.max(0, val)));
-                  }}
-                  placeholder="0.00"
-                  className="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 rounded-xl px-3.5 py-2.5 text-sm font-mono font-semibold text-slate-900 outline-none transition"
-                />
-                <p className="text-xs text-slate-500 mt-1">
-                  Money the customer is paying today, if any.
-                </p>
-              </div>
-
-              {/* Payment Mode Selection */}
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">
-                  Paid by
-                </label>
-                <select
-                  value={paymentModeInput}
-                  onChange={(e) => setPaymentModeInput(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800"
-                >
-                  <option value="CASH">Cash</option>
-                  <option value="UPI">UPI / GPay / PhonePe</option>
-                  <option value="BANK_TRANSFER">Bank transfer</option>
-                  <option value="CHEQUE">Cheque</option>
-                </select>
-              </div>
-
-              {/* Live Remaining Balance Calculation */}
-              <div className="p-3.5 bg-indigo-50/60 rounded-xl border border-indigo-100 space-y-2">
-                <div className="flex justify-between text-slate-600">
-                  <span>Total</span>
-                  <span className="font-mono font-semibold text-slate-900">
-                    {formatINR(convertModalQuote.grandTotal)}
-                  </span>
-                </div>
-                <div className="flex justify-between text-indigo-700">
-                  <span>Advance paid</span>
-                  <span className="font-mono font-semibold">
-                    - {formatINR(advancePaidInput)}
-                  </span>
-                </div>
-                <div className="pt-2 border-t border-indigo-200 flex justify-between text-sm font-semibold text-slate-900">
-                  <span>Balance to pay</span>
-                  <span className="font-mono text-indigo-700">
-                    {formatINR(Math.max(0, convertModalQuote.grandTotal - advancePaidInput))}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-              <button
-                onClick={() => setConvertModalQuote(null)}
-                className="h-11 px-4 text-base text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleConfirmConvert}
-                disabled={convertingId === convertModalQuote.id}
-                className="h-11 px-5 text-base font-medium bg-blue-700 hover:bg-blue-800 text-white rounded-lg transition disabled:opacity-50"
-              >
-                {convertingId === convertModalQuote.id ? "Making bill…" : "Make bill"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

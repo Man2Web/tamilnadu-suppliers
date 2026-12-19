@@ -4,14 +4,16 @@
 // never the internal status code.
 // ============================================================================
 
+// These name what is happening to the GOODS. The money stage (Draft, Sent, Partly paid, Paid, Payment overdue)
+// is a separate pill, so no word here repeats a money word.
 export const BILL_STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Draft",
+  DRAFT: "Booked",
   ISSUED: "Booked",
   ACTIVE: "Booked",
   OUT_ON_RENT: "Goods out",
   PARTIALLY_RETURNED: "Part returned",
   RETURN_INSPECTION: "Damage check",
-  PENDING_SETTLEMENT: "Waiting for payment",
+  PENDING_SETTLEMENT: "Goods back",
   CLOSED: "Finished",
   SETTLED: "Finished",
   PAID: "Finished",

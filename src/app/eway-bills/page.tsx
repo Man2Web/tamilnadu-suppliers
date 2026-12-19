@@ -276,7 +276,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <FileCheck2 className="w-6 h-6 text-blue-600" />
-            E-way Bill Entry
+            E-way bills
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Record e-way bills made on the GST e-way bill portal against our bills, with vehicle details and a copy of the e-way bill.

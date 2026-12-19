@@ -1,24 +1,43 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  Package,
-  Search,
-  Filter,
-  Plus,
-  Edit2,
-  FileSpreadsheet,
-  X,
-} from "lucide-react";
-import { Product, Category } from "@/lib/types";
+import { Package, Search, Filter, Plus, Edit2, X, Tags, Lock } from "lucide-react";
+import { Product } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { Lock } from "lucide-react";
+import { DEFAULT_CATEGORY, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
+
+interface CategoryRow {
+  id: string | null;
+  name: string;
+  productCount: number;
+}
+
+const EMPTY_FORM = {
+  name: "",
+  alias: "",
+  categoryName: DEFAULT_CATEGORY,
+  sizeSpec: "",
+  unit: "Nos",
+  defaultRentalRate: 0,
+  rentalRateUnit: "PER_DAY",
+  securityDepositAmount: 0,
+  totalOwnedQuantity: 0,
+  minRentalDuration: 1,
+  notes: "",
+};
+
+const inputCls =
+  "w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500";
 
 export default function ProductsPage() {
-  const { currentUser, isSuperAdmin, hasPermission, fetchWithAuth } = useAuth();
+  const { isSuperAdmin, hasPermission, fetchWithAuth } = useAuth();
+  const canEdit = isSuperAdmin || hasPermission("products:edit");
+  const canCreate = isSuperAdmin || hasPermission("products:create");
+
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
 
@@ -31,35 +50,53 @@ export default function ProductsPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState(EMPTY_FORM);
 
-  const [formData, setFormData] = useState({
-    name: "",
-    alias: "",
-    categoryName: "General",
-    sizeSpec: "",
-    unit: "Nos",
-    defaultRentalRate: 0,
-    rentalRateUnit: "PER_DAY",
-    securityDepositAmount: 0,
-    totalOwnedQuantity: 0,
-    minRentalDuration: 1,
-    notes: "",
-  });
+  // Categories box
+  const [showCategories, setShowCategories] = useState(false);
+  const [newCategory, setNewCategory] = useState("");
+  const [renameFrom, setRenameFrom] = useState("");
+  const [renameTo, setRenameTo] = useState("");
+  const [categoryMessage, setCategoryMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const loadData = () => {
-    fetch(`/api/products?q=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`)
+  const loadData = useCallback(() => {
+    fetch(`/api/products?all=1&q=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`)
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) setProducts(data);
       });
-  };
+  }, [search, selectedCategory]);
+
+  const loadCategories = useCallback(() => {
+    fetch("/api/categories")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) setCategories(data);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, [search, selectedCategory]);
+  }, [loadData]);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+
+  const categoryNames = categories.length > 0 ? categories.map((c) => c.name) : [DEFAULT_CATEGORY];
+  /** The list for a dropdown, plus the item's own category if it is not in the list yet. */
+  const categoryOptions = (current?: string | null) => {
+    const own = (current || "").trim();
+    return own && !categoryNames.includes(own) ? [...categoryNames, own] : categoryNames;
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.totalOwnedQuantity > MAX_STOCK_QUANTITY) {
+      alert(MAX_STOCK_QUANTITY_MESSAGE);
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetchWithAuth("/api/products", {
@@ -68,25 +105,14 @@ export default function ProductsPage() {
         body: JSON.stringify(formData),
       });
       if (res.ok) {
-        alert("Product added to Shared Master successfully!");
+        alert("Item added.");
         setShowAddModal(false);
-        setFormData({
-          name: "",
-          alias: "",
-          categoryName: "General",
-          sizeSpec: "",
-          unit: "Nos",
-          defaultRentalRate: 0,
-          rentalRateUnit: "PER_DAY",
-          securityDepositAmount: 0,
-          totalOwnedQuantity: 0,
-          minRentalDuration: 1,
-          notes: "",
-        });
+        setFormData(EMPTY_FORM);
         loadData();
+        loadCategories();
       } else {
-        const err = await res.json();
-        alert(err.error || "Failed to create product");
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Could not add the item.");
       }
     } catch (e: any) {
       alert(e.message);
@@ -107,16 +133,22 @@ export default function ProductsPage() {
         body: JSON.stringify({
           id: editingProduct.id,
           name: editingProduct.name,
+          sizeSpec: editingProduct.sizeSpec || "",
+          unit: editingProduct.unit || "Nos",
+          categoryName: editingProduct.categoryName || DEFAULT_CATEGORY,
+          alias: editingProduct.alias || "",
           defaultRentalRate: editingProduct.defaultRentalRate,
+          isActive: editingProduct.isActive !== false,
         }),
       });
       if (res.ok) {
-        alert("Product updated successfully!");
+        alert("Item saved.");
         setEditingProduct(null);
         loadData();
+        loadCategories();
       } else {
-        const err = await res.json();
-        alert(err.error || "Failed to update product");
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Could not save the item.");
       }
     } catch (e: any) {
       alert(e.message);
@@ -125,8 +157,28 @@ export default function ProductsPage() {
     }
   };
 
+  const sendCategory = async (method: "POST" | "PATCH", body: Record<string, string>, done: string) => {
+    setCategoryMessage(null);
+    try {
+      const res = await fetchWithAuth("/api/categories", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not save the category.");
+      setCategoryMessage({ ok: true, text: done });
+      setNewCategory("");
+      setRenameFrom("");
+      setRenameTo("");
+      loadCategories();
+      loadData();
+    } catch (err) {
+      setCategoryMessage({ ok: false, text: err instanceof Error ? err.message : "Could not save the category." });
+    }
+  };
 
-  // Permission Guard: products:view required to view products catalog
+  // Permission Guard: products:view required to view the item list
   if (!isSuperAdmin && !hasPermission("products:view") && !hasPermission("inventory:availability")) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4">
@@ -134,17 +186,14 @@ export default function ProductsPage() {
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <Lock className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-semibold text-amber-900">Access Denied: Product Master Access Restricted</h2>
-          <p className="text-sm text-amber-800 max-w-lg mx-auto">
-            Your current account (<strong>{currentUser?.name || "User"}</strong>, role: {currentUser?.role || "GUEST"}) does not have the <strong>View Products</strong> permission.
-          </p>
-          <p className="text-xs text-amber-700 font-medium">
-            Contact the Super Administrator or switch accounts to view or manage inventory.
-          </p>
+          <h2 className="text-xl font-semibold text-amber-900">You cannot see the items</h2>
+          <p className="text-sm text-amber-800 max-w-lg mx-auto">Ask the owner to give you access.</p>
         </div>
       </div>
     );
   }
+
+  const COLUMNS = 10;
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
@@ -156,24 +205,96 @@ export default function ProductsPage() {
             Products and stock
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Every item with its stock. Edit changes the name and rate. To change stock, use{" "}
+            Every item with its stock. Edit changes the item&apos;s details. To change stock, use{" "}
             <Link href="/inventory/stock-count" className="font-semibold text-blue-700 underline">Stock count</Link> or{" "}
             <Link href="/inventory/stock-entry" className="font-semibold text-blue-700 underline">Stock entry</Link>.
           </p>
         </div>
 
-        {(isSuperAdmin || hasPermission("products:create")) && (
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5">
+          {canEdit && (
+            <button
+              onClick={() => {
+                setShowCategories((v) => !v);
+                setCategoryMessage(null);
+              }}
+              className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition"
+            >
+              <Tags className="w-4 h-4" />
+              <span>Categories</span>
+            </button>
+          )}
+          {canCreate && (
             <button
               onClick={() => setShowAddModal(true)}
               className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
             >
               <Plus className="w-4 h-4" />
-              <span>Add Product</span>
+              <span>Add item</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Categories: add or rename */}
+      {showCategories && canEdit && (
+        <div className="bg-white border border-blue-200 rounded-xl p-4 shadow-xs space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">Categories</h2>
+            <button onClick={() => setShowCategories(false)} aria-label="Close" className="text-slate-500 hover:text-slate-800">
+              <X className="w-4 h-4" />
             </button>
           </div>
-        )}
-      </div>
+          <div className="flex flex-wrap gap-1.5">
+            {categories.map((c) => (
+              <span key={c.name} className="bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium">
+                {c.name} <span className="text-slate-500">({c.productCount})</span>
+              </span>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendCategory("POST", { name: newCategory }, `Category "${newCategory.trim()}" added.`);
+              }}
+              className="space-y-1.5"
+            >
+              <label className="block text-slate-700 font-medium">Add category</label>
+              <div className="flex gap-2">
+                <input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="e.g. Chairs" className={inputCls} />
+                <button type="submit" disabled={!newCategory.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-50">
+                  Add
+                </button>
+              </div>
+            </form>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendCategory("PATCH", { from: renameFrom, to: renameTo }, `"${renameFrom}" is now called "${renameTo.trim()}". Its items moved too.`);
+              }}
+              className="space-y-1.5"
+            >
+              <label className="block text-slate-700 font-medium">Rename category (its items move with it)</label>
+              <div className="flex gap-2">
+                <select value={renameFrom} onChange={(e) => setRenameFrom(e.target.value)} className={inputCls}>
+                  <option value="">Choose…</option>
+                  {categoryNames.map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+                <input value={renameTo} onChange={(e) => setRenameTo(e.target.value)} placeholder="New name" className={inputCls} />
+                <button type="submit" disabled={!renameFrom || !renameTo.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-50">
+                  Rename
+                </button>
+              </div>
+            </form>
+          </div>
+          {categoryMessage && (
+            <p className={categoryMessage.ok ? "text-emerald-700 font-medium" : "text-rose-700 font-medium"}>{categoryMessage.text}</p>
+          )}
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row items-center gap-3 shadow-sm">
@@ -181,7 +302,7 @@ export default function ProductsPage() {
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
           <input
             type="text"
-            placeholder="Search products by name, alias, or size specification..."
+            placeholder="Search by name, short name or size..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -195,12 +316,10 @@ export default function ProductsPage() {
             onChange={(e) => setSelectedCategory(e.target.value)}
             className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none"
           >
-            <option value="">All Categories</option>
-            <option value="General">General</option>
-            <option value="Furniture & Seating">Furniture & Seating</option>
-            <option value="Stalls & Infrastructure">Stalls & Infrastructure</option>
-            <option value="Electricals & Cooling">Electricals & Cooling</option>
-            <option value="Carpets & Linens">Carpets & Linens</option>
+            <option value="">All categories</option>
+            {categoryNames.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
           </select>
         </div>
       </div>
@@ -211,45 +330,50 @@ export default function ProductsPage() {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
-                <th className="py-3 px-4">Item Name / Alias</th>
+                <th className="py-3 px-4">Item</th>
                 <th className="py-3 px-3">Category</th>
                 <th className="py-3 px-3">Size / Unit</th>
-                <th className="py-3 px-3 text-right">Default Rate</th>
+                <th className="py-3 px-3 text-right">Rent per day</th>
                 <th className="py-3 px-3 text-center">Owned</th>
-                <th className="py-3 px-3 text-center">Available</th>
-                <th className="py-3 px-3 text-center">Rented</th>
+                <th className="py-3 px-3 text-center">In godown</th>
+                <th className="py-3 px-3 text-center">On rent</th>
                 <th className="py-3 px-3 text-center">Damaged</th>
                 <th className="py-3 px-3 text-center">Missing</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-4 text-right">Edit</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {products.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-slate-500">
-                    No products found. Import products from Excel or click "Add Product".
+                  <td colSpan={COLUMNS} className="py-8 text-center text-slate-500">
+                    No items found.{canCreate ? ' Click "Add item".' : ""}
                   </td>
                 </tr>
               ) : (
                 products.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50 transition">
+                  <tr key={p.id} className={p.isActive === false ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50 transition"}>
                     <td className="py-2.5 px-4 font-medium text-slate-900">
-                      <div>{p.name}</div>
-                      {p.alias && <div className="text-2xs text-slate-500 font-mono">Alias: {p.alias}</div>}
+                      <div>
+                        {p.name}
+                        {p.isActive === false && (
+                          <span className="ml-2 text-2xs bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-semibold">Not in use</span>
+                        )}
+                      </div>
+                      {p.alias && <div className="text-2xs text-slate-500">Short name: {p.alias}</div>}
                     </td>
                     <td className="py-2.5 px-3">
                       <span className="text-2xs bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium">
-                        {p.categoryName || "General"}
+                        {p.categoryName || DEFAULT_CATEGORY}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-slate-600">
-                      {p.sizeSpec || "-"} <span className="text-2xs text-slate-500">({p.unit})</span>
+                      {p.sizeSpec || "-"} <span className="text-2xs text-slate-500">({p.unit || "Nos"})</span>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600">
                       {p.defaultRentalRate > 0 ? (
                         formatINR(p.defaultRentalRate)
                       ) : (
-                        <span className="text-slate-500 text-2xs">Unset</span>
+                        <span className="text-slate-500 text-2xs">No rate</span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-900">{p.totalOwnedQuantity}</td>
@@ -258,11 +382,11 @@ export default function ProductsPage() {
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600">{p.damagedQuantity}</td>
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-600">{p.missingQuantity || 0}</td>
                     <td className="py-2.5 px-4 text-right">
-                      {(isSuperAdmin || hasPermission("products:edit")) && (
+                      {canEdit && (
                         <button
                           onClick={() => setEditingProduct({ ...p })}
                           className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-blue-600 transition border border-slate-200"
-                          title="Edit product"
+                          title="Edit item"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -283,7 +407,7 @@ export default function ProductsPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-blue-600" />
-                Add Product to Shared Master
+                Add item
               </h3>
               <button onClick={() => setShowAddModal(false)} className="text-slate-500 hover:text-slate-600">
                 <X className="w-5 h-5" />
@@ -292,25 +416,26 @@ export default function ProductsPage() {
 
             <form onSubmit={handleCreate} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-slate-700 font-medium mb-1">Product / Item Name *</label>
+                <label className="block text-slate-700 font-medium mb-1">Item name *</label>
                 <input
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="e.g., LED Stage, 10kg Dabara, Chair With Cover"
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className={inputCls}
                   required
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-medium mb-1">Alias / Short Name</label>
+                  <label className="block text-slate-700 font-medium mb-1">Size</label>
                   <input
                     type="text"
-                    value={formData.alias}
-                    onChange={(e) => setFormData({ ...formData, alias: e.target.value })}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    value={formData.sizeSpec}
+                    onChange={(e) => setFormData({ ...formData, sizeSpec: e.target.value })}
+                    placeholder="e.g. 4*18, 8*8, Standard"
+                    className={inputCls}
                   />
                 </div>
                 <div>
@@ -318,49 +443,47 @@ export default function ProductsPage() {
                   <select
                     value={formData.categoryName}
                     onChange={(e) => setFormData({ ...formData, categoryName: e.target.value })}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className={inputCls}
                   >
-                    <option value="General">General</option>
-                    <option value="Furniture & Seating">Furniture & Seating</option>
-                    <option value="Stalls & Infrastructure">Stalls & Infrastructure</option>
-                    <option value="Electricals & Cooling">Electricals & Cooling</option>
-                    <option value="Carpets & Linens">Carpets & Linens</option>
+                    {categoryOptions(formData.categoryName).map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
                   </select>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-medium mb-1">Size / Specification</label>
-                  <input
-                    type="text"
-                    value={formData.sizeSpec}
-                    onChange={(e) => setFormData({ ...formData, sizeSpec: e.target.value })}
-                    placeholder="e.g. 4*18, 8*8, Standard"
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Unit of Measurement</label>
+                  <label className="block text-slate-700 font-medium mb-1">Unit</label>
                   <input
                     type="text"
                     value={formData.unit}
                     onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                     placeholder="Nos, SqFt, Set"
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Short name</label>
+                  <input
+                    type="text"
+                    value={formData.alias}
+                    onChange={(e) => setFormData({ ...formData, alias: e.target.value })}
+                    className={inputCls}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-medium mb-1">Default Rental Rate (₹)</label>
+                  <label className="block text-slate-700 font-medium mb-1">Rent per day (₹)</label>
                   <input
                     type="number"
                     step="0.01"
+                    min={0}
                     value={formData.defaultRentalRate}
-                    onChange={(e) => setFormData({ ...formData, defaultRentalRate: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    onChange={(e) => setFormData({ ...formData, defaultRentalRate: Math.max(0, parseFloat(e.target.value) || 0) })}
+                    className={`${inputCls} font-mono`}
                   />
                 </div>
                 <div>
@@ -368,9 +491,10 @@ export default function ProductsPage() {
                   <input
                     type="number"
                     min={0}
+                    max={MAX_STOCK_QUANTITY}
                     value={formData.totalOwnedQuantity}
-                    onChange={(e) => setFormData({ ...formData, totalOwnedQuantity: parseInt(e.target.value) || 0 })}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    onChange={(e) => setFormData({ ...formData, totalOwnedQuantity: Math.max(0, parseInt(e.target.value) || 0) })}
+                    className={`${inputCls} font-mono`}
                   />
                 </div>
               </div>
@@ -388,7 +512,7 @@ export default function ProductsPage() {
                   disabled={saving}
                   className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm"
                 >
-                  {saving ? "Saving..." : "Create Product"}
+                  {saving ? "Saving..." : "Add item"}
                 </button>
               </div>
             </form>
@@ -403,7 +527,7 @@ export default function ProductsPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Edit2 className="w-5 h-5 text-blue-600" />
-                Edit Product: {editingProduct.name}
+                Edit item
               </h3>
               <button onClick={() => setEditingProduct(null)} className="text-slate-500 hover:text-slate-600">
                 <X className="w-5 h-5" />
@@ -412,30 +536,86 @@ export default function ProductsPage() {
 
             <form onSubmit={handleUpdate} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-slate-700 font-medium mb-1">Item Name</label>
+                <label className="block text-slate-700 font-medium mb-1">Item name</label>
                 <input
                   type="text"
                   value={editingProduct.name}
                   onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className={inputCls}
                   required
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-medium mb-1">Default Rental Rate (₹)</label>
+                  <label className="block text-slate-700 font-medium mb-1">Size</label>
+                  <input
+                    type="text"
+                    value={editingProduct.sizeSpec || ""}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, sizeSpec: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Category</label>
+                  <select
+                    value={editingProduct.categoryName || DEFAULT_CATEGORY}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, categoryName: e.target.value })}
+                    className={inputCls}
+                  >
+                    {categoryOptions(editingProduct.categoryName).map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Unit</label>
+                  <input
+                    type="text"
+                    value={editingProduct.unit || ""}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, unit: e.target.value })}
+                    placeholder="Nos"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Short name</label>
+                  <input
+                    type="text"
+                    value={editingProduct.alias || ""}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, alias: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Rent per day (₹)</label>
                   <input
                     type="number"
                     step="0.01"
+                    min={0}
                     value={editingProduct.defaultRentalRate}
                     onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, defaultRentalRate: parseFloat(e.target.value) || 0 })
+                      setEditingProduct({ ...editingProduct, defaultRentalRate: Math.max(0, parseFloat(e.target.value) || 0) })
                     }
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className={`${inputCls} font-mono`}
                   />
                 </div>
               </div>
+
+              <label className="flex items-start gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={editingProduct.isActive === false}
+                  onChange={(e) => setEditingProduct({ ...editingProduct, isActive: !e.target.checked })}
+                />
+                <span>
+                  <span className="font-semibold">Not in use</span> (hide from bills and quotations). Old bills keep the item.
+                </span>
+              </label>
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 space-y-2">
                 <div className="grid grid-cols-5 gap-2 text-center">
@@ -474,7 +654,7 @@ export default function ProductsPage() {
                   disabled={saving}
                   className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm disabled:opacity-60"
                 >
-                  {saving ? "Saving..." : "Update Product"}
+                  {saving ? "Saving..." : "Save"}
                 </button>
               </div>
             </form>

@@ -6,20 +6,7 @@ import { friendlyApiError } from "@/lib/db/friendlyError";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-// PATCH { action: "activate" } makes this the financial year new bills are numbered in.
-export async function PATCH(req: Request, { params }: Ctx) {
-  const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.financialYearManage]);
-  if (denied) return denied;
-  try {
-    const { id } = await params;
-    const body = await req.json().catch(() => ({}));
-    if (body.action !== "activate") return NextResponse.json({ error: "Unknown action." }, { status: 400 });
-    return NextResponse.json(await modulesStore.activateFinancialYear(id));
-  } catch (err) {
-    return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
-  }
-}
-
+// There is no "make active": every bill is numbered in the financial year of its bill date.
 export async function DELETE(req: Request, { params }: Ctx) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.financialYearManage]);
   if (denied) return denied;

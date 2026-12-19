@@ -26,8 +26,8 @@ export const ENTRY_TYPES: Array<{ key: MoneyEntryType; label: string; direction:
   { key: "TRANSFER", label: "Moved between accounts", direction: "move" },
   { key: "OWNER_IN", label: "Owner put money in", direction: "in" },
   { key: "OWNER_OUT", label: "Owner took money out", direction: "out" },
-  { key: "OTHER_IN", label: "Other money in", direction: "in" },
-  { key: "OTHER_OUT", label: "Other money out", direction: "out" },
+  { key: "OTHER_IN", label: "Loan or other income in", direction: "in" },
+  { key: "OTHER_OUT", label: "Loan repaid or other money out", direction: "out" },
 ];
 export const entryTypeLabel = (k: MoneyEntryType) => ENTRY_TYPES.find((t) => t.key === k)?.label || k;
 
@@ -58,12 +58,31 @@ const num = (v: unknown) => {
 };
 const day = (d?: string | null) => String(d || "").slice(0, 10);
 
-/** Which account takes a payment method. Online falls back to the bank-transfer account, anything unknown to cash. */
+/**
+ * Which account takes a payment method. Online (customer card and online payments) and Card (shop
+ * spending paid by card) fall back to the bank-transfer account; anything unknown goes to cash.
+ */
 export function accountForMethod(accounts: MoneyAccount[], method?: string | null): string | null {
   const active = accounts.filter((a) => a.isActive);
   const find = (m: string) => active.find((a) => a.usedFor.includes(m as MoneyMethod))?.id || null;
   const m = String(method || "CASH").toUpperCase();
-  return find(m) || (m === "ONLINE" ? find("BANK_TRANSFER") : null) || (!isMoneyMethod(m) ? find("CASH") : null);
+  return find(m) || (m === "ONLINE" || m === "CARD" ? find("BANK_TRANSFER") : null) || (!isMoneyMethod(m) ? find("CASH") : null);
+}
+
+/** An account counts in the totals while it is on, or while money is still left in it (a switched-off account). */
+export const countsInTotals = (account: MoneyAccount, balance: number) => account.isActive || Math.abs(balance) > 0.005;
+
+const wholeRupees = (n: number) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Math.round(n || 0));
+
+/** "₹10,000 in and ₹2,000 out are not in any account." – the same words on Cash and bank and on Home. */
+export function notInAnyAccountWords(moneyIn: number, moneyOut: number): string {
+  const hasIn = Math.abs(moneyIn) > 0.005;
+  const hasOut = Math.abs(moneyOut) > 0.005;
+  if (hasIn && hasOut) return `${wholeRupees(moneyIn)} in and ${wholeRupees(moneyOut)} out are not in any account.`;
+  if (hasIn) return `${wholeRupees(moneyIn)} in is not in any account.`;
+  if (hasOut) return `${wholeRupees(moneyOut)} out is not in any account.`;
+  return "";
 }
 
 const PAYMENT_WORDS: Record<string, string> = {

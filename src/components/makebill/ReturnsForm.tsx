@@ -5,7 +5,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import type { Bill, GatePass } from "@/lib/types";
 import NumberInput from "@/components/ui/NumberInput";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { card, primaryBtn, productLines, todayISO } from "./shared";
+import { card, formatDate, indiaDateOf, primaryBtn, productLines, todayISO } from "./shared";
 import { formatINR } from "@/lib/calculations/financial";
 
 /**
@@ -20,6 +20,8 @@ export type OutRow = {
   sizeSpec?: string | null;
   sent: number;
   stillOut: number;
+  /** India date these goods went out (YYYY-MM-DD): goods cannot come back before it */
+  sentOn: string;
 };
 
 /**
@@ -46,6 +48,7 @@ export function buildOutRows(bill: Bill, gatePasses: GatePass[]): { rows: OutRow
           sizeSpec: it.sizeSpec,
           sent: qty,
           stillOut: Math.max(0, qty - accounted),
+          sentOn: indiaDateOf(gp.dispatchDate || gp.createdAt),
         };
       })
     )
@@ -65,6 +68,14 @@ const toMoney = (v: string) => {
 const toCount = (v: string) => {
   const n = Math.floor(Number(v || 0));
   return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+/** Pieces are whole: "1.5" or "-1" is a typing mistake, not 1 */
+const isWholeCount = (v: string) => {
+  const s = String(v ?? "").trim();
+  if (s === "") return true;
+  const n = Number(s);
+  return Number.isFinite(n) && Number.isInteger(n) && n >= 0;
 };
 
 const qtyInput =
@@ -116,6 +127,13 @@ export default function ReturnsForm({
   );
   const tooMany = counts.filter((c) => c.total > c.row.stillOut);
   const nothingEntered = totals.ok + totals.damaged + totals.missing === 0;
+  const notWhole = rows.find((r) => {
+    const e = entries[r.gatePassItemId];
+    return e && !(isWholeCount(e.ok) && isWholeCount(e.damaged) && isWholeCount(e.missing));
+  });
+  // Goods cannot come back before they went out, nor after today
+  const today = todayISO();
+  const earliest = rows.map((r) => r.sentOn).filter(Boolean).sort()[0] || "";
 
   const update = (row: OutRow, field: "ok" | "damaged" | "missing" | "damageCharge" | "missingCharge", value: string) => {
     setError(null);
@@ -137,8 +155,25 @@ export default function ReturnsForm({
   const save = async () => {
     if (!editable) return;
     setError(null);
+    if (notWhole) {
+      setError(`"${notWhole.itemName}": type whole numbers of pieces (0, 1, 2 …).`);
+      return;
+    }
     if (nothingEntered) {
       setError("Enter how many came back before saving.");
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(returnDate || "")) {
+      setError("Choose the date the goods came back.");
+      return;
+    }
+    if (returnDate > today) {
+      setError("The date goods came back cannot be after today.");
+      return;
+    }
+    const tooEarly = counts.find((c) => c.total > 0 && c.row.sentOn && returnDate < c.row.sentOn);
+    if (tooEarly) {
+      setError(`"${tooEarly.row.itemName}" went out on ${formatDate(tooEarly.row.sentOn)}. The date goods came back cannot be before that.`);
       return;
     }
     if (tooMany.length > 0) {
@@ -187,7 +222,7 @@ export default function ReturnsForm({
         const res = await fetchWithAuth(`/api/bills/${bill.id}/returns`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ returnDate: returnDate || todayISO(), items }),
+          body: JSON.stringify({ returnDate, items }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.status === 403) throw new Error("You do not have permission to record returned goods.");
@@ -199,7 +234,7 @@ export default function ReturnsForm({
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Could not save.";
       if (savedSome) {
-        setError(`Part of the return was saved, but not all of it. ${msg} Press "Find bill" again to see what is still out.`);
+        setError(`Part of the return was saved, but not all of it. ${msg} Open the bill again to see what is still out.`);
       } else {
         setError(msg);
       }
@@ -224,7 +259,8 @@ export default function ReturnsForm({
           <input
             type="date"
             value={returnDate}
-            max={todayISO()}
+            min={earliest || undefined}
+            max={today}
             onChange={(e) => setReturnDate(e.target.value)}
             disabled={!editable}
             className="h-11 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 tabular-nums focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100 disabled:bg-slate-50"
@@ -372,7 +408,7 @@ export default function ReturnsForm({
           <button
             type="button"
             onClick={save}
-            disabled={!editable || nothingEntered || tooMany.length > 0}
+            disabled={!editable || nothingEntered || tooMany.length > 0 || Boolean(notWhole)}
             className={primaryBtn}
           >
             {saving && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />}

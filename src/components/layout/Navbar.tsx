@@ -10,8 +10,6 @@ import {
   LogOut,
   User,
   KeyRound,
-  Shield,
-  Settings,
   ChevronDown,
   Bell,
   LogIn,
@@ -145,7 +143,6 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
     : "SA";
 
   // Account pages and their APIs are Super Admin only: never show a link that bounces back to the dashboard
-  const canManageAccounts = isSuperAdmin;
 
   return (
     <header className="h-14 bg-white sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-3 shrink-0 print:hidden">
@@ -190,7 +187,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
             <Plus className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
             <span className="hidden sm:inline">New quotation</span>
             <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">{shortcutHint("q")}</kbd>
-            <span className="sm:hidden">Order</span>
+            <span className="sm:hidden">Quotation</span>
           </Link>
         )}
 
@@ -306,7 +303,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
                                         : "bg-emerald-100 text-emerald-700"
                                     }`}
                                   >
-                                    {notif.role}
+                                    {notif.role === "SUPER_ADMIN" ? "Owner" : notif.role === "ADMIN" ? "Admin" : "Staff"}
                                   </span>
                                 </div>
                                 <div className="text-xs text-slate-500 font-mono truncate">
@@ -314,8 +311,6 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
                                 </div>
                                 <div className="text-2xs text-slate-500 mt-0.5 flex items-center gap-2">
                                   <span>{new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                                  <span>•</span>
-                                  <span className="font-mono">SID: {notif.sessionId.slice(0, 6)}...</span>
                                 </div>
                               </div>
                             </div>
@@ -428,15 +423,6 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
                   </Link>
 
                   <Link
-                    href="/my-account"
-                    onClick={() => setIsMenuOpen(false)}
-                    className="flex items-center gap-2.5 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors"
-                  >
-                    <Settings className="w-4 h-4 text-slate-500" />
-                    <span>Account Details</span>
-                  </Link>
-
-                  <Link
                     href="/change-password"
                     onClick={() => setIsMenuOpen(false)}
                     className="flex items-center gap-2.5 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors"
@@ -445,16 +431,6 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
                     <span>Change Password</span>
                   </Link>
 
-                  {canManageAccounts && (
-                    <Link
-                      href="/admin/users"
-                      onClick={() => setIsMenuOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors"
-                    >
-                      <Shield className="w-4 h-4 text-slate-500" />
-                      <span>Account Management</span>
-                    </Link>
-                  )}
                 </div>
 
                 {/* Sign Out Action inside Avatar Menu */}

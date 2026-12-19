@@ -10,38 +10,39 @@ import { INVOICE_STAGES, invoiceStage, invoiceStageInfo, type InvoiceStage } fro
 
 const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
-// All bill entries: one row per bill, plain words, one "Open" button per row.
+// Open bills (not finished, not cancelled): one row per bill, plain words, one "Open" button per row.
+// Finished and cancelled bills have their own pages.
 
-const STATUS_FILTERS: { value: string; label: string }[] = [
-  { value: "", label: "All bills" },
-  { value: "ISSUED", label: "Booked" },
-  { value: "OUT_ON_RENT", label: "Goods out" },
-  { value: "PARTIALLY_RETURNED", label: "Part returned" },
-  { value: "RETURN_INSPECTION", label: "Damage check" },
-  { value: "PENDING_SETTLEMENT", label: "Waiting for payment" },
-  { value: "CLOSED", label: "Finished" },
-  { value: "CANCELLED", label: "Cancelled" },
+// Where the goods are. Words differ from the money words below, so the two never clash.
+const GOODS_FILTERS: { value: string; label: string; statuses: string[] }[] = [
+  { value: "", label: "All", statuses: [] },
+  { value: "BOOKED", label: "Booked", statuses: ["DRAFT", "ISSUED", "ACTIVE"] },
+  { value: "OUT", label: "Goods out", statuses: ["OUT_ON_RENT", "PARTIALLY_RETURNED"] },
+  { value: "BACK", label: "Goods back", statuses: ["PENDING_SETTLEMENT"] },
+  { value: "CHECK", label: "Damage check", statuses: ["RETURN_INSPECTION"] },
 ];
+
+const FINISHED_OR_CANCELLED = ["CLOSED", "SETTLED", "PAID", "CANCELLED"];
 
 export default function BillsPage() {
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [goodsFilter, setGoodsFilter] = useState("");
   const [stageFilter, setStageFilter] = useState<"" | InvoiceStage>("");
   const today = todayIST();
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/bills?status=${encodeURIComponent(statusFilter)}`)
+    fetch(`/api/bills`)
       .then((res) => res.json())
       .then((data) => {
-        if (!cancelled) setBills(Array.isArray(data) ? data : []);
+        if (!cancelled) setBills(Array.isArray(data) ? data.filter((b: Bill) => !FINISHED_OR_CANCELLED.includes(String(b.status))) : []);
       })
       .catch(() => !cancelled && setBills([]));
     return () => {
       cancelled = true;
     };
-  }, [statusFilter]);
+  }, []);
 
   const handleWhatsApp = async (bill: Bill) => {
     const phone = prompt("Customer WhatsApp number:", bill.customerPhone);
@@ -69,12 +70,14 @@ export default function BillsPage() {
   };
 
   const q = search.trim().toLowerCase();
+  const goodsStatuses = GOODS_FILTERS.find((g) => g.value === goodsFilter)?.statuses || [];
   const filtered = (bills || []).filter(
     (b) =>
       (!q ||
         b.billNumber.toLowerCase().includes(q) ||
         b.customerName.toLowerCase().includes(q) ||
         String(b.customerPhone || "").includes(q)) &&
+      (goodsStatuses.length === 0 || goodsStatuses.includes(String(b.status))) &&
       (!stageFilter || invoiceStage(b, today) === stageFilter)
   );
 
@@ -84,7 +87,9 @@ export default function BillsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">All bill entries</h1>
-          <p className="text-sm text-slate-600 mt-1">Click a bill to send goods, record returns or take payment.</p>
+          <p className="text-sm text-slate-600 mt-1">
+            Open bills. Click a bill to send goods, record returns or take payment. Finished and cancelled bills are on their own pages.
+          </p>
         </div>
 
         <Link
@@ -111,13 +116,13 @@ export default function BillsPage() {
         </label>
 
         <label className="flex items-center gap-2 text-sm text-slate-600">
-          Show
+          Goods
           <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            value={goodsFilter}
+            onChange={(e) => setGoodsFilter(e.target.value)}
             className="h-11 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600"
           >
-            {STATUS_FILTERS.map((s) => (
+            {GOODS_FILTERS.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
               </option>
@@ -126,14 +131,14 @@ export default function BillsPage() {
         </label>
 
         <label className="flex items-center gap-2 text-sm text-slate-600">
-          Bill stage
+          Money
           <select
             value={stageFilter}
             onChange={(e) => setStageFilter(e.target.value as "" | InvoiceStage)}
             className="h-11 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600"
           >
             <option value="">All</option>
-            {INVOICE_STAGES.map((s) => (
+            {INVOICE_STAGES.filter((s) => s.key !== "CANCELLED").map((s) => (
               <option key={s.key} value={s.key}>
                 {s.label}
               </option>

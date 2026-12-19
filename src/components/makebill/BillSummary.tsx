@@ -12,13 +12,13 @@ export default function BillSummary({ bill }: { bill: Bill }) {
     <section className={card} aria-label="Bill details">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-sm text-slate-500">Bill Entry No.</div>
+          <div className="text-sm text-slate-500">Bill no.</div>
           <div className="flex flex-wrap items-center gap-2 mt-0.5">
             <h2 className="text-xl font-semibold font-mono text-slate-900 tabular-nums">{bill.billNumber}</h2>
             <StatusBadge status={bill.status} />
             {bill.isOverdue && !finished && (
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-medium bg-rose-50 text-rose-700 border-rose-200">
-                Late
+                Late{bill.overdueDays ? ` ${bill.overdueDays} day${bill.overdueDays === 1 ? "" : "s"}` : ""}
               </span>
             )}
           </div>

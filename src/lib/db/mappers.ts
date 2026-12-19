@@ -560,6 +560,27 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
 }
 
 /**
+ * Late return: the to-date has passed (India date) and some goods are still out.
+ * Nothing stores this; it is worked out every time a bill is read, so it is never out of date.
+ * Late rent is added with "Change bill" → extra days.
+ */
+export function applyBillOverdue(bill: Bill, today: string = indiaToday()): void {
+  const status = String(bill.status || "").toUpperCase();
+  const due = String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10);
+  const sent = Number(bill.totalDispatched || 0);
+  const back = Number(bill.totalReturnedGood || 0) + Number(bill.totalDamaged || 0) + Number(bill.totalMissing || 0);
+  const finished = ["CLOSED", "SETTLED", "PAID", "CANCELLED"].includes(status);
+  if (finished || !(sent > back) || !/^\d{4}-\d{2}-\d{2}$/.test(due) || !/^\d{4}-\d{2}-\d{2}$/.test(today) || due >= today) {
+    bill.isOverdue = false;
+    bill.overdueDays = 0;
+    return;
+  }
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due}T00:00:00Z`)) / 86_400_000);
+  bill.isOverdue = days > 0;
+  bill.overdueDays = Math.max(0, days);
+}
+
+/**
  * Computes authoritative operational status for rental bills based on gate-pass dispatches,
  * physical returns, damage/missing incident resolution, and closure status.
  */

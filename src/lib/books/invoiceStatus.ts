@@ -26,8 +26,8 @@ type BillLike = Pick<Bill, "status" | "grandTotal" | "balanceDue" | "amountPaid"
 
 const day = (d?: string | null) => String(d || "").slice(0, 10);
 
-/** The date money on the bill is due: the end of the rental. */
-export const invoiceDueDate = (bill: BillLike) => day(bill.rentalEndDate || bill.expectedReturnDate || bill.billDate) || null;
+/** The date money on the bill is due: the end of the rental (a later to-date from Change bill moves it). */
+export const invoiceDueDate = (bill: BillLike) => day(bill.expectedReturnDate || bill.rentalEndDate || bill.billDate) || null;
 
 export function invoiceStage(bill: BillLike, today: string): InvoiceStage {
   if (String(bill.status).toUpperCase() === "CANCELLED") return "CANCELLED";

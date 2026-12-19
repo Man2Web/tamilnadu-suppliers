@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { User } from "@/lib/types";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { permissionLabel } from "@/lib/types/permissions";
 
 export default function AccountManagementPage() {
   const { currentUser, isSuperAdmin, users, refreshUsers, fetchWithAuth } = useAuth();
@@ -76,10 +77,15 @@ export default function AccountManagementPage() {
   };
 
   const handleToggleStatus = async (user: User) => {
-    if (user.role === "SUPER_ADMIN" && isSuperAdmin) {
-      if (!confirm("Are you sure you want to toggle the status of a Super Admin account?")) {
-        return;
-      }
+    const turningOff = user.status === "ACTIVE";
+    if (
+      !confirm(
+        turningOff
+          ? `Switch off ${user.name}'s account? They will not be able to sign in until you switch it on again.`
+          : `Switch on ${user.name}'s account? They will be able to sign in again.`
+      )
+    ) {
+      return;
     }
 
     try {
@@ -91,10 +97,7 @@ export default function AccountManagementPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update status");
 
-      showAlert(
-        `Account status updated: ${user.name} is now ${data.status === "ACTIVE" ? "Active" : "Inactive"}.`,
-        "success"
-      );
+      showAlert(`${user.name}'s account is now ${data.status === "ACTIVE" ? "on" : "switched off"}.`, "success");
       refreshUsers();
     } catch (e: any) {
       showAlert(e.message, "error");
@@ -146,7 +149,7 @@ export default function AccountManagementPage() {
       if (!res.ok) throw new Error(data.error || "Failed to reset password");
 
       showAlert(
-        `Password for ${resetModalUser.name} has been updated successfully. Passwords are never stored in plaintext.`,
+        `New password saved for ${resetModalUser.name}. They are signed out everywhere and must sign in with the new password.`,
         "success"
       );
       setResetModalUser(null);
@@ -192,10 +195,9 @@ export default function AccountManagementPage() {
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <Lock className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-semibold text-amber-900">Access Denied: Super Admin Authority Required</h2>
+          <h2 className="text-xl font-semibold text-amber-900">Only the owner can see this page</h2>
           <p className="text-sm text-amber-800 max-w-lg mx-auto">
-            Account and permission management is strictly reserved for the <strong>Super Administrator</strong>.
-            Ordinary Admin or Billing accounts cannot create accounts or grant themselves elevated privileges.
+            Users (accounts and what each person can do) are looked after by the Super Admin.
           </p>
         </div>
       </div>
@@ -240,10 +242,10 @@ export default function AccountManagementPage() {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight">
-                Account & Permission Management
+                Users
               </h1>
               <p className="text-xs text-slate-500 font-medium">
-                Super Admin Console — Create user accounts, configure module access, and control permissions
+                Who can sign in, and what each person can do.
               </p>
             </div>
           </div>
@@ -267,7 +269,7 @@ export default function AccountManagementPage() {
             className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-md transition shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>Add User Account</span>
+            <span>Add user</span>
           </Link>
         </div>
       </div>
@@ -281,9 +283,9 @@ export default function AccountManagementPage() {
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
-          <div className="text-xs font-semibold text-slate-500">Active Status</div>
+          <div className="text-xs font-semibold text-slate-500">Switched on</div>
           <div className="text-2xl font-semibold text-emerald-600 mt-1">{activeCount}</div>
-          <div className="text-xs text-emerald-700 font-medium mt-0.5">Ready to login</div>
+          <div className="text-xs text-emerald-700 font-medium mt-0.5">Can sign in</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
@@ -307,10 +309,10 @@ export default function AccountManagementPage() {
             <div className="flex items-center gap-2">
               <h3 className="font-semibold text-slate-900 text-sm sm:text-base">
                 {tabFilter === "EMPLOYEES"
-                  ? "Configured Employee Accounts"
+                  ? "Staff accounts"
                   : tabFilter === "SUPER_ADMIN"
-                  ? "Super Administrator Root Account"
-                  : "All System Accounts"}
+                  ? "Super Admin accounts"
+                  : "All accounts"}
               </h3>
               <span className="text-xs font-semibold px-2.5 py-0.5 bg-slate-100 text-slate-700 rounded-full border border-slate-200">
                 {filteredUsers.length} {filteredUsers.length === 1 ? "Record" : "Records"}
@@ -318,10 +320,10 @@ export default function AccountManagementPage() {
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {tabFilter === "EMPLOYEES"
-                ? "Employee and staff accounts configured for counter, billing, and operational modules."
+                ? "Accounts of the staff at the counter, billing and godown."
                 : tabFilter === "SUPER_ADMIN"
-                ? "Protected root administrator account with master privileges."
-                : "Complete roster of all system accounts including administrative and employee profiles."}
+                ? "Owner accounts: they can do everything."
+                : "Every account."}
             </p>
           </div>
 
@@ -395,9 +397,9 @@ export default function AccountManagementPage() {
                 <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Role</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Permissions Summary</th>
-                <th className="px-4 py-3">Created Date</th>
-                <th className="px-4 py-3">Last Updated</th>
+                <th className="px-4 py-3">Can do</th>
+                <th className="px-4 py-3">Added on</th>
+                <th className="px-4 py-3">Last changed</th>
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -423,15 +425,15 @@ export default function AccountManagementPage() {
                         {searchTerm
                           ? `No accounts match "${searchTerm}".`
                           : tabFilter === "EMPLOYEES"
-                          ? "No employee accounts found. Use the 'Add User Account' button above to configure staff."
-                          : "No accounts found in this view."}
+                          ? "No staff accounts yet. Press 'Add user' to make one."
+                          : "No accounts here."}
                       </p>
                       <Link
                         href="/accounts/new"
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Add User Account</span>
+                        <span>Add user</span>
                       </Link>
                     </div>
                   </td>
@@ -490,25 +492,18 @@ export default function AccountManagementPage() {
                       </span>
                     </td>
 
-                    {/* Status badge with active toggle */}
+                    {/* Status (switched on / off with the one switch button under Actions) */}
                     <td className="px-4 py-4">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStatus(user)}
-                        title={`Click to ${user.status === "ACTIVE" ? "deactivate" : "activate"}`}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
                           user.status === "ACTIVE"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                            : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
                         }`}
                       >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            user.status === "ACTIVE" ? "bg-emerald-500 animate-pulse" : "bg-rose-500"
-                          }`}
-                        />
-                        <span>{user.status === "ACTIVE" ? "Active" : "Inactive"}</span>
-                      </button>
+                        <span className={`w-1.5 h-1.5 rounded-full ${user.status === "ACTIVE" ? "bg-emerald-500" : "bg-rose-500"}`} />
+                        <span>{user.status === "ACTIVE" ? "Active" : "Switched off"}</span>
+                      </span>
                     </td>
 
                     {/* Permissions summary */}
@@ -516,7 +511,7 @@ export default function AccountManagementPage() {
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-slate-800 text-xs">
-                            {isSuperAdminUser ? "All Permissions" : `${permCount} Granted`}
+                            {isSuperAdminUser ? "Everything" : `${permCount} ${permCount === 1 ? "thing" : "things"}`}
                           </span>
                           {!isSuperAdminUser && permCount > 0 && (
                             <button
@@ -540,9 +535,9 @@ export default function AccountManagementPage() {
                             {user.permissions?.map((p) => (
                               <span
                                 key={p}
-                                className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-2xs font-mono border border-slate-200"
+                                className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-2xs border border-slate-200"
                               >
-                                {p}
+                                {permissionLabel(p)}
                               </span>
                             ))}
                           </div>
@@ -597,25 +592,28 @@ export default function AccountManagementPage() {
                           <KeyRound className="w-4 h-4" />
                         </button>
 
-                        {/* Activate / Deactivate Toggle */}
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(user)}
-                          title={user.status === "ACTIVE" ? "Deactivate Account" : "Activate Account"}
-                          className={`p-1.5 rounded-lg border border-slate-200 transition ${
-                            user.status === "ACTIVE"
-                              ? "text-slate-600 hover:text-amber-600 hover:bg-amber-50"
-                              : "text-emerald-600 hover:bg-emerald-50"
-                          }`}
-                        >
-                          <Power className="w-4 h-4" />
-                        </button>
+                        {/* The one switch: account on / off (never your own account) */}
+                        {user.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(user)}
+                            title={user.status === "ACTIVE" ? "Switch off (cannot sign in)" : "Switch on (can sign in)"}
+                            aria-label={user.status === "ACTIVE" ? `Switch off ${user.name}` : `Switch on ${user.name}`}
+                            className={`p-1.5 rounded-lg border border-slate-200 transition ${
+                              user.status === "ACTIVE"
+                                ? "text-slate-600 hover:text-amber-600 hover:bg-amber-50"
+                                : "text-emerald-600 hover:bg-emerald-50"
+                            }`}
+                          >
+                            <Power className="w-4 h-4" />
+                          </button>
+                        )}
 
                         {!isSuperAdminUser && (
                           <button
                             type="button"
                             onClick={() => handleDeleteUser(user)}
-                            title="Delete Account"
+                            title="Delete account (only if they never made bills, quotations or payments)"
                             className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -667,35 +665,37 @@ export default function AccountManagementPage() {
                 </div>
                 <div>
                   <span className="text-slate-500 font-semibold block text-2xs">Role</span>
-                  <span className="font-semibold text-blue-700">{viewDetailsUser.role}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 font-semibold block text-2xs">Account Status</span>
-                  <span className={viewDetailsUser.status === "ACTIVE" ? "text-emerald-700 font-semibold" : "text-rose-700 font-semibold"}>
-                    {viewDetailsUser.status}
+                  <span className="font-semibold text-blue-700">
+                    {viewDetailsUser.role === "SUPER_ADMIN" ? "Super Admin" : viewDetailsUser.role === "ADMIN" ? "Admin" : "Billing"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 font-semibold block text-2xs">Created Date</span>
+                  <span className="text-slate-500 font-semibold block text-2xs">Account</span>
+                  <span className={viewDetailsUser.status === "ACTIVE" ? "text-emerald-700 font-semibold" : "text-rose-700 font-semibold"}>
+                    {viewDetailsUser.status === "ACTIVE" ? "Active" : "Switched off"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 font-semibold block text-2xs">Added on</span>
                   <span className="text-slate-700">{viewDetailsUser.createdAt ? new Date(viewDetailsUser.createdAt).toLocaleString() : "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 font-semibold block text-2xs">Last Updated</span>
+                  <span className="text-slate-500 font-semibold block text-2xs">Last changed</span>
                   <span className="text-slate-700">{viewDetailsUser.updatedAt ? new Date(viewDetailsUser.updatedAt).toLocaleString() : "—"}</span>
                 </div>
               </div>
 
               <div>
                 <span className="text-slate-700 font-semibold block mb-1">
-                  Granted Permissions ({viewDetailsUser.role === "SUPER_ADMIN" ? "All Full Access" : (viewDetailsUser.permissions || []).length}):
+                  What this person can do{viewDetailsUser.role === "SUPER_ADMIN" ? "" : ` (${(viewDetailsUser.permissions || []).length})`}:
                 </span>
                 <div className="flex flex-wrap gap-1 max-h-36 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-lg">
                   {viewDetailsUser.role === "SUPER_ADMIN" ? (
-                    <span className="text-xs text-purple-700 font-semibold">Unrestricted Super Administrator access</span>
+                    <span className="text-xs text-purple-700 font-semibold">Everything (Super Admin)</span>
                   ) : (
                     (viewDetailsUser.permissions || []).map((p) => (
-                      <span key={p} className="px-2 py-0.5 rounded bg-white text-slate-800 text-2xs font-mono border border-slate-200">
-                        {p}
+                      <span key={p} className="px-2 py-0.5 rounded bg-white text-slate-800 text-2xs border border-slate-200">
+                        {permissionLabel(p)}
                       </span>
                     ))
                   )}
@@ -708,7 +708,7 @@ export default function AccountManagementPage() {
                 href={`/accounts/${viewDetailsUser.id}/edit`}
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold"
               >
-                Edit Account Page
+                Edit account
               </Link>
               <button
                 type="button"
@@ -775,7 +775,7 @@ export default function AccountManagementPage() {
               </div>
 
               <p className="text-xs text-slate-500">
-                Passwords are never stored in plaintext and cannot be viewed once saved.
+                Give this password to the person. They are signed out everywhere and choose their own password at the next sign-in.
               </p>
             </div>
 

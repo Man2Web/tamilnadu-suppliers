@@ -19,7 +19,7 @@ import { isGstRegistered } from "@/lib/calculations/financial";
 
 export default function NewCompanyPage() {
   const router = useRouter();
-  const { currentUser, isSuperAdmin, hasPermission, fetchWithAuth } = useAuth();
+  const { isSuperAdmin, fetchWithAuth } = useAuth();
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +61,7 @@ export default function NewCompanyPage() {
       return;
     }
     if (isGstRegistered(company.gstType) && !company.gstin) {
-      setError("GSTIN is required for GST Registered entities.");
+      setError("Type the company's GSTIN (a GST registered company needs one).");
       return;
     }
     if (!company.invoicePrefix?.trim() || !company.quotationPrefix?.trim() || !company.gatePassPrefix?.trim()) {
@@ -89,13 +89,13 @@ export default function NewCompanyPage() {
     }
   };
 
-  if (!isSuperAdmin && !hasPermission("companies:manage")) {
+  if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
-          <h2 className="text-lg font-semibold text-amber-900">Access Restricted</h2>
+          <h2 className="text-lg font-semibold text-amber-900">Only the owner can add companies</h2>
           <p className="text-sm text-amber-700 mt-2">
-            Super Admin or Company Management privileges are required to create new issuing companies.
+            Ask the owner to give you access.
           </p>
           <Link
             href="/companies"

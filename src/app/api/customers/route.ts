@@ -39,7 +39,7 @@ export async function GET(req: Request) {
       ...c,
       totalBills,
       outstandingBalance: Math.max(0, Math.round(outstandingBalance * 100) / 100),
-      customerType: c.gstin ? "Commercial (GST)" : "Direct / Retail",
+      customerType: c.gstin ? "With GST no." : "Without GST no.",
       status: c.isActive ? "Active" : "Inactive",
     };
   });
@@ -52,10 +52,11 @@ export async function POST(req: Request) {
   if (denied) return denied;
   try {
     const body = await req.json();
-    if (!body.name || !body.mobile) {
-      return NextResponse.json({ error: "Customer name and mobile number are required" }, { status: 400 });
+    if (!String(body.name || "").trim() || !String(body.mobile || "").trim()) {
+      return NextResponse.json({ error: "Type the customer name and phone." }, { status: 400 });
     }
-    const customer = await store.createCustomer(body);
+    // A phone already saved for another customer is refused here ("This phone number is already saved for ...")
+    const customer = await store.createCustomer({ ...body, name: String(body.name).trim(), mobile: String(body.mobile).trim() });
     return NextResponse.json(customer, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

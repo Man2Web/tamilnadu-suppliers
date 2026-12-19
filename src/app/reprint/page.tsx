@@ -20,13 +20,26 @@ interface Row {
   amountNote?: string;
   status: string;
   gatePass?: GatePass;
+  /** Gate passes: vehicle and driver, shown under the customer and matched by the search */
+  vehicleDriver?: string;
 }
 
-const KINDS: { key: Kind; label: string; icon: React.ElementType; url: string }[] = [
-  { key: "BILL", label: "Bills", icon: Receipt, url: "/api/bills" },
-  { key: "QUOTATION", label: "Quotations", icon: FileText, url: "/api/quotations" },
-  { key: "GATE_PASS", label: "Gate passes", icon: Truck, url: "/api/operations/gate-passes" },
+// `tab` is the word used in the address: /reprint?tab=gatepasses opens the gate passes
+const KINDS: { key: Kind; tab: string; label: string; icon: React.ElementType; url: string }[] = [
+  { key: "BILL", tab: "bills", label: "Bills", icon: Receipt, url: "/api/bills" },
+  { key: "QUOTATION", tab: "quotations", label: "Quotations", icon: FileText, url: "/api/quotations" },
+  { key: "GATE_PASS", tab: "gatepasses", label: "Gate passes", icon: Truck, url: "/api/operations/gate-passes" },
 ];
+
+/** The tab named in the address (?tab=gatepasses, gate-passes, quotations, bills ...), if any. */
+function kindFromTab(tab: string | null): Kind | null {
+  const t = String(tab || "").toLowerCase().replace(/[^a-z]/g, "");
+  if (!t) return null;
+  if (t.startsWith("gate")) return "GATE_PASS";
+  if (t.startsWith("quot") || t.startsWith("order")) return "QUOTATION";
+  if (t.startsWith("bill") || t.startsWith("invoice")) return "BILL";
+  return null;
+}
 
 const SHOW_LIMIT = 50;
 
@@ -81,6 +94,7 @@ function toRows(kind: Kind, data: any[]): Row[] {
       amountNote: `${units} unit${units === 1 ? "" : "s"}`,
       status: g.status,
       gatePass: g,
+      vehicleDriver: [g.vehicleNumber, g.driverName, g.driverPhone].filter(Boolean).join(" · ") || undefined,
     };
   });
 }
@@ -94,6 +108,20 @@ export default function ReprintPage() {
   const rows = rowsByKind[kind];
   const loadError = errors[kind];
   const loading = !rows && !loadError;
+
+  // Open the tab named in the address, e.g. /reprint?tab=gatepasses (the old Gate passes page comes here)
+  useEffect(() => {
+    const fromAddress = kindFromTab(new URLSearchParams(window.location.search).get("tab"));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (fromAddress) setKind(fromAddress);
+  }, []);
+
+  const chooseKind = (next: Kind) => {
+    setKind(next);
+    const tab = KINDS.find((k) => k.key === next)?.tab;
+    // Keep the tab in the address, so a refresh or a saved link opens the same list
+    if (tab) window.history.replaceState(null, "", `${window.location.pathname}?tab=${tab}`);
+  };
 
   useEffect(() => {
     if (rowsByKind[kind] || errors[kind]) return;
@@ -125,7 +153,8 @@ export default function ReprintPage() {
       (r) =>
         r.number?.toLowerCase().includes(q) ||
         r.customer?.toLowerCase().includes(q) ||
-        String(r.phone || "").includes(q)
+        String(r.phone || "").includes(q) ||
+        String(r.vehicleDriver || "").toLowerCase().includes(q)
     );
   }, [rows, search]);
   const shown = filtered.slice(0, SHOW_LIMIT);
@@ -160,7 +189,7 @@ export default function ReprintPage() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setKind(k.key)}
+                onClick={() => chooseKind(k.key)}
                 className={`flex items-center gap-1.5 px-3 py-2 ${active ? "bg-indigo-600 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
               >
                 <Icon className="w-3.5 h-3.5" /> {k.label}
@@ -174,7 +203,7 @@ export default function ReprintPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by number, customer name or phone"
+            placeholder={kind === "GATE_PASS" ? "Search by number, customer, vehicle or driver" : "Search by number, customer name or phone"}
             className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
         </div>
@@ -225,6 +254,7 @@ export default function ReprintPage() {
                         <td className="py-2 px-3">
                           <div className="font-semibold text-slate-800">{r.customer}</div>
                           {r.phone && <div className="text-2xs text-slate-500 font-mono">{r.phone}</div>}
+                          {r.vehicleDriver && <div className="text-2xs text-slate-500">{r.vehicleDriver}</div>}
                         </td>
                         <td className="py-2 px-3 font-mono whitespace-nowrap">{r.date || "—"}</td>
                         <td className="py-2 px-3 text-right font-mono whitespace-nowrap">{r.amount !== null ? formatINR(r.amount) : r.amountNote}</td>

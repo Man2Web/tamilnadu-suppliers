@@ -65,7 +65,7 @@ function Decision({ decision, amount }: { decision?: string; amount: number }) {
 }
 
 export default function ShortagesPage() {
-  const [today] = useState(() => new Date().toLocaleDateString("en-CA"));
+  const [today] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()));
   const [details, setDetails] = useState<Bill[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("INCIDENTS");
@@ -184,7 +184,7 @@ export default function ShortagesPage() {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <AlertTriangle className="w-5 h-5 text-amber-600" />
-          Shortage List
+          Shortage list
         </h1>
         <p className="text-xs text-slate-500 mt-1">Items that came back damaged or missing, and items still out after the return date.</p>
       </div>
@@ -273,7 +273,8 @@ export default function ShortagesPage() {
                 {shownIncidents.map((r) => (
                   <tr key={r.key} className="hover:bg-slate-50/60">
                     <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
-                      <Link href={`/bills/${r.bill.id}`} className="text-indigo-700 hover:underline">
+                      {/* Opens the bill at "Damage charges", where the charge is decided */}
+                      <Link href={`/bills/${r.bill.id}#damage`} className="text-indigo-700 hover:underline">
                         {r.bill.billNumber}
                       </Link>
                     </td>
@@ -316,7 +317,8 @@ export default function ShortagesPage() {
                 {shownOverdue.map((r) => (
                   <tr key={r.key} className="hover:bg-slate-50/60">
                     <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
-                      <Link href={`/bills/${r.bill.id}`} className="text-indigo-700 hover:underline">
+                      {/* Opens the bill at "Goods coming back", where returns are recorded */}
+                      <Link href={`/bills/${r.bill.id}#returns`} className="text-indigo-700 hover:underline">
                         {r.bill.billNumber}
                       </Link>
                     </td>

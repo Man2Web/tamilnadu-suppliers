@@ -3,6 +3,7 @@ import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { findCustomerByPhone } from "@/lib/utils/phone";
 
 export async function GET(
   req: Request,
@@ -29,7 +30,7 @@ export async function GET(
       ...customer,
       totalBills,
       outstandingBalance: Math.max(0, Math.round(outstandingBalance * 100) / 100),
-      customerType: customer.gstin ? "Commercial (GST)" : "Direct / Retail",
+      customerType: customer.gstin ? "With GST no." : "Without GST no.",
       status: customer.isActive ? "Active" : "Inactive",
     });
   } catch (err: any) {
@@ -46,6 +47,17 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await req.json();
+
+    // One phone, one customer: changing the phone to one saved for someone else is refused
+    if (body.mobile !== undefined) {
+      if (!String(body.mobile || "").trim()) {
+        return NextResponse.json({ error: "Type the customer's phone." }, { status: 400 });
+      }
+      const owner = findCustomerByPhone(await store.getCustomers(), body.mobile, id);
+      if (owner) {
+        return NextResponse.json({ error: `This phone number is already saved for ${owner.name}.` }, { status: 400 });
+      }
+    }
 
     const updated = await store.updateCustomer(id, body);
     return NextResponse.json(updated);

@@ -12,7 +12,7 @@ export async function GET(
   if (!actor.isAuthenticated) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (actor.role !== "SUPER_ADMIN" && !actor.hasPermission("users:manage")) {
+  if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
       { error: "Forbidden: Super Admin access required" },
       { status: 403 }
@@ -22,14 +22,6 @@ export async function GET(
   const user = await store.getUser(id);
   if (!user) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
-  }
-
-  // Security guard: Non-super admins cannot view the Super Admin profile
-  if (actor.role !== "SUPER_ADMIN" && user.role === "SUPER_ADMIN") {
-    return NextResponse.json(
-      { error: "Forbidden: Super Administrator profile is protected." },
-      { status: 403 }
-    );
   }
 
   return NextResponse.json(user);
@@ -104,6 +96,10 @@ export async function DELETE(
     );
   }
 
+  if (actor.userId === id) {
+    return NextResponse.json({ error: "You cannot delete your own account." }, { status: 400 });
+  }
+
   try {
     const result = await store.deleteUser(id, actor.role);
     return NextResponse.json(result);
@@ -121,7 +117,7 @@ export async function PATCH(
   if (!actor.isAuthenticated) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (actor.role !== "SUPER_ADMIN" && !actor.hasPermission("users:manage")) {
+  if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
       { error: "Forbidden: Only Super Admin can modify account status or reset passwords" },
       { status: 403 }
@@ -129,8 +125,11 @@ export async function PATCH(
   }
 
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
     if (body.action === "toggle-status") {
+      if (actor.userId === id) {
+        return NextResponse.json({ error: "You cannot switch off your own account." }, { status: 400 });
+      }
       const updated = await store.toggleUserStatus(id, actor.role);
       return NextResponse.json(updated);
     }

@@ -14,6 +14,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { permissionLabel } from "@/lib/types/permissions";
 
 export default function MyAccountPage() {
   const { currentUser, isSuperAdmin, fetchWithAuth, refreshUser } = useAuth();
@@ -230,27 +231,27 @@ export default function MyAccountPage() {
           <div className="flex items-center justify-between border-b border-slate-200 pb-2">
             <h3 className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
               <Layers className="w-4 h-4 text-blue-600" />
-              Assigned Permissions & Capabilities
+              What you can do
             </h3>
             <span className="text-xs font-semibold text-slate-500">
               {currentUser.role === "SUPER_ADMIN"
-                ? "Full Administrator Rights"
-                : `${(currentUser.permissions || []).length} Modules Granted`}
+                ? "Everything"
+                : `${(currentUser.permissions || []).length} ${(currentUser.permissions || []).length === 1 ? "thing" : "things"}`}
             </span>
           </div>
 
           {currentUser.role === "SUPER_ADMIN" ? (
             <div className="p-3 bg-purple-50 rounded-lg border border-purple-200 text-xs text-purple-900">
-              Your account has full, unrestricted Super Administrator access across all billing, operations, inventory, customer master, company settings, and user administration features.
+              You are the Super Admin: you can do everything, including users, companies and settings.
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5 p-2 bg-slate-50 rounded-lg border border-slate-200 max-h-48 overflow-y-auto">
               {(currentUser.permissions || []).map((p) => (
                 <span
                   key={p}
-                  className="px-2 py-1 rounded bg-white text-slate-800 text-xs font-mono border border-slate-200"
+                  className="px-2 py-1 rounded bg-white text-slate-800 text-xs border border-slate-200"
                 >
-                  {p}
+                  {permissionLabel(p)}
                 </span>
               ))}
             </div>

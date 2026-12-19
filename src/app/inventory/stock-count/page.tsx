@@ -6,14 +6,18 @@ import { CheckCircle2, ClipboardCheck, Loader2, Search, X } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import type { Product } from "@/lib/types";
+import { DEFAULT_CATEGORY, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
 
-/** A typed count: blank means "not counted", otherwise a whole number 0 or more. */
-const parseCount = (raw: string | undefined): number | null | "bad" => {
+/** A typed count: blank means "not counted", otherwise a whole number from 0 to 1,000,000. */
+const parseCount = (raw: string | undefined): number | null | "bad" | "big" => {
   const v = (raw ?? "").trim();
   if (!v) return null;
   if (!/^\d+$/.test(v)) return "bad";
-  return Number(v);
+  const n = Number(v);
+  return n > MAX_STOCK_QUANTITY ? "big" : n;
 };
+
+const categoryOf = (p: Product) => p.categoryName?.trim() || DEFAULT_CATEGORY;
 
 /**
  * Stock count: every item on one page. Staff type the good pieces they counted in the
@@ -65,20 +69,17 @@ export default function StockCountPage() {
   }, [typedCount]);
 
   const categories = useMemo(
-    () => Array.from(new Set(products.map((p) => p.categoryName || "Other"))).sort((a, b) => a.localeCompare(b)),
+    () => Array.from(new Set(products.map(categoryOf))).sort((a, b) => a.localeCompare(b)),
     [products]
   );
 
   const rows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return products
-      .filter((p) => !category || (p.categoryName || "Other") === category)
+      .filter((p) => !category || categoryOf(p) === category)
       .filter((p) => !onlyZero || p.availableQuantity === 0)
       .filter((p) => !term || [p.name, p.alias, p.sizeSpec, p.sku].some((v) => v && String(v).toLowerCase().includes(term)))
-      .sort(
-        (a, b) =>
-          (a.categoryName || "Other").localeCompare(b.categoryName || "Other") || a.name.localeCompare(b.name)
-      );
+      .sort((a, b) => categoryOf(a).localeCompare(categoryOf(b)) || a.name.localeCompare(b.name));
   }, [products, search, category, onlyZero]);
 
   const summary = useMemo(() => {
@@ -86,7 +87,7 @@ export default function StockCountPage() {
     for (const p of products) {
       const c = parseCount(counts[p.id]);
       if (c === null) continue;
-      if (c === "bad") {
+      if (c === "bad" || c === "big") {
         bad++;
         continue;
       }
@@ -109,7 +110,11 @@ export default function StockCountPage() {
   const save = async () => {
     if (savingRef.current) return;
     if (summary.bad > 0) {
-      setError("Some counts are not whole numbers. Fix the boxes marked in red.");
+      setError(
+        products.some((p) => parseCount(counts[p.id]) === "big")
+          ? `${MAX_STOCK_QUANTITY_MESSAGE} Fix the boxes marked in red.`
+          : "Some counts are not whole numbers. Fix the boxes marked in red."
+      );
       return;
     }
     const list = products
@@ -156,7 +161,7 @@ export default function StockCountPage() {
   if (!canEnter) {
     return (
       <div className="max-w-3xl mx-auto p-6 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800">
-        You do not have permission to change stock.
+        You cannot change stock. Ask the owner to give you access.
       </div>
     );
   }
@@ -175,6 +180,10 @@ export default function StockCountPage() {
         <p className="text-sm text-slate-500 mt-1">
           Do not count pieces out on rent or damaged pieces. Mark damaged pieces in{" "}
           <Link href="/inventory/stock-entry" className="font-semibold text-blue-700 underline">Stock entry</Link>.
+        </p>
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2">
+          Just bought items? Enter them in{" "}
+          <Link href="/purchases" className="font-semibold underline">Purchase entry</Link> first, then count.
         </p>
       </div>
 
@@ -234,7 +243,7 @@ export default function StockCountPage() {
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <th className="py-3 px-4 font-medium">Item</th>
                 <th className="py-3 px-3 font-medium">Category</th>
-                <th className="py-3 px-3 font-medium text-right">Now in godown</th>
+                <th className="py-3 px-3 font-medium text-right">In godown</th>
                 <th className="py-3 px-3 font-medium text-right">On rent</th>
                 <th className="py-3 px-3 font-medium text-center w-40">You counted</th>
                 <th className="py-3 px-4 font-medium text-right w-28">Change</th>
@@ -256,13 +265,18 @@ export default function StockCountPage() {
                 rows.map((p, i) => {
                   const c = parseCount(counts[p.id]);
                   const diff = typeof c === "number" ? c - p.availableQuantity : 0;
+                  // More counted than the app shows while pieces are out on rent: maybe a return was not entered yet.
+                  const checkReturns = diff > 0 && (p.rentedQuantity || 0) > 0;
                   return (
                     <tr key={p.id} className={typeof c === "number" ? "bg-blue-50/40" : undefined}>
                       <td className="py-2 px-4">
                         <div className="font-medium text-slate-900">{p.name}</div>
                         {p.sizeSpec && <div className="text-xs text-slate-500">{p.sizeSpec}</div>}
+                        {checkReturns && (
+                          <div className="text-xs font-medium text-amber-800 mt-0.5">Have all returns been entered?</div>
+                        )}
                       </td>
-                      <td className="py-2 px-3 text-slate-600">{p.categoryName || "Other"}</td>
+                      <td className="py-2 px-3 text-slate-600">{categoryOf(p)}</td>
                       <td className="py-2 px-3 text-right tabular-nums text-slate-900">{p.availableQuantity}</td>
                       <td className="py-2 px-3 text-right tabular-nums text-slate-500">{p.rentedQuantity || ""}</td>
                       <td className="py-2 px-3 text-center">
@@ -280,7 +294,7 @@ export default function StockCountPage() {
                             }
                           }}
                           className={`w-28 h-10 text-center text-base tabular-nums rounded-lg border bg-white focus:outline-none focus:ring-4 ${
-                            c === "bad"
+                            c === "bad" || c === "big"
                               ? "border-rose-500 focus:ring-rose-100"
                               : "border-slate-300 focus:border-blue-600 focus:ring-blue-100"
                           }`}
@@ -289,6 +303,8 @@ export default function StockCountPage() {
                       <td className="py-2 px-4 text-right tabular-nums font-medium">
                         {c === "bad" ? (
                           <span className="text-rose-700">Whole number</span>
+                        ) : c === "big" ? (
+                          <span className="text-rose-700">Too big</span>
                         ) : typeof c === "number" ? (
                           diff > 0 ? (
                             <span className="text-emerald-700">+{diff}</span>

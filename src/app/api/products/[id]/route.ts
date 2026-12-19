@@ -55,12 +55,14 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const denied = await checkPermissionGuardAsync(req, "products:delete");
+  // Only an item that was never used can be deleted; the store refuses the rest ("tick Not in use instead").
+  const denied = await checkPermissionGuardAsync(req, "products:edit");
   if (denied) return denied;
 
   try {
     const { id } = await params;
-    await store.deleteProduct(id);
+    const deleted = await store.deleteProduct(id);
+    if (!deleted) return NextResponse.json({ error: "Product not found" }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

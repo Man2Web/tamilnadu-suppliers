@@ -3,8 +3,8 @@ import store from "@/lib/db/store";
 import { getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 
+// Users (accounts and what each person may do) are Super Admin only.
 export async function GET(req: Request) {
-  // Can view user list if Super Admin or has users:manage
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
     return NextResponse.json(
@@ -12,20 +12,14 @@ export async function GET(req: Request) {
       { status: 401 }
     );
   }
-  if (!actor.hasPermission("users:manage") && actor.role !== "SUPER_ADMIN") {
+  if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Super Admin access or 'users:manage' permission required." },
+      { error: "Forbidden: Only the Super Admin can see the user accounts." },
       { status: 403 }
     );
   }
 
-  let users = await store.getUsers();
-  // Security guard: If the requesting actor is not Super Admin, never expose the Super Admin root account
-  if (actor.role !== "SUPER_ADMIN") {
-    users = users.filter((u) => u.role !== "SUPER_ADMIN");
-  }
-
-  return NextResponse.json(users);
+  return NextResponse.json(await store.getUsers());
 }
 
 export async function POST(req: Request) {
@@ -36,7 +30,7 @@ export async function POST(req: Request) {
       { status: 401 }
     );
   }
-  if (actor.role !== "SUPER_ADMIN" && !actor.hasPermission("users:manage")) {
+  if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
       { error: "Forbidden: Only Super Admin can create user accounts and assign permissions." },
       { status: 403 }

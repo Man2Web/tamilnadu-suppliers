@@ -33,7 +33,11 @@ import {
   Wallet,
   Printer,
 } from "lucide-react";
-import { Bill, IncidentChargeStatus } from "@/lib/types";
+import { Bill, GatePass, IncidentChargeStatus } from "@/lib/types";
+import ReturnsForm, { buildOutRows } from "@/components/makebill/ReturnsForm";
+import { formatDate } from "@/components/makebill/shared";
+import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import { isImportedBill, IMPORTED_BILL_NO_DISPATCH } from "@/lib/excel/importedBill";
 import { otherChargeLines } from "@/lib/extraCharges";
 import { additionsGst, billTaxRatePercent, formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -46,20 +50,55 @@ import { invoiceStage, invoiceStageInfo } from "@/lib/books/invoiceStatus";
 
 const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
+/** What staff can type on an item line of the bill page. Returned counts are saved only by "Goods coming back". */
 interface RowState {
-  returnedGood: number;
-  damaged: number;
-  missing: number;
-  physicalReturned?: number;
-  damageChargeDecision: IncidentChargeStatus;
-  damageChargeAmount: number;
-  missingChargeDecision: IncidentChargeStatus;
-  missingChargeAmount: number;
-  damageNotes: string;
-  missingNotes: string;
   deliveryLocation: string;
   pickupLocation: string;
   notes: string;
+}
+
+/**
+ * The autosave body: bill boxes, each line's Note / Pickup place, note lines, and the damage charge decisions.
+ * Items, quantities and rates are fixed; the server keeps them as saved.
+ */
+function buildSavePayload(cur: {
+  rowStates: Record<string, RowState>;
+  deliveryLocation: string;
+  eventName: string;
+  deliveryDate: string;
+  billLines: any[];
+  incidentDecisions: Record<string, DecisionState>;
+}) {
+  const lines = cur.billLines.map((it, idx) => {
+    const state = cur.rowStates[it.id];
+    const isNote = it.entryType === "note";
+    const notes = state ? state.notes : it.notes || it.text || "";
+    return {
+      id: it.id,
+      entryType: it.entryType || (it.productId ? "product" : "note"),
+      position: idx + 1,
+      productId: isNote ? undefined : it.productId,
+      itemName: isNote ? notes || it.text || it.itemName : it.itemName,
+      text: isNote ? notes || it.text || it.itemName : undefined,
+      quantity: isNote ? 0 : it.quantity,
+      days: isNote ? 0 : it.days,
+      unitPrice: isNote ? 0 : it.unitPrice,
+      amount: isNote ? 0 : it.amount,
+      deliveryLocation: state?.deliveryLocation ?? it.deliveryLocation ?? "",
+      pickupLocation: state?.pickupLocation ?? it.pickupLocation ?? "",
+      notes: notes || "",
+    };
+  });
+  const incidentDecisions = Object.entries(cur.incidentDecisions)
+    .map(([id, d]) => ({ id, decision: d.decision, amount: Math.max(0, Math.round((Number(d.amount) || 0) * 100) / 100) }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return {
+    deliveryLocation: cur.deliveryLocation,
+    eventName: cur.eventName,
+    deliveryDate: cur.deliveryDate,
+    documentLines: lines,
+    incidentDecisions,
+  };
 }
 
 /** "07:30" -> "7:30 AM" */
@@ -77,13 +116,18 @@ const dayCount = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 type PaymentRow = {
   id: string;
   paymentDate?: string;
+  /** The receipt number the shop gives (RCPT-…) */
+  paymentNumber?: string;
   receiptNumber?: string;
+  /** The customer's UPI / cheque number */
   referenceNumber?: string | null;
   type?: string;
   paymentType?: string;
   paymentMethod?: string;
   amount: number;
   status?: string;
+  isReversed?: boolean;
+  reversalReason?: string | null;
 };
 
 /** Plain words for the stored payment codes (shown in the payments list only). */
@@ -91,9 +135,10 @@ const PAYMENT_TYPE_LABELS: Record<string, string> = {
   RENTAL_PAYMENT: "Rent",
   ADVANCE: "Advance",
   SECURITY_DEPOSIT: "Security deposit",
-  DEPOSIT_REFUND: "Deposit returned",
+  DEPOSIT_REFUND: "Deposit given back",
   DAMAGE_SETTLEMENT: "Damage charges",
 };
+// The four ways money is taken. Older records may show another word.
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   CASH: "Cash",
   UPI: "UPI",
@@ -103,9 +148,19 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   CARD: "Card",
   OTHER: "Other",
 };
-const PAYMENT_STATUS_LABELS: Record<string, string> = {
-  CONFIRMED: "Received",
-  REVERSED: "Taken back",
+
+/** Damage / missing decision typed on the bill page: amount kept as typed text until saved */
+type DecisionState = { decision: IncidentChargeStatus; amount: string };
+
+/** What the Change bill panel would add, worked out by the server before saving */
+type AmendPreview = {
+  extraDays: number;
+  rentPerDay: number;
+  extraRent: number;
+  extraGst: number;
+  newToDate: string | null;
+  newGrandTotal: number;
+  newBalanceDue: number;
 };
 
 // Shared control styles: readable inputs (40px high, 14px text) and buttons
@@ -163,12 +218,24 @@ export default function BillWorkspacePage({
     };
   }, []);
 
-  // Return Date, Delivery Location, Event Name
-  const [returnDate, setReturnDate] = useState(todayInIndia());
+  // Delivery Location, Event Name
   const [deliveryLocation, setDeliveryLocation] = useState("");
   const [eventName, setEventName] = useState("");
   const [deliveryDate, setDeliveryDate] = useState("");
-  const [applyOverdueCharges, setApplyOverdueCharges] = useState(false);
+
+  // Gate passes of this bill (each "Send goods" trip): what went out and what is still out
+  const [gatePasses, setGatePasses] = useState<GatePass[]>([]);
+  const [gatePassError, setGatePassError] = useState<string | null>(null);
+  // Goes up on every reload, so the returns form starts fresh with the new numbers
+  const [returnsVersion, setReturnsVersion] = useState(0);
+
+  // Damage / missing charge decisions, one per damage record (saved by the autosave)
+  const [incidentDecisions, setIncidentDecisions] = useState<Record<string, DecisionState>>({});
+
+  // "Send goods" box: pieces to send now, per item
+  const [showSendDialog, setShowSendDialog] = useState(false);
+  const [sendQty, setSendQty] = useState<Record<string, string>>({});
+  const [sendError, setSendError] = useState<string | null>(null);
 
   // Location filter for products table
   const [selectedLocationFilter, setSelectedLocationFilter] = useState("ALL");
@@ -184,12 +251,11 @@ export default function BillWorkspacePage({
   // Ref to hold live state for debounced auto-save
   const stateRef = React.useRef({
     rowStates,
-    returnDate,
     deliveryLocation,
     eventName,
     deliveryDate,
-    applyOverdueCharges,
     billLines,
+    incidentDecisions,
   });
 
   // True once goods have left on a gate pass. From then on physical return quantities can only be changed through the
@@ -200,22 +266,23 @@ export default function BillWorkspacePage({
   React.useEffect(() => {
     stateRef.current = {
       rowStates,
-      returnDate,
       deliveryLocation,
       eventName,
       deliveryDate,
-      applyOverdueCharges,
       billLines,
+      incidentDecisions,
     };
-  }, [rowStates, returnDate, deliveryLocation, eventName, deliveryDate, applyOverdueCharges, billLines]);
+  }, [rowStates, deliveryLocation, eventName, deliveryDate, billLines, incidentDecisions]);
 
-  // Inline Amend Panel State
+  // Inline Amend Panel State ("Change bill": a later to-date or extra days; the server works out the extra days rent)
   const [showAmendPanel, setShowAmendPanel] = useState(false);
   const [amendReason, setAmendReason] = useState("");
   const [amendReturnDate, setAmendReturnDate] = useState("");
-  const [amendExtraDays, setAmendExtraDays] = useState(0);
-  const [amendExtraCharges, setAmendExtraCharges] = useState(0);
+  const [amendExtraDays, setAmendExtraDays] = useState("");
   const [amendNotes, setAmendNotes] = useState("");
+  const [amendPreview, setAmendPreview] = useState<AmendPreview | null>(null);
+  const [amendPreviewError, setAmendPreviewError] = useState<string | null>(null);
+  const [amendPreviewLoading, setAmendPreviewLoading] = useState(false);
 
   // Inline Payment Panel State
   const [showPaymentPanel, setShowPaymentPanel] = useState(false);
@@ -226,12 +293,7 @@ export default function BillWorkspacePage({
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
 
-  // Close Bill & Cash Payment Confirmation State
-  const [closePaymentInFull, setClosePaymentInFull] = useState(false);
-  const [closePaymentMethod, setClosePaymentMethod] = useState("CASH");
-  const [closeAmountReceived, setCloseAmountReceived] = useState<number>(0);
-  const [closePaymentDate, setClosePaymentDate] = useState(todayInIndia());
-  const [closePaymentNotes, setClosePaymentNotes] = useState("");
+  // Finish bill: only a closing note (money is taken in Payments, never here)
   const [closureNotes, setClosureNotes] = useState("");
 
   // Quick WhatsApp Phone State
@@ -258,13 +320,48 @@ export default function BillWorkspacePage({
       const res = await fetchWithAuth(`/api/bills/${billId}`);
       if (!res.ok) throw new Error("Bill not found");
       const data: Bill = await res.json();
-      setBill(data);
       dispatchedRef.current =
         (data.totalDispatched || 0) > 0 || !["ACTIVE", "ISSUED", "DRAFT"].includes(String(data.status));
 
-      if (data.expectedReturnDate) {
-        setAmendReturnDate(data.expectedReturnDate);
+      // Each "Send goods" trip: what went out and what is still out (the returns form and Send goods use this)
+      setGatePassError(null);
+      if (dispatchedRef.current) {
+        try {
+          const gpRes = await fetchWithAuth(`/api/operations/gate-passes?billId=${encodeURIComponent(data.id)}`);
+          const gpData = await gpRes.json().catch(() => null);
+          if (gpRes.status === 403) throw new Error("You do not have permission to see the goods sent for this bill.");
+          if (!gpRes.ok) throw new Error(gpData?.error || "Could not load the goods sent for this bill.");
+          setGatePasses((Array.isArray(gpData) ? gpData : gpData?.gatePasses || []).filter((g: GatePass) => g.billId === data.id));
+        } catch (e: any) {
+          setGatePasses([]);
+          setGatePassError(e?.message || "Could not load the goods sent for this bill.");
+        }
+      } else {
+        setGatePasses([]);
       }
+      setReturnsVersion((v) => v + 1);
+
+      // Damage / missing decisions as saved (amount shown only when charged)
+      const decisions: Record<string, DecisionState> = {};
+      for (const inc of data.incidents || []) {
+        decisions[inc.id] = {
+          decision: inc.chargeApprovalStatus || "PENDING_DECISION",
+          amount:
+            inc.chargeApprovalStatus === "ADD_CHARGE"
+              ? String(inc.finalApprovedCharge || "")
+              : inc.proposedCharge
+              ? String(inc.proposedCharge)
+              : "",
+        };
+      }
+      setIncidentDecisions(decisions);
+      stateRef.current.incidentDecisions = decisions;
+      setBill(data);
+
+      setAmendReturnDate(String(data.expectedReturnDate || data.rentalEndDate || "").slice(0, 10));
+      setAmendExtraDays("");
+      setAmendPreview(null);
+      setAmendPreviewError(null);
       // The box is labelled Place of Supply; older bills may only have one of the two columns filled.
       if (data.placeOfSupply || data.deliveryLocation) {
         setDeliveryLocation(data.placeOfSupply || data.deliveryLocation || "");
@@ -278,13 +375,7 @@ export default function BillWorkspacePage({
       if (data.customerPhone) {
         setWhatsAppPhone(data.customerPhone);
       }
-      if (data.balanceDue > 0) {
-        setPaymentAmount(data.balanceDue);
-        setCloseAmountReceived(data.balanceDue);
-      } else {
-        setPaymentAmount(0);
-        setCloseAmountReceived(0);
-      }
+      setPaymentAmount(data.balanceDue > 0 ? data.balanceDue : 0);
 
       // Populate bill lines preserving document notes and products
       const branchesList = data.branches || [];
@@ -296,60 +387,10 @@ export default function BillWorkspacePage({
 
       setBillLines(flat);
 
-      // Populate row states for all items
+      // What can be typed on each line: Note and Pickup place (returned counts come from "Goods coming back")
       const initialStates: Record<string, RowState> = {};
       flat.forEach((item: any) => {
-        const damageInc = data.incidents?.find(
-          (inc) => inc.productId === item.productId && inc.type === "DAMAGED"
-        );
-        const missingInc = data.incidents?.find(
-          (inc) => inc.productId === item.productId && inc.type === "MISSING"
-        );
-
-        const dispatchedQty = Math.max(0, Number(item.quantity || item.dispatchedQuantity || 0));
-        let damagedQty = Math.max(0, Number(item.quantityDamaged ?? (damageInc?.quantityAffected || 0)));
-        let missingQty = Math.max(0, Number(item.quantityMissing ?? (missingInc?.quantityAffected || 0)));
-
-        // Never allow negative quantities or total of damaged + missing greater than dispatched quantity
-        if (damagedQty + missingQty > dispatchedQty) {
-          damagedQty = Math.min(dispatchedQty, damagedQty);
-          missingQty = Math.max(0, dispatchedQty - damagedQty);
-        }
-
-        // Formula: Returned Good = Dispatched Quantity − Damaged Quantity − Missing Quantity
-        const calculatedReturnedGood = item.entryType === "note" ? 0 : Math.max(0, dispatchedQty - damagedQty - missingQty);
-
-        const damageDecision: IncidentChargeStatus =
-          item.damageChargeDecision ||
-          damageInc?.chargeApprovalStatus ||
-          (item.chargeDecision && damagedQty > 0 ? item.chargeDecision : damagedQty > 0 ? "PENDING_DECISION" : "NO_CHARGE");
-
-        const damageAmount =
-          item.damageChargeAmount !== undefined
-            ? item.damageChargeAmount
-            : damageInc?.finalApprovedCharge || damageInc?.proposedCharge || (damagedQty > 0 ? item.chargeAmount || 0 : 0);
-
-        const missingDecision: IncidentChargeStatus =
-          item.missingChargeDecision ||
-          missingInc?.chargeApprovalStatus ||
-          (item.chargeDecision && missingQty > 0 ? item.chargeDecision : missingQty > 0 ? "PENDING_DECISION" : "NO_CHARGE");
-
-        const missingAmount =
-          item.missingChargeAmount !== undefined
-            ? item.missingChargeAmount
-            : missingInc?.finalApprovedCharge || missingInc?.proposedCharge || (missingQty > 0 ? item.chargeAmount || 0 : 0);
-
         initialStates[item.id] = {
-          returnedGood: calculatedReturnedGood,
-          damaged: damagedQty,
-          missing: missingQty,
-          physicalReturned: calculatedReturnedGood + damagedQty,
-          damageChargeDecision: damageDecision,
-          damageChargeAmount: damageAmount,
-          missingChargeDecision: missingDecision,
-          missingChargeAmount: missingAmount,
-          damageNotes: item.damageNotes || damageInc?.description || "",
-          missingNotes: item.missingNotes || missingInc?.description || "",
           deliveryLocation: item.deliveryLocation || data.deliveryLocation || "",
           pickupLocation: item.pickupLocation || item.deliveryLocation || data.deliveryLocation || "",
           notes: item.notes || item.text || "",
@@ -358,64 +399,12 @@ export default function BillWorkspacePage({
       setRowStates(initialStates);
       stateRef.current.rowStates = initialStates;
       stateRef.current.billLines = flat;
-      stateRef.current.returnDate = todayInIndia();
       stateRef.current.deliveryLocation = data.placeOfSupply || data.deliveryLocation || "";
       stateRef.current.eventName = data.eventName || "";
       stateRef.current.deliveryDate = data.deliveryDate || "";
 
-      // Initialize snapshot baseline to prevent redundant saves on initial load
-      const initialItemsPayload = flat.map((it, idx) => {
-        const state = initialStates[it.id] || {
-          returnedGood: 0,
-          damaged: 0,
-          missing: 0,
-          physicalReturned: 0,
-          damageChargeDecision: "NO_CHARGE",
-          damageChargeAmount: 0,
-          missingChargeDecision: "NO_CHARGE",
-          missingChargeAmount: 0,
-          damageNotes: "",
-          missingNotes: "",
-          deliveryLocation: it.deliveryLocation || "",
-          pickupLocation: it.pickupLocation || it.deliveryLocation || "",
-          notes: it.notes || it.text || "",
-        };
-        return {
-          id: it.id,
-          entryType: it.entryType || (it.productId ? "product" : "note"),
-          position: idx + 1,
-          productId: it.entryType === "note" ? undefined : it.productId,
-          itemName: it.itemName,
-          text: it.entryType === "note" ? (state.notes || it.text || it.itemName) : undefined,
-          quantity: it.entryType === "note" ? 0 : it.quantity,
-          days: it.entryType === "note" ? 0 : it.days,
-          unitPrice: it.entryType === "note" ? 0 : it.unitPrice,
-          amount: it.entryType === "note" ? 0 : it.amount,
-          // Return counts are only changed by "Save returned goods"; the autosave sends back what was loaded
-          quantityPhysicallyReturned: it.entryType === "note" ? 0 : it.quantityPhysicallyReturned ?? 0,
-          quantityReturnedGood: it.entryType === "note" ? 0 : it.quantityReturnedGood ?? 0,
-          quantityDamaged: it.entryType === "note" ? 0 : it.quantityDamaged ?? 0,
-          quantityMissing: it.entryType === "note" ? 0 : it.quantityMissing ?? 0,
-          damageChargeDecision: state.damageChargeDecision,
-          damageChargeAmount: state.damageChargeAmount,
-          missingChargeDecision: state.missingChargeDecision,
-          missingChargeAmount: state.missingChargeAmount,
-          damageNotes: state.damageNotes || state.notes || "",
-          missingNotes: state.missingNotes || state.notes || "",
-          deliveryLocation: state.deliveryLocation || it.deliveryLocation || "",
-          pickupLocation: state.pickupLocation || state.deliveryLocation || "",
-          notes: state.notes || "",
-        };
-      });
-
-      lastSavedPayloadRef.current = JSON.stringify({
-        deliveryLocation: stateRef.current.deliveryLocation,
-        eventName: stateRef.current.eventName,
-        deliveryDate: stateRef.current.deliveryDate,
-        applyOverdueCharges: false,
-        items: initialItemsPayload,
-        documentLines: initialItemsPayload,
-      });
+      // Baseline of what is saved, so loading the page does not save anything
+      lastSavedPayloadRef.current = JSON.stringify(buildSavePayload(stateRef.current));
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -446,6 +435,20 @@ export default function BillWorkspacePage({
     if (loading || !bill || hashScrolled.current) return;
     hashScrolled.current = true;
     const hash = window.location.hash.slice(1);
+    // Other screens send staff here to take money: open the payment form straight away
+    if (hash === "payments" && bill.status !== "CANCELLED") {
+      const due = Number(bill.balanceDue || 0);
+      const held = Number(bill.securityDepositHeld || 0);
+      if (bill.status !== "CLOSED" && due > 0) {
+        setPaymentType("RENTAL_PAYMENT");
+        setPaymentAmount(due);
+        setShowPaymentPanel(true);
+      } else if (held > 0) {
+        setPaymentType("DEPOSIT_REFUND");
+        setPaymentAmount(held);
+        setShowPaymentPanel(true);
+      }
+    }
     const target = hash ? document.getElementById(hash) : null;
     if (target) {
       // Sections under "More options" sit inside a closed <details>; open it so the link lands on something visible
@@ -459,6 +462,49 @@ export default function BillWorkspacePage({
   useEffect(() => {
     fetchBill();
   }, [billId]);
+
+  // Change bill: ask the server what the new to-date / extra days would add (nothing is saved), shortly after typing
+  useEffect(() => {
+    if (!showAmendPanel || !bill) return;
+    const currentTo = String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10);
+    const days = amendExtraDays.trim();
+    const dateChanged = Boolean(amendReturnDate) && amendReturnDate !== currentTo;
+    if (!dateChanged && (days === "" || Number(days) === 0)) {
+      setAmendPreview(null);
+      setAmendPreviewError(null);
+      return;
+    }
+    let ignore = false;
+    const t = window.setTimeout(async () => {
+      setAmendPreviewLoading(true);
+      try {
+        const res = await fetchWithAuth(`/api/bills/${bill.id}/amend`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            preview: true,
+            newExpectedReturnDate: dateChanged ? amendReturnDate : undefined,
+            additionalRentalDays: days === "" ? undefined : days,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (ignore) return;
+        if (!res.ok) throw new Error(data.error || "Could not work out the extra days rent.");
+        setAmendPreview(data.preview as AmendPreview);
+        setAmendPreviewError(null);
+      } catch (e: any) {
+        if (ignore) return;
+        setAmendPreview(null);
+        setAmendPreviewError(e?.message || "Could not work out the extra days rent.");
+      } finally {
+        if (!ignore) setAmendPreviewLoading(false);
+      }
+    }, 400);
+    return () => {
+      ignore = true;
+      window.clearTimeout(t);
+    };
+  }, [showAmendPanel, amendReturnDate, amendExtraDays, bill?.id, bill?.expectedReturnDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) {
     return (
@@ -498,47 +544,57 @@ export default function BillWorkspacePage({
     ((bill.totalDispatched || 0) > 0 || !["ACTIVE", "ISSUED", "DRAFT"].includes(String(bill.status))) &&
     bill.status !== "CLOSED" &&
     bill.status !== "CANCELLED";
+  // Same permissions the server asks for
+  const canSaveReturns = isSuperAdmin || ROUTE_PERMISSIONS.returnsProcess.some((p) => hasPermission(p));
+  // An old bill from Import old records never sends goods (the server refuses it too)
+  const importedOldBill = isImportedBill(bill);
+  const canSendGoods = !importedOldBill && (isSuperAdmin || ROUTE_PERMISSIONS.dispatch.some((p) => hasPermission(p)));
   // A bill that has not been dispatched yet has nothing dispatched or returned, whatever the pre-filled return fields say
   // A cancelled bill was never dispatched (cancelling is refused once goods go out)
   const isUndispatched = !bill.totalDispatched && (bill.status === "ACTIVE" || bill.status === "ISSUED" || bill.status === "CANCELLED");
-  const totalDispatched = isUndispatched ? 0 : bill.totalDispatched || productLines.reduce((acc, it) => acc + (it.quantity || 0), 0);
+  const totalDispatched = isUndispatched ? 0 : Number(bill.totalDispatched || 0);
 
-  // Live row calculations
-  let liveGood = 0;
-  let liveDamaged = 0;
-  let liveMissing = 0;
-  let liveDamageCharges = 0;
-  let liveMissingCharges = 0;
+  // Counts as saved by "Goods coming back" (never worked out from what was sent)
+  const liveGood = isUndispatched ? 0 : Number(bill.totalReturnedGood || 0);
+  const liveDamaged = isUndispatched ? 0 : Number(bill.totalDamaged || 0);
+  const liveMissing = isUndispatched ? 0 : Number(bill.totalMissing || 0);
+  const totalAccounted = liveGood + liveDamaged + liveMissing;
+  const stillOut = Math.max(0, totalDispatched - totalAccounted);
 
-  productLines.forEach((it) => {
-    const state = rowStates[it.id];
-    if (state) {
-      liveGood += state.returnedGood || 0;
-      liveDamaged += state.damaged || 0;
-      liveMissing += state.missing || 0;
-      if (state.damageChargeDecision === "ADD_CHARGE") {
-        liveDamageCharges += state.damageChargeAmount || 0;
-      }
-      if (state.missingChargeDecision === "ADD_CHARGE") {
-        liveMissingCharges += state.missingChargeAmount || 0;
-      }
+  // Gate pass lines that still have goods out (what the returns form shows)
+  const { rows: outRows, sentLines } = buildOutRows(bill, gatePasses);
+
+  // What each item still has to go out: on the bill − already sent on earlier trips
+  const sentByProduct = new Map<string, number>();
+  for (const gp of gatePasses) {
+    for (const gi of gp.items || []) {
+      if (gi.productId) sentByProduct.set(gi.productId, (sentByProduct.get(gi.productId) || 0) + Number(gi.quantityDispatched || 0));
     }
-  });
+  }
+  const toSendRows = (() => {
+    const map = new Map<string, { productId: string; itemName: string; sizeSpec?: string; ordered: number; sent: number }>();
+    for (const l of productLines) {
+      if (!l.productId) continue;
+      const cur = map.get(l.productId) || { productId: l.productId, itemName: l.itemName, sizeSpec: l.sizeSpec, ordered: 0, sent: 0 };
+      cur.ordered += Math.max(0, Number(l.quantity) || 0);
+      map.set(l.productId, cur);
+    }
+    for (const r of map.values()) r.sent = sentByProduct.get(r.productId) || 0;
+    return Array.from(map.values()).map((r) => ({ ...r, left: Math.max(0, r.ordered - r.sent) }));
+  })();
+  const piecesLeftToSend = toSendRows.reduce((s, r) => s + r.left, 0);
 
-  const totalAccounted = isUndispatched ? 0 : liveGood + liveDamaged + liveMissing;
-
-  // Check if any product row has pending decisions
-  const hasPendingDecisions = productLines.some((it) => {
-    const state = rowStates[it.id];
-    if (!state) return false;
-    // "Charge customer" without an amount is not decided yet
-    const open = (decision: IncidentChargeStatus, amount: number) =>
-      decision === "PENDING_DECISION" || (decision === "ADD_CHARGE" && !(Number(amount) > 0));
-    return (
-      (state.damaged > 0 && open(state.damageChargeDecision, state.damageChargeAmount)) ||
-      (state.missing > 0 && open(state.missingChargeDecision, state.missingChargeAmount))
-    );
-  });
+  // Damage / missing records, each with its decision as typed on this page
+  const incidents = (bill.incidents || []).filter((i) => Number(i.quantityAffected || 0) > 0);
+  const decisionOf = (inc: { id: string; chargeApprovalStatus?: IncidentChargeStatus; finalApprovedCharge?: number }): DecisionState =>
+    incidentDecisions[inc.id] || { decision: inc.chargeApprovalStatus || "PENDING_DECISION", amount: String(inc.finalApprovedCharge || "") };
+  // "Charge customer" without an amount is not decided yet
+  const isOpenDecision = (d: DecisionState) => d.decision === "PENDING_DECISION" || (d.decision === "ADD_CHARGE" && !(Number(d.amount) > 0));
+  const hasPendingDecisions = incidents.some((inc) => isOpenDecision(decisionOf(inc)));
+  const liveIncidentCharges = incidents.reduce((s, inc) => {
+    const d = decisionOf(inc);
+    return s + (d.decision === "ADD_CHARGE" ? Math.max(0, Number(d.amount) || 0) : 0);
+  }, 0);
 
   // Unique delivery locations across all items for filtering
   const uniqueLocations = Array.from(
@@ -564,7 +620,6 @@ export default function BillWorkspacePage({
   const getOperationalStatusBadge = (status: string) => {
     switch (status) {
       case "DRAFT":
-        return <span className={`${badgeCls} bg-slate-100 text-slate-700 border-slate-200`}>Draft</span>;
       case "ACTIVE":
       case "ISSUED":
         return <span className={`${badgeCls} bg-blue-50 text-blue-800 border-blue-200`}>Booked</span>;
@@ -575,7 +630,7 @@ export default function BillWorkspacePage({
       case "RETURN_INSPECTION":
         return <span className={`${badgeCls} bg-orange-50 text-orange-800 border-orange-200`}><Clock className="w-4 h-4" aria-hidden="true" /> Damage check</span>;
       case "PENDING_SETTLEMENT":
-        return <span className={`${badgeCls} bg-orange-50 text-orange-800 border-orange-200`}><Wallet className="w-4 h-4" aria-hidden="true" /> Waiting for payment</span>;
+        return <span className={`${badgeCls} bg-orange-50 text-orange-800 border-orange-200`}><PackageCheck className="w-4 h-4" aria-hidden="true" /> Goods back</span>;
       case "CLOSED":
       case "SETTLED":
       case "PAID":
@@ -612,62 +667,8 @@ export default function BillWorkspacePage({
       return;
     }
 
-    const cur = stateRef.current;
-    const itemsPayload = cur.billLines.map((it, idx) => {
-      const state = cur.rowStates[it.id] || {
-        returnedGood: it.quantityReturnedGood ?? 0,
-        damaged: it.quantityDamaged ?? 0,
-        missing: it.quantityMissing ?? 0,
-        physicalReturned: it.quantityPhysicallyReturned,
-        damageChargeDecision: "NO_CHARGE",
-        damageChargeAmount: 0,
-        missingChargeDecision: "NO_CHARGE",
-        missingChargeAmount: 0,
-        damageNotes: "",
-        missingNotes: "",
-        deliveryLocation: it.deliveryLocation || "",
-        pickupLocation: it.pickupLocation || it.deliveryLocation || "",
-        notes: it.notes || it.text || "",
-      };
-      return {
-        id: it.id,
-        entryType: it.entryType || (it.productId ? "product" : "note"),
-        position: idx + 1,
-        productId: it.entryType === "note" ? undefined : it.productId,
-        itemName: it.entryType === "note" ? (state.notes || it.text || it.itemName) : it.itemName,
-        text: it.entryType === "note" ? (state.notes || it.text || it.itemName) : undefined,
-        quantity: it.entryType === "note" ? 0 : it.quantity,
-        days: it.entryType === "note" ? 0 : it.days,
-        unitPrice: it.entryType === "note" ? 0 : it.unitPrice,
-        amount: it.entryType === "note" ? 0 : it.amount,
-        // Return counts are only changed by "Save returned goods" (before the goods went out this used to
-        // mark every piece as returned and add stock); the autosave sends back what was loaded
-        quantityPhysicallyReturned: it.entryType === "note" ? 0 : it.quantityPhysicallyReturned ?? 0,
-        quantityReturnedGood: it.entryType === "note" ? 0 : it.quantityReturnedGood ?? 0,
-        quantityDamaged: it.entryType === "note" ? 0 : it.quantityDamaged ?? 0,
-        quantityMissing: it.entryType === "note" ? 0 : it.quantityMissing ?? 0,
-        damageChargeDecision: state.damageChargeDecision,
-        damageChargeAmount: state.damageChargeAmount,
-        missingChargeDecision: state.missingChargeDecision,
-        missingChargeAmount: state.missingChargeAmount,
-        damageNotes: state.damageNotes || state.notes || "",
-        missingNotes: state.missingNotes || state.notes || "",
-        deliveryLocation: state.deliveryLocation || it.deliveryLocation || "",
-        pickupLocation: state.pickupLocation || state.deliveryLocation || "",
-        notes: state.notes || "",
-      };
-    });
-
-    const payload = {
-      deliveryLocation: cur.deliveryLocation,
-      eventName: cur.eventName,
-      deliveryDate: cur.deliveryDate,
-      applyOverdueCharges: cur.applyOverdueCharges,
-      items: itemsPayload,
-      documentLines: itemsPayload,
-    };
-
-    const payloadStr = JSON.stringify(payload);
+    // Line notes, pickup places, note lines and damage charge decisions. Returned counts are never sent from here.
+    const payloadStr = JSON.stringify(buildSavePayload(stateRef.current));
     // Dirty check: skip save if identical to last confirmed save and no queued pending changes
     if (payloadStr === lastSavedPayloadRef.current && !hasPendingChangesRef.current) {
       return;
@@ -704,6 +705,8 @@ export default function BillWorkspacePage({
                 status: data.bill?.status ?? prev.status,
                 approvedDamageCharges: data.bill?.approvedDamageCharges ?? prev.approvedDamageCharges,
                 approvedMissingCharges: data.bill?.approvedMissingCharges ?? prev.approvedMissingCharges,
+                incidents: data.bill?.incidents ?? prev.incidents,
+                paymentStatus: data.bill?.paymentStatus ?? prev.paymentStatus,
                 totalReturnedGood: data.bill?.totalReturnedGood ?? prev.totalReturnedGood,
                 totalDamaged: data.bill?.totalDamaged ?? prev.totalDamaged,
                 totalMissing: data.bill?.totalMissing ?? prev.totalMissing,
@@ -733,64 +736,24 @@ export default function BillWorkspacePage({
     }
   };
 
-  // Formula: Returned Good = Dispatched Quantity − Damaged Quantity − Missing Quantity
+  // A line's Note or Pickup place was typed: keep it and save shortly after
   const updateRowState = (
     itemId: string,
     updates: Partial<RowState>,
     immediate = false
   ) => {
-    setRowStates((prev) => {
-      const current = prev[itemId] || {
-        returnedGood: 0,
-        damaged: 0,
-        missing: 0,
-        damageChargeDecision: "NO_CHARGE",
-        damageChargeAmount: 0,
-        missingChargeDecision: "NO_CHARGE",
-        missingChargeAmount: 0,
-        damageNotes: "",
-        missingNotes: "",
-        deliveryLocation: "",
-        pickupLocation: "",
-        notes: "",
-      };
+    const current = stateRef.current.rowStates[itemId] || { deliveryLocation: "", pickupLocation: "", notes: "" };
+    const nextMap = { ...stateRef.current.rowStates, [itemId]: { ...current, ...updates } };
+    stateRef.current.rowStates = nextMap;
+    setRowStates(nextMap);
+    triggerAutoSave(immediate);
+  };
 
-      const line = (stateRef.current.billLines || []).find((l: any) => l.id === itemId);
-      const dispatched = Math.max(0, Number(line?.quantity || 0));
-
-      let nextDamaged = updates.damaged !== undefined ? Math.max(0, Number(updates.damaged)) : (current.damaged || 0);
-      let nextMissing = updates.missing !== undefined ? Math.max(0, Number(updates.missing)) : (current.missing || 0);
-
-      // Never allow negative quantities or total of damaged + missing greater than dispatched
-      if (updates.damaged !== undefined) {
-        if (nextDamaged + nextMissing > dispatched) {
-          nextDamaged = Math.max(0, dispatched - nextMissing);
-        }
-      }
-      if (updates.missing !== undefined) {
-        if (nextDamaged + nextMissing > dispatched) {
-          nextMissing = Math.max(0, dispatched - nextDamaged);
-        }
-      }
-
-      // Automatically calculate: Returned Good = Dispatched Quantity − Damaged Quantity − Missing Quantity
-      const returnedGood = Math.max(0, dispatched - nextDamaged - nextMissing);
-      const physicalReturned = returnedGood + nextDamaged;
-
-      const next: RowState = {
-        ...current,
-        ...updates,
-        damaged: nextDamaged,
-        missing: nextMissing,
-        returnedGood,
-        physicalReturned,
-      };
-
-      const nextMap = { ...prev, [itemId]: next };
-      stateRef.current.rowStates = nextMap;
-      return nextMap;
-    });
-
+  // A damage charge decision or amount was changed: keep it and save (the bill total follows)
+  const updateDecision = (incidentId: string, next: DecisionState, immediate = false) => {
+    const map = { ...stateRef.current.incidentDecisions, [incidentId]: next };
+    stateRef.current.incidentDecisions = map;
+    setIncidentDecisions(map);
     triggerAutoSave(immediate);
   };
 
@@ -808,22 +771,34 @@ export default function BillWorkspacePage({
       unitPrice: 0,
       amount: 0,
     };
-    setBillLines((prev) => [...prev, newNote]);
+    const lines = [...stateRef.current.billLines, newNote];
+    stateRef.current.billLines = lines;
+    setBillLines(lines);
     updateRowState(newNote.id, { notes: "" }, true);
   };
 
+  // Only note lines can be removed here (items stay on the bill)
   const handleRemoveBillLine = (lineId: string) => {
     if (!bill || isLocked) return;
-    setBillLines((prev) => prev.filter((l) => l.id !== lineId));
+    const lines = stateRef.current.billLines.filter((l: any) => l.id !== lineId || l.entryType !== "note");
+    stateRef.current.billLines = lines;
+    setBillLines(lines);
     triggerAutoSave(true);
   };
 
-  // AMEND OPEN RENTAL BILL (Authorized Workflow Preserved)
+  // CHANGE BILL: a later to-date or extra days. The server adds the extra days rent (shown before saving).
   const handleAmendBill = async () => {
     if (!amendReason.trim()) {
       setActionError("Please write why you are changing this bill.");
       return;
     }
+    const days = amendExtraDays.trim();
+    if (days !== "" && !(Number.isInteger(Number(days)) && Number(days) >= 0)) {
+      setActionError("Extra days must be a whole number, like 1 or 2.");
+      return;
+    }
+    const currentTo = String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10);
+    const dateChanged = Boolean(amendReturnDate) && amendReturnDate !== currentTo;
 
     setActionError(null);
     setActionSuccess(null);
@@ -835,9 +810,8 @@ export default function BillWorkspacePage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           reason: amendReason,
-          newExpectedReturnDate: amendReturnDate || undefined,
-          additionalRentalDays: amendExtraDays,
-          additionalCharges: amendExtraCharges,
+          newExpectedReturnDate: dateChanged ? amendReturnDate : undefined,
+          additionalRentalDays: days === "" ? undefined : days,
           notes: amendNotes,
         }),
       });
@@ -845,12 +819,16 @@ export default function BillWorkspacePage({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "The bill could not be changed.");
 
-      setActionSuccess(`Bill ${bill.billNumber} changed.`);
+      setActionSuccess(
+        amendPreview && amendPreview.extraRent > 0
+          ? `Bill ${bill.billNumber} changed. Extra days rent ${formatINR(amendPreview.extraRent)} added.`
+          : `Bill ${bill.billNumber} changed.`
+      );
       setShowAmendPanel(false);
       setAmendReason("");
-      setAmendExtraDays(0);
-      setAmendExtraCharges(0);
+      setAmendExtraDays("");
       setAmendNotes("");
+      setAmendPreview(null);
       fetchBill();
     } catch (e: any) {
       setActionError(e.message);
@@ -892,6 +870,15 @@ export default function BillWorkspacePage({
   const handleRecordPayment = async () => {
     if (!paymentAmount || paymentAmount <= 0) {
       setActionError("Please type the amount received.");
+      return;
+    }
+    // Rent, advance and damage charges cannot be more than what is left to pay (the server checks this too)
+    if (["RENTAL_PAYMENT", "ADVANCE", "DAMAGE_SETTLEMENT"].includes(paymentType) && paymentAmount > Number(bill.balanceDue || 0) + 0.005) {
+      setActionError(`The balance is only ${formatINR(Math.max(0, Number(bill.balanceDue || 0)))}. Type that much or less.`);
+      return;
+    }
+    if (paymentDate && paymentDate > todayInIndia()) {
+      setActionError("The payment date cannot be in the future. Check the date.");
       return;
     }
 
@@ -961,8 +948,8 @@ export default function BillWorkspacePage({
     }
   };
 
-  // CLOSE BILL (Authorized Workflow Preserved)
-  const handleCloseBill = async () => {
+  // FINISH BILL. Money is taken in Payments first; only the owner or admin may finish with money still due.
+  const handleCloseBill = async (ownerOverride = false) => {
     setActionError(null);
     setActionSuccess(null);
 
@@ -970,24 +957,19 @@ export default function BillWorkspacePage({
       setActionError("Decide the damage charges first. For each damaged or missing item, choose Charge customer or No charge.");
       return;
     }
-
-    if (bill.balanceDue > 0 && !closePaymentInFull) {
-      setActionError(
-        `The customer still has to pay ${formatINR(bill.balanceDue)}. Take the payment first, or tick "Customer paid the full balance now".`
-      );
+    if (depositHeld > 0) {
+      setActionError(`Give the deposit back first. ${formatINR(depositHeld)} security deposit is held (Payments → Give deposit back).`);
+      return;
+    }
+    if (bill.balanceDue > 0 && !ownerOverride) {
+      setActionError(`Take the payment first. ${formatINR(bill.balanceDue)} is still to pay (Payments → Take payment).`);
       return;
     }
 
-    if (closePaymentInFull && bill.balanceDue > 0) {
-      if (!closeAmountReceived || closeAmountReceived < bill.balanceDue) {
-        setActionError(
-          `The amount received (${formatINR(closeAmountReceived)}) is less than the balance to pay (${formatINR(bill.balanceDue)}).`
-        );
-        return;
-      }
-    }
-
-    if (!confirm(`Finish bill ${bill.billNumber}? After this the bill is locked and cannot be changed.`)) {
+    const question = ownerOverride
+      ? `Finish bill ${bill.billNumber} with ${formatINR(bill.balanceDue)} still not paid? The balance stays unpaid and the bill is locked.`
+      : `Finish bill ${bill.billNumber}? After this the bill is locked and cannot be changed.`;
+    if (!confirm(question)) {
       return;
     }
 
@@ -998,18 +980,13 @@ export default function BillWorkspacePage({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          paymentReceivedInFull: closePaymentInFull,
-          paymentMethod: closePaymentMethod,
-          amountReceived: closeAmountReceived,
-          paymentDate: closePaymentDate,
-          paymentNotes: closePaymentNotes,
           notes: closureNotes,
+          ...(ownerOverride ? { allowOutstandingClose: true } : {}),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "The bill could not be finished.");
       setActionSuccess(`Bill ${bill.billNumber} is finished.`);
-      setClosePaymentInFull(false);
       fetchBill();
     } catch (e: any) {
       setActionError(e.message);
@@ -1043,116 +1020,59 @@ export default function BillWorkspacePage({
     }
   };
 
-  // Dispatch Action
+  // SEND GOODS: opens a box asking how many of each item go now (filled with everything still to send)
+  const openSendDialog = () => {
+    setSendError(null);
+    setSendQty(Object.fromEntries(toSendRows.map((r) => [r.productId, String(r.left)])));
+    setShowSendDialog(true);
+  };
+
   const handleDispatch = async () => {
-    if (!confirm("Send the goods to the customer now? The stock count will go down.")) return;
+    setSendError(null);
+    const items: { productId: string; quantity: number }[] = [];
+    for (const r of toSendRows) {
+      const raw = String(sendQty[r.productId] ?? "").trim();
+      const q = raw === "" ? 0 : Number(raw);
+      if (!Number.isFinite(q) || !Number.isInteger(q) || q < 0) {
+        setSendError(`"${r.itemName}": type a whole number of pieces (0, 1, 2 …).`);
+        return;
+      }
+      if (q > r.left) {
+        setSendError(`"${r.itemName}": only ${r.left} still to send.`);
+        return;
+      }
+      if (q > 0) items.push({ productId: r.productId, quantity: q });
+    }
+    if (items.length === 0) {
+      setSendError("Type how many pieces go now.");
+      return;
+    }
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/bills/${bill.id}/dispatch`, {
+      const res = await fetchWithAuth(`/api/bills/${bill.id}/dispatch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ items }),
       });
-      const data = await res.json();
-      if (data.success) {
-        setActionSuccess(GOODS_SENT_MESSAGE);
-        fetchBill();
-      } else {
-        setActionError(data.error || "The goods could not be sent.");
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || "The goods could not be sent.");
+      setShowSendDialog(false);
+      setActionSuccess(GOODS_SENT_MESSAGE);
+      fetchBill();
+      setHistoryRefreshKey((k) => k + 1);
     } catch (e: any) {
-      setActionError(e.message);
+      setSendError(e.message || "The goods could not be sent.");
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Record Return: sends only the NEW units (entered minus already recorded) to the formal return endpoint
-  const handleRecordReturn = async () => {
-    if (!bill) return;
+  // After "Save returned goods" in the returns form: reload the bill, stock and what is still out
+  const onReturnsSaved = async () => {
     setActionError(null);
-    setActionSuccess(null);
-    setSubmitting(true);
-    try {
-      const gpRes = await fetchWithAuth(`/api/operations/gate-passes?billId=${encodeURIComponent(bill.id)}`);
-      const gpData = await gpRes.json();
-      const gatePasses = (Array.isArray(gpData) ? gpData : gpData.gatePasses || []).filter((g: any) => g.billId === bill.id);
-      const gpItems: any[] = gatePasses.flatMap((g: any) => g.items || []);
-      if (gpItems.length === 0) throw new Error("No goods have been sent on this bill yet. Send goods first.");
-
-      // Pieces still out on each gate pass line
-      const num = (v: unknown) => Math.max(0, Number(v) || 0);
-      const left = new Map<string, number>(
-        gpItems.map((g) => [g.id, Math.max(0, num(g.quantityDispatched) - num(g.quantityReturned) - num(g.quantityDamaged) - num(g.quantityMissing))])
-      );
-      // One save per gate pass (the server keeps each return to one gate pass)
-      const byGatePass = new Map<string, any[]>();
-      for (const line of billLines) {
-        if (line.entryType === "note" || !line.productId) continue;
-        const st = rowStates[line.id];
-        if (!st) continue;
-        const need = {
-          good: Math.max(0, (st.returnedGood || 0) - (line.quantityReturnedGood ?? 0)),
-          damaged: Math.max(0, (st.damaged || 0) - (line.quantityDamaged ?? 0)),
-          missing: Math.max(0, (st.missing || 0) - (line.quantityMissing ?? 0)),
-        };
-        if (need.good + need.damaged + need.missing === 0) continue;
-        const candidates = gpItems.filter((g) => g.productId === line.productId && (left.get(g.id) || 0) > 0);
-        if (candidates.length === 0) throw new Error(`All "${line.itemName}" pieces sent on this bill are already back.`);
-        for (const g of candidates) {
-          let room = left.get(g.id) || 0;
-          const take = (k: keyof typeof need) => {
-            const t = Math.min(room, need[k]);
-            need[k] -= t;
-            room -= t;
-            return t;
-          };
-          const damagedQuantity = take("damaged");
-          const missingQuantity = take("missing");
-          const goodQuantity = take("good");
-          if (goodQuantity + damagedQuantity + missingQuantity === 0) continue;
-          left.set(g.id, room);
-          const list = byGatePass.get(g.gatePassId) || [];
-          list.push({
-            gatePassItemId: g.id,
-            productId: line.productId,
-            itemName: line.itemName,
-            goodQuantity,
-            damagedQuantity,
-            missingQuantity,
-            damageNotes: st.damageNotes || "",
-            missingNotes: st.missingNotes || "",
-          });
-          byGatePass.set(g.gatePassId, list);
-        }
-        if (need.good + need.damaged + need.missing > 0) {
-          throw new Error(`"${line.itemName}": that is more pieces than are still out. Check the numbers.`);
-        }
-      }
-      const items = [...byGatePass.values()].flat();
-      if (items.length === 0) throw new Error("Nothing new to save. Type any damaged or missing pieces first. The rest are counted as good.");
-
-      for (const [gatePassId, gpLines] of byGatePass) {
-        const res = await fetchWithAuth(`/api/bills/${bill.id}/returns`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ returnDate: stateRef.current.returnDate || todayInIndia(), gatePassId, items: gpLines }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `Returned goods could not be saved (error ${res.status}).`);
-      }
-      setActionSuccess(
-        items.some((it) => it.damagedQuantity + it.missingQuantity > 0)
-          ? "Returned goods saved. Stock updated. Now decide the damage charges."
-          : "Returned goods saved. Stock updated."
-      );
-      await fetchBill();
-      setHistoryRefreshKey((k) => k + 1);
-    } catch (e: any) {
-      setActionError(e.message || "Returned goods could not be saved.");
-    } finally {
-      setSubmitting(false);
-    }
+    await fetchBill();
+    setActionSuccess("Returned goods saved. Stock updated.");
+    setHistoryRefreshKey((k) => k + 1);
   };
 
   // WhatsApp Share Action
@@ -1253,19 +1173,25 @@ export default function BillWorkspacePage({
       title: "Draft bill",
       text: "This bill is still a draft. Goods can be sent once it is booked.",
     };
+  } else if ((bill.status === "ISSUED" || bill.status === "ACTIVE") && importedOldBill) {
+    nextStep = {
+      title: "Old bill",
+      text: IMPORTED_BILL_NO_DISPATCH,
+    };
   } else if (bill.status === "ISSUED" || bill.status === "ACTIVE") {
     nextStep = {
       title: "Send goods",
       text: "The booking is ready. When the goods leave the godown, press Send goods. The stock count will go down.",
-      kind: "send",
+      kind: canSendGoods ? "send" : undefined,
     };
   } else if (stepIndex === 1 && canRecordReturn) {
     nextStep = {
       title: "Record returned goods",
       text:
-        bill.status === "PARTIALLY_RETURNED"
-          ? "Some goods have come back. When the rest come back, record them here."
-          : "Goods are with the customer. When they come back, record them here.",
+        (bill.status === "PARTIALLY_RETURNED"
+          ? "Some goods have come back. When the rest come back, record them under Goods coming back."
+          : "Goods are with the customer. When they come back, record them under Goods coming back.") +
+        (piecesLeftToSend > 0 ? ` ${piecesLeftToSend} pieces are not sent yet: press Send goods under Goods coming back.` : ""),
       kind: "returns",
     };
   } else if (stepIndex >= 2 && hasPendingDecisions) {
@@ -1280,6 +1206,12 @@ export default function BillWorkspacePage({
       text: `All goods are back. The customer still has to pay ${formatINR(bill.balanceDue)}.`,
       kind: "pay",
     };
+  } else if (stepIndex >= 2 && !isLocked && depositHeld > 0) {
+    nextStep = {
+      title: "Give the deposit back",
+      text: `The bill is paid. Give the ${formatINR(depositHeld)} security deposit back to the customer, then finish the bill.`,
+      kind: "pay",
+    };
   } else if (stepIndex >= 2 && !isLocked) {
     nextStep = {
       title: "Finish bill",
@@ -1292,27 +1224,44 @@ export default function BillWorkspacePage({
     send: { label: "Send goods", icon: <Truck className="w-5 h-5" aria-hidden="true" />, busyBlocks: true },
     returns: { label: "Record returned goods", icon: <PackageCheck className="w-5 h-5" aria-hidden="true" />, busyBlocks: false },
     decide: { label: "Decide damage charges", icon: <Scale className="w-5 h-5" aria-hidden="true" />, busyBlocks: false },
-    pay: { label: "Take payment", icon: <Wallet className="w-5 h-5" aria-hidden="true" />, busyBlocks: false },
+    pay: {
+      label: !isLocked && bill.balanceDue > 0 ? "Take payment" : "Give deposit back",
+      icon: <Wallet className="w-5 h-5" aria-hidden="true" />,
+      busyBlocks: false,
+    },
     finish: { label: "Finish bill", icon: <CheckCircle2 className="w-5 h-5" aria-hidden="true" />, busyBlocks: true },
   };
   const nextAction = nextStep?.kind ? NEXT_ACTIONS[nextStep.kind] : undefined;
 
-  const runNextStep = (kind: NextKind) => {
-    if (kind === "send") handleDispatch();
-    else if (kind === "returns" || kind === "decide") goToSection("returns");
-    else if (kind === "pay") {
-      setShowPaymentPanel(true);
-      goToSection("payments");
-    } else if (kind === "finish") handleCloseBill();
+  // Opens the payment form: for the balance when money is due, otherwise to give the deposit back
+  const openPaymentPanel = () => {
+    if (!isLocked && bill.balanceDue > 0) {
+      setPaymentType("RENTAL_PAYMENT");
+      setPaymentAmount(bill.balanceDue);
+    } else if (depositHeld > 0) {
+      setPaymentType("DEPOSIT_REFUND");
+      setPaymentAmount(depositHeld);
+    }
+    setShowPaymentPanel(true);
+    goToSection("payments");
   };
 
+  const runNextStep = (kind: NextKind) => {
+    if (kind === "send") openSendDialog();
+    else if (kind === "returns") goToSection("returns");
+    else if (kind === "decide") goToSection("damage");
+    else if (kind === "pay") openPaymentPanel();
+    else if (kind === "finish") handleCloseBill();
+  };
+
+  // Every payment, taken-back ones too (shown struck through; they do not count in the totals)
   const payments: PaymentRow[] =
     (bill.payments as unknown as PaymentRow[] | undefined) ||
     (bill as unknown as { paymentRecords?: PaymentRow[] }).paymentRecords ||
     [];
   const totalPaidSoFar = (bill.amountPaid || 0) + (bill.advancePaid || 0) + (bill.depositAdjustment || 0);
   const incidentCharges =
-    (bill.approvedDamageCharges || 0) + (bill.approvedMissingCharges || 0) || liveDamageCharges + liveMissingCharges;
+    (bill.approvedDamageCharges || 0) + (bill.approvedMissingCharges || 0) || liveIncidentCharges;
 
   const decisionCls = (decision: IncidentChargeStatus) =>
     decision === "ADD_CHARGE"
@@ -1320,8 +1269,6 @@ export default function BillWorkspacePage({
       : decision === "PENDING_DECISION"
       ? "bg-amber-50 text-amber-900 border-amber-300"
       : "bg-white text-slate-800 border-slate-300";
-  const qtyInputCls =
-    "w-20 h-10 text-center bg-white border rounded-lg px-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-700/30 focus:border-blue-700 disabled:bg-slate-50";
 
   // "Finish bill" form. Shown in the main flow once goods are back, otherwise under "More options".
   const renderFinishBill = (inMoreOptions: boolean) => {
@@ -1340,100 +1287,66 @@ export default function BillWorkspacePage({
           </p>
         </div>
 
-        {bill.balanceDue > 0 && (
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="text-base font-semibold text-slate-900">Final payment</div>
-              <div className="text-sm text-slate-700">
-                Balance to pay: <span className="text-base font-semibold text-rose-700">{formatINR(bill.balanceDue)}</span>
-              </div>
-            </div>
-            <label className="flex items-center gap-3 text-sm font-medium text-slate-900 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={closePaymentInFull}
-                onChange={(e) => {
-                  setClosePaymentInFull(e.target.checked);
-                  if (e.target.checked) {
-                    setCloseAmountReceived(bill.balanceDue);
-                  }
-                }}
-                className="w-5 h-5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-              />
-              <span>Customer paid the full balance now ({formatINR(bill.balanceDue)})</span>
-            </label>
-
-            {closePaymentInFull && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
-                  <label htmlFor="close-pay-method" className={labelCls}>Paid by</label>
-                  <select
-                    id="close-pay-method"
-                    value={closePaymentMethod}
-                    onChange={(e) => setClosePaymentMethod(e.target.value)}
-                    className={inputCls}
-                  >
-                    <option value="CASH">Cash</option>
-                    <option value="UPI">UPI</option>
-                    <option value="BANK_TRANSFER">Bank transfer</option>
-                    <option value="CARD">Card</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="close-pay-amount" className={labelCls}>Amount received (₹)</label>
-                  <input
-                    id="close-pay-amount"
-                    type="number"
-                    min="0"
-                    value={closeAmountReceived || ""}
-                    onChange={(e) => setCloseAmountReceived(Number(e.target.value) || 0)}
-                    className={`${inputCls} font-medium`}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="close-pay-date" className={labelCls}>Date</label>
-                  <input
-                    id="close-pay-date"
-                    type="date"
-                    value={closePaymentDate}
-                    onChange={(e) => setClosePaymentDate(e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="close-pay-notes" className={labelCls}>Note (optional)</label>
-                  <input
-                    id="close-pay-notes"
-                    type="text"
-                    placeholder="e.g. Cash received at the counter"
-                    value={closePaymentNotes}
-                    onChange={(e) => setClosePaymentNotes(e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-              </div>
-            )}
+        {/* Money is never taken here: the payment form is under Payments */}
+        {hasPendingDecisions ? (
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-amber-900">
+              <span className="font-semibold">Decide the damage charges first.</span> For each damaged or missing item, choose Charge customer or No charge.
+            </p>
+            <button type="button" onClick={() => goToSection("damage")} className={secondaryBtnCls}>
+              <Scale className="w-5 h-5" aria-hidden="true" /> Decide damage charges
+            </button>
           </div>
+        ) : bill.balanceDue > 0.005 ? (
+          <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-rose-900">
+              <span className="font-semibold">Take the payment first.</span> {formatINR(bill.balanceDue)} is still to pay on this bill.
+            </p>
+            <button type="button" onClick={openPaymentPanel} className={primaryBtnCls}>
+              <Wallet className="w-5 h-5" aria-hidden="true" /> Take payment
+            </button>
+          </div>
+        ) : depositHeld > 0.005 ? (
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-amber-900">
+              <span className="font-semibold">Give the deposit back first.</span> {formatINR(depositHeld)} security deposit is held on this bill.
+            </p>
+            <button type="button" onClick={openPaymentPanel} className={primaryBtnCls}>
+              <Wallet className="w-5 h-5" aria-hidden="true" /> Give deposit back
+            </button>
+          </div>
+        ) : (
+          <>
+            <div>
+              <label htmlFor="closure-notes" className={labelCls}>Closing note (optional)</label>
+              <input
+                id="closure-notes"
+                type="text"
+                placeholder="e.g. All items checked"
+                value={closureNotes}
+                onChange={(e) => setClosureNotes(e.target.value)}
+                className={inputCls}
+              />
+            </div>
+
+            <div className="flex justify-end pt-3 border-t border-slate-100">
+              <button type="button" onClick={() => handleCloseBill()} disabled={submitting} className={inMoreOptions ? secondaryBtnCls : primaryBtnCls}>
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                Finish bill
+              </button>
+            </div>
+          </>
         )}
 
-        <div>
-          <label htmlFor="closure-notes" className={labelCls}>Closing note (optional)</label>
-          <input
-            id="closure-notes"
-            type="text"
-            placeholder="e.g. All items checked"
-            value={closureNotes}
-            onChange={(e) => setClosureNotes(e.target.value)}
-            className={inputCls}
-          />
-        </div>
-
-        <div className="flex justify-end pt-3 border-t border-slate-100">
-          <button type="button" onClick={handleCloseBill} disabled={submitting} className={inMoreOptions ? secondaryBtnCls : primaryBtnCls}>
-            <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-            Finish bill
-          </button>
-        </div>
+        {/* Owner / admin only: finish even though money is still due (the balance stays unpaid) */}
+        {(isSuperAdmin || isAdmin) && !hasPendingDecisions && depositHeld <= 0.005 && bill.balanceDue > 0.005 && (
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-slate-600">Owner only: finish this bill without the payment. The balance stays unpaid.</p>
+            <button type="button" onClick={() => handleCloseBill(true)} disabled={submitting} className={smallBtnCls}>
+              Finish without payment
+            </button>
+          </div>
+        )}
       </section>
     );
   };
@@ -1817,16 +1730,7 @@ export default function BillWorkspacePage({
                 </tr>
               )}
               {displayedLines.map((item) => {
-                const state = rowStates[item.id] || {
-                  returnedGood: 0,
-                  damaged: 0,
-                  missing: 0,
-                  damageChargeDecision: "NO_CHARGE",
-                  damageChargeAmount: 0,
-                  missingChargeDecision: "NO_CHARGE",
-                  missingChargeAmount: 0,
-                  damageNotes: "",
-                  missingNotes: "",
+                const state: RowState = rowStates[item.id] || {
                   deliveryLocation: item.deliveryLocation || "",
                   pickupLocation: item.pickupLocation || item.deliveryLocation || "",
                   notes: item.notes || item.text || "",
@@ -1908,10 +1812,10 @@ export default function BillWorkspacePage({
                       <input
                         type="text"
                         aria-label={`Note for ${item.itemName}`}
-                        placeholder="e.g. 2 chairs scratched"
+                        placeholder="e.g. Deliver to the back gate"
                         value={state.notes || ""}
                         disabled={isLocked}
-                        onChange={(e) => updateRowState(item.id, { notes: e.target.value, damageNotes: e.target.value, missingNotes: e.target.value }, false)}
+                        onChange={(e) => updateRowState(item.id, { notes: e.target.value }, false)}
                         onBlur={() => triggerAutoSave(true)}
                         className={inputCls}
                       />
@@ -1925,66 +1829,74 @@ export default function BillWorkspacePage({
         </div>
       </section>
 
-      {/* 3. Goods returned (once goods have gone out) */}
+      {/* 3. Goods coming back (once goods have gone out): the same returns form as Make bill */}
       {returnsRelevant && (
         <section id="returns" className={`${cardCls} scroll-mt-4 transition-shadow ${flashCls("returns")}`}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <PackageCheck className="w-5 h-5 text-blue-700" aria-hidden="true" />
-                Goods returned
+                Goods coming back
               </h2>
               <p className="text-sm text-slate-600 mt-0.5">
                 {!canRecordReturn
                   ? "What came back from the customer."
-                  : stepIndex >= 2
-                  ? "All goods are back. For any damaged or missing pieces, choose Charge customer or No charge."
-                  : "When goods come back, type how many pieces are damaged or missing. The rest are counted as good. Then press Save returned goods."}
+                  : stillOut > 0
+                  ? "When goods come back, type how many came back OK, damaged or missing. Then press Save returned goods."
+                  : "All goods sent are back."}
               </p>
               <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-700">
                 <span>Sent: <span className="font-semibold text-slate-900">{totalDispatched}</span></span>
                 <span>Good: <span className="font-semibold text-emerald-700">{liveGood}</span></span>
                 <span>Damaged: <span className="font-semibold text-slate-900">{liveDamaged}</span></span>
                 <span>Missing: <span className="font-semibold text-slate-900">{liveMissing}</span></span>
+                {stillOut > 0 && <span>Still out: <span className="font-semibold text-amber-800">{stillOut}</span></span>}
               </div>
             </div>
 
-            <div className="flex items-end gap-3 flex-wrap">
-              <div>
-                <label htmlFor="return-date" className={labelCls}>Date goods came back</label>
-                <input
-                  id="return-date"
-                  type="date"
-                  value={returnDate}
-                  onChange={(e) => {
-                    setReturnDate(e.target.value);
-                    stateRef.current.returnDate = e.target.value;
-                  }}
-                  disabled={isLocked}
-                  className={`${inputCls} w-44`}
-                />
-              </div>
-              {canRecordReturn && (
-                <button
-                  type="button"
-                  onClick={handleRecordReturn}
-                  disabled={submitting}
-                  className={stepIndex <= 1 ? primaryBtnCls : secondaryBtnCls}
-                >
-                  <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-                  {submitting ? "Saving…" : "Save returned goods"}
-                </button>
-              )}
+            {/* Goods sent in more than one trip: the rest can be sent from here */}
+            {!isLocked && canSendGoods && piecesLeftToSend > 0 && (
+              <button type="button" onClick={openSendDialog} disabled={submitting} className={secondaryBtnCls}>
+                <Truck className="w-5 h-5" aria-hidden="true" />
+                Send goods ({piecesLeftToSend} not sent yet)
+              </button>
+            )}
+          </div>
+
+          {gatePassError ? (
+            <p role="alert" className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-sm text-rose-800">
+              {gatePassError}
+            </p>
+          ) : canRecordReturn && outRows.length > 0 ? (
+            <ReturnsForm key={`returns-${returnsVersion}`} bill={bill} rows={outRows} canSave={canSaveReturns} onSaved={onReturnsSaved} />
+          ) : canRecordReturn && stillOut > 0 && sentLines === 0 ? (
+            <p className="text-sm text-slate-600">No goods sent are on record for this bill yet.</p>
+          ) : null}
+        </section>
+      )}
+
+      {/* 3b. Damage charges: one row for each time goods came back damaged or missing */}
+      {incidents.length > 0 && (
+        <section id="damage" className={`${cardCls} scroll-mt-4 transition-shadow ${flashCls("damage")}`}>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                <Scale className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                Damage charges
+              </h2>
+              <p className="text-sm text-slate-600 mt-0.5">
+                For each damaged or missing item, choose Charge customer (and type the amount) or No charge. It saves by itself.
+              </p>
+            </div>
+            <div className="text-sm text-slate-700">
+              Charged: <span className="text-base font-semibold text-slate-900 tabular-nums">{formatINR(liveIncidentCharges)}</span>
             </div>
           </div>
 
-          {hasPendingDecisions && (
+          {hasPendingDecisions && !isLocked && (
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900 flex items-start gap-2">
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
-              <span>
-                Damage charges not decided yet. For each damaged or missing item, choose Charge customer or No charge. The
-                bill cannot be finished until then.
-              </span>
+              <span>Damage charges not decided yet. The bill cannot be finished until each one is decided.</span>
             </div>
           )}
 
@@ -1993,227 +1905,83 @@ export default function BillWorkspacePage({
               <thead>
                 <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                   <th className="py-2.5 px-3 font-medium min-w-[180px]">Item</th>
-                  <th className="py-2.5 px-3 font-medium text-right w-16">Sent</th>
-                  <th className="py-2.5 px-3 font-medium text-right w-24">Came back good</th>
-                  <th className="py-2.5 px-3 font-medium w-24">Damaged</th>
-                  <th className="py-2.5 px-3 font-medium w-24">Missing</th>
-                  <th className="py-2.5 px-3 font-medium min-w-[200px]">Damage charge</th>
-                  <th className="py-2.5 px-3 font-medium min-w-[200px]">Missing charge</th>
+                  <th className="py-2.5 px-3 font-medium w-28">What happened</th>
+                  <th className="py-2.5 px-3 font-medium text-right w-20">Pieces</th>
+                  <th className="py-2.5 px-3 font-medium w-28">Came back on</th>
+                  <th className="py-2.5 px-3 font-medium min-w-[160px]">Note</th>
+                  <th className="py-2.5 px-3 font-medium min-w-[220px]">Charge</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {displayedLines
-                  .filter((item) => item.entryType !== "note")
-                  .map((item) => {
-                    const state = rowStates[item.id] || {
-                      returnedGood: 0,
-                      damaged: 0,
-                      missing: 0,
-                      damageChargeDecision: "NO_CHARGE" as IncidentChargeStatus,
-                      damageChargeAmount: 0,
-                      missingChargeDecision: "NO_CHARGE" as IncidentChargeStatus,
-                      missingChargeAmount: 0,
-                    };
-
-                    return (
-                      <tr key={item.id} className="hover:bg-slate-50/60 transition align-top">
-                        <td className="py-3 px-3">
-                          <div className="font-medium text-slate-900">{item.itemName}</div>
-                          {item.sizeSpec && <div className="text-xs text-slate-600 mt-0.5">{item.sizeSpec}</div>}
-                        </td>
-                        <td className="py-3 px-3 text-right font-medium text-slate-900 tabular-nums">{item.quantity}</td>
-                        <td
-                          className="py-3 px-3 text-right font-semibold text-emerald-700 tabular-nums"
-                          title={`Good = sent (${item.quantity}) − damaged (${state.damaged}) − missing (${state.missing}) = ${state.returnedGood}`}
-                        >
-                          {state.returnedGood}
-                        </td>
-
-                        {/* Damaged pieces */}
-                        <td className="py-2 px-3">
-                          <input
-                            type="number"
-                            min="0"
-                            max={Math.max(0, (item.quantity || 0) - (state.missing || 0))}
-                            value={state.damaged}
-                            placeholder="0"
+                {incidents.map((inc) => {
+                  const d = decisionOf(inc);
+                  const isMissing = inc.type === "MISSING";
+                  return (
+                    <tr key={inc.id} className="align-top">
+                      <td className="py-3 px-3 font-medium text-slate-900">{inc.productName || "Item"}</td>
+                      <td className="py-3 px-3">
+                        <span className={`inline-flex px-2 py-0.5 rounded border text-xs font-medium ${isMissing ? "bg-rose-50 text-rose-800 border-rose-200" : "bg-orange-50 text-orange-800 border-orange-200"}`}>
+                          {isMissing ? "Missing" : "Damaged"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-right font-medium text-slate-900 tabular-nums">{inc.quantityAffected}</td>
+                      <td className="py-3 px-3 text-slate-700">{inc.inspectionDate ? formatDate(inc.inspectionDate) : "—"}</td>
+                      <td className="py-3 px-3 text-slate-700">{inc.description || "—"}</td>
+                      <td className="py-2 px-3">
+                        <div className="space-y-1.5">
+                          <select
+                            value={d.decision}
                             disabled={isLocked}
-                            aria-label={`Damaged pieces of ${item.itemName}`}
-                            onChange={(e) => {
-                              const rawVal = Math.max(0, Number(e.target.value) || 0);
-                              const maxVal = Math.max(0, (item.quantity || 0) - (state.missing || 0));
-                              const val = Math.min(rawVal, maxVal);
-                              const updates: Partial<RowState> = { damaged: val };
-                              if (val > 0 && state.damageChargeDecision === "NO_CHARGE") {
-                                updates.damageChargeDecision = "PENDING_DECISION";
-                              } else if (val === 0 && state.damageChargeDecision === "PENDING_DECISION") {
-                                updates.damageChargeDecision = "NO_CHARGE";
-                                updates.damageChargeAmount = 0;
-                              }
-                              updateRowState(item.id, updates, false);
-                            }}
-                            onBlur={() => triggerAutoSave(true)}
-                            className={`${qtyInputCls} ${state.damaged > 0 ? "border-rose-300 text-rose-700" : "border-slate-300 text-slate-900"}`}
-                          />
-                        </td>
-
-                        {/* Missing pieces */}
-                        <td className="py-2 px-3">
-                          <input
-                            type="number"
-                            min="0"
-                            max={Math.max(0, (item.quantity || 0) - (state.damaged || 0))}
-                            value={state.missing}
-                            placeholder="0"
-                            disabled={isLocked}
-                            aria-label={`Missing pieces of ${item.itemName}`}
-                            onChange={(e) => {
-                              const rawVal = Math.max(0, Number(e.target.value) || 0);
-                              const maxVal = Math.max(0, (item.quantity || 0) - (state.damaged || 0));
-                              const val = Math.min(rawVal, maxVal);
-                              const updates: Partial<RowState> = { missing: val };
-                              if (val > 0 && state.missingChargeDecision === "NO_CHARGE") {
-                                updates.missingChargeDecision = "PENDING_DECISION";
-                              } else if (val === 0 && state.missingChargeDecision === "PENDING_DECISION") {
-                                updates.missingChargeDecision = "NO_CHARGE";
-                                updates.missingChargeAmount = 0;
-                              }
-                              updateRowState(item.id, updates, false);
-                            }}
-                            onBlur={() => triggerAutoSave(true)}
-                            className={`${qtyInputCls} ${state.missing > 0 ? "border-rose-300 text-rose-700" : "border-slate-300 text-slate-900"}`}
-                          />
-                        </td>
-
-                        {/* Damage charge decision and amount */}
-                        <td className="py-2 px-3">
-                          {state.damaged > 0 ? (
-                            <div className="space-y-1.5">
-                              <select
-                                value={state.damageChargeDecision}
+                            aria-label={`Charge for ${isMissing ? "missing" : "damaged"} ${inc.productName || "item"}`}
+                            onChange={(e) => updateDecision(inc.id, { ...d, decision: e.target.value as IncidentChargeStatus }, true)}
+                            className={`w-full h-10 rounded-lg px-2.5 text-sm font-medium border focus:outline-none focus:ring-2 focus:ring-blue-700/30 ${decisionCls(d.decision)}`}
+                          >
+                            <option value="PENDING_DECISION">Not decided yet</option>
+                            <option value="ADD_CHARGE">Charge customer</option>
+                            <option value="NO_CHARGE">No charge</option>
+                          </select>
+                          {d.decision === "ADD_CHARGE" && (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm text-slate-600">₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                inputMode="decimal"
+                                placeholder={isMissing ? "Replacement cost" : "Damage charge"}
+                                aria-label={`Charge amount for ${inc.productName || "item"}`}
+                                value={d.amount}
                                 disabled={isLocked}
-                                aria-label={`Damage charge for ${item.itemName}`}
-                                onChange={(e) => {
-                                  const dec = e.target.value as IncidentChargeStatus;
-                                  updateRowState(item.id, { damageChargeDecision: dec }, true);
-                                }}
-                                className={`w-full h-10 rounded-lg px-2.5 text-sm font-medium border focus:outline-none focus:ring-2 focus:ring-blue-700/30 ${decisionCls(state.damageChargeDecision)}`}
-                              >
-                                <option value="PENDING_DECISION">Not decided yet</option>
-                                <option value="ADD_CHARGE">Charge customer</option>
-                                <option value="NO_CHARGE">No charge</option>
-                              </select>
-
-                              {state.damageChargeDecision === "ADD_CHARGE" && (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-sm text-slate-600">₹</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                    placeholder="Damage charge"
-                                    aria-label={`Damage charge amount for ${item.itemName}`}
-                                    value={state.damageChargeAmount || ""}
-                                    disabled={isLocked}
-                                    onChange={(e) =>
-                                      updateRowState(
-                                        item.id,
-                                        { damageChargeAmount: Math.max(0, Number(e.target.value) || 0) },
-                                        false
-                                      )
-                                    }
-                                    onBlur={() => triggerAutoSave(true)}
-                                    className={`${inputCls} font-medium`}
-                                  />
-                                </div>
-                              )}
-                              {state.damageChargeDecision === "ADD_CHARGE" && !(state.damageChargeAmount > 0) && (
-                                <span className="text-xs text-amber-800 block">Type the amount. Until then this is not decided.</span>
-                              )}
-
-                              {state.damageChargeDecision === "PENDING_DECISION" && (
-                                <span className="text-xs text-amber-800 block">Choose before finishing the bill</span>
-                              )}
+                                onChange={(e) => updateDecision(inc.id, { ...d, amount: e.target.value }, false)}
+                                onBlur={() => triggerAutoSave(true)}
+                                className={`${inputCls} font-medium`}
+                              />
                             </div>
-                          ) : (
-                            <span className="text-slate-500">
-                              —<span className="sr-only">No damaged pieces</span>
-                            </span>
                           )}
-                        </td>
-
-                        {/* Missing charge decision and amount */}
-                        <td className="py-2 px-3">
-                          {state.missing > 0 ? (
-                            <div className="space-y-1.5">
-                              <select
-                                value={state.missingChargeDecision}
-                                disabled={isLocked}
-                                aria-label={`Missing charge for ${item.itemName}`}
-                                onChange={(e) => {
-                                  const dec = e.target.value as IncidentChargeStatus;
-                                  updateRowState(item.id, { missingChargeDecision: dec }, true);
-                                }}
-                                className={`w-full h-10 rounded-lg px-2.5 text-sm font-medium border focus:outline-none focus:ring-2 focus:ring-blue-700/30 ${decisionCls(state.missingChargeDecision)}`}
-                              >
-                                <option value="PENDING_DECISION">Not decided yet</option>
-                                <option value="ADD_CHARGE">Charge customer</option>
-                                <option value="NO_CHARGE">No charge</option>
-                              </select>
-
-                              {state.missingChargeDecision === "ADD_CHARGE" && (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-sm text-slate-600">₹</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                    placeholder="Replacement cost"
-                                    aria-label={`Missing charge amount for ${item.itemName}`}
-                                    value={state.missingChargeAmount || ""}
-                                    disabled={isLocked}
-                                    onChange={(e) =>
-                                      updateRowState(
-                                        item.id,
-                                        { missingChargeAmount: Math.max(0, Number(e.target.value) || 0) },
-                                        false
-                                      )
-                                    }
-                                    onBlur={() => triggerAutoSave(true)}
-                                    className={`${inputCls} font-medium`}
-                                  />
-                                </div>
-                              )}
-                              {state.missingChargeDecision === "ADD_CHARGE" && !(state.missingChargeAmount > 0) && (
-                                <span className="text-xs text-amber-800 block">Type the amount. Until then this is not decided.</span>
-                              )}
-
-                              {state.missingChargeDecision === "PENDING_DECISION" && (
-                                <span className="text-xs text-amber-800 block">Choose before finishing the bill</span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-500">
-                              —<span className="sr-only">No missing pieces</span>
-                            </span>
+                          {d.decision === "ADD_CHARGE" && !(Number(d.amount) > 0) && (
+                            <span className="text-xs text-amber-800 block">Type the amount. Until then this is not decided.</span>
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          {d.decision === "PENDING_DECISION" && !isLocked && (
+                            <span className="text-xs text-amber-800 block">Choose before finishing the bill</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </section>
       )}
 
-      {/* Extra days and late charges */}
+      {/* Extra days rent (from Change bill) and late return */}
       {(bill.additionalRentalDays || 0) > 0 || (bill.additionalRentalCharges || 0) > 0 || bill.isOverdue ? (
         <section className={cardCls}>
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
               <Clock className="w-5 h-5 text-blue-700" aria-hidden="true" />
-              Extra days and late charges
+              Extra days rent
             </h2>
             <div className="text-base font-semibold text-slate-900 tabular-nums">+{formatINR(bill.additionalRentalCharges || 0)}</div>
           </div>
@@ -2229,25 +1997,14 @@ export default function BillWorkspacePage({
               </div>
             </div>
             <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-              <div className="text-slate-600">Extra rent</div>
+              <div className="text-slate-600">Extra days rent</div>
               <div className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">{formatINR(bill.additionalRentalCharges || 0)}</div>
             </div>
           </div>
-          {bill.isOverdue && (
-            <label className="flex items-center gap-3 text-sm text-slate-800 cursor-pointer pt-3 border-t border-slate-100">
-              <input
-                type="checkbox"
-                checked={applyOverdueCharges}
-                disabled={isLocked}
-                onChange={(e) => {
-                  setApplyOverdueCharges(e.target.checked);
-                  stateRef.current.applyOverdueCharges = e.target.checked;
-                  triggerAutoSave(true);
-                }}
-                className="w-5 h-5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-              />
-              <span>Add late charges for {dayCount(bill.overdueDays || 0)}</span>
-            </label>
+          {bill.isOverdue && !isLocked && (
+            <p className="text-sm text-slate-700 pt-3 border-t border-slate-100">
+              The goods are late. To charge rent for the extra days, open More options, press Change bill and choose the new to-date.
+            </p>
           )}
         </section>
       ) : null}
@@ -2282,7 +2039,10 @@ export default function BillWorkspacePage({
               <button
                 type="button"
                 onClick={() => {
-                  if (!showPaymentPanel && paymentType === "DEPOSIT_REFUND") setPaymentType("RENTAL_PAYMENT");
+                  if (!showPaymentPanel) {
+                    setPaymentType("RENTAL_PAYMENT");
+                    setPaymentAmount(bill.balanceDue > 0 ? bill.balanceDue : 0);
+                  }
                   setShowPaymentPanel(!showPaymentPanel);
                 }}
                 className={smallBtnCls}
@@ -2408,32 +2168,46 @@ export default function BillWorkspacePage({
 
               <div>
                 <label htmlFor="pay-type" className={labelCls}>Payment for</label>
-                <select id="pay-type" value={paymentType} onChange={(e) => setPaymentType(e.target.value)} className={inputCls}>
-                  {!isLocked && (
-                    <>
-                      <option value="RENTAL_PAYMENT">Rent</option>
-                      <option value="ADVANCE">Advance</option>
-                      <option value="SECURITY_DEPOSIT">Security deposit</option>
-                      <option value="DAMAGE_SETTLEMENT">Damage charges</option>
-                    </>
-                  )}
-                  {depositHeld > 0 && <option value="DEPOSIT_REFUND">Deposit given back</option>}
-                </select>
+                {paymentType === "DEPOSIT_REFUND" ? (
+                  // Opened with "Give deposit back": nothing to choose
+                  <div id="pay-type" className={`${inputCls} flex items-center bg-slate-100`}>Deposit given back</div>
+                ) : (
+                  <select id="pay-type" value={paymentType} onChange={(e) => setPaymentType(e.target.value)} className={inputCls}>
+                    <option value="RENTAL_PAYMENT">Rent</option>
+                    <option value="ADVANCE">Advance</option>
+                    <option value="SECURITY_DEPOSIT">Security deposit</option>
+                    <option value="DAMAGE_SETTLEMENT">Damage charges</option>
+                  </select>
+                )}
+                {paymentType !== "SECURITY_DEPOSIT" && paymentType !== "DEPOSIT_REFUND" && (
+                  <p className="text-xs text-slate-500 mt-1">Balance: {formatINR(Math.max(0, bill.balanceDue))}</p>
+                )}
+                {paymentType === "DEPOSIT_REFUND" && (
+                  <p className="text-xs text-slate-500 mt-1">Deposit held: {formatINR(depositHeld)}</p>
+                )}
               </div>
 
               <div>
-                <label htmlFor="pay-method" className={labelCls}>Paid by</label>
+                <label htmlFor="pay-method" className={labelCls}>{paymentType === "DEPOSIT_REFUND" ? "Given by" : "Paid by"}</label>
                 <select id="pay-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={inputCls}>
                   <option value="CASH">Cash</option>
                   <option value="UPI">UPI</option>
-                  <option value="BANK_TRANSFER">Bank transfer / NEFT</option>
+                  <option value="BANK_TRANSFER">Bank transfer</option>
                   <option value="CHEQUE">Cheque</option>
                 </select>
               </div>
 
               <div>
                 <label htmlFor="pay-date" className={labelCls}>Date</label>
-                <input id="pay-date" type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className={inputCls} />
+                <input
+                  id="pay-date"
+                  type="date"
+                  min="2020-01-01"
+                  max={todayInIndia()}
+                  value={paymentDate}
+                  onChange={(e) => setPaymentDate(e.target.value)}
+                  className={inputCls}
+                />
               </div>
 
               <div>
@@ -2478,22 +2252,40 @@ export default function BillWorkspacePage({
               {payments.length > 0 ? (
                 payments.map((p) => {
                   const typeCode = p.type || p.paymentType || "";
-                  const statusCode = p.status || "CONFIRMED";
+                  // A taken-back payment stays in the list, struck through, and does not count in the totals
+                  const takenBack = Boolean(p.isReversed) || p.status === "REVERSED";
+                  const receiptNo = p.paymentNumber || p.receiptNumber || "";
+                  const strike = takenBack ? "line-through text-slate-400" : "";
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/60">
-                      <td className="py-2.5 px-3 tabular-nums">{p.paymentDate}</td>
-                      <td className="py-2.5 px-3 text-slate-700">{p.receiptNumber || p.referenceNumber || "—"}</td>
-                      <td className="py-2.5 px-3 text-slate-800">{PAYMENT_TYPE_LABELS[typeCode] || typeCode || "—"}</td>
-                      <td className="py-2.5 px-3 text-slate-700">{PAYMENT_METHOD_LABELS[p.paymentMethod || ""] || p.paymentMethod || "—"}</td>
-                      <td className="py-2.5 px-3 text-right font-semibold text-slate-900 tabular-nums">{formatINR(p.amount)}</td>
+                    <tr key={p.id} className={takenBack ? "bg-slate-50/60" : "hover:bg-slate-50/60"}>
+                      <td className={`py-2.5 px-3 tabular-nums ${strike}`}>{p.paymentDate ? formatDate(p.paymentDate) : "—"}</td>
+                      <td className="py-2.5 px-3 text-slate-700">
+                        <div className={strike}>{receiptNo || "—"}</div>
+                        {p.referenceNumber && <div className="text-xs text-slate-500">Ref: {p.referenceNumber}</div>}
+                      </td>
+                      <td className={`py-2.5 px-3 text-slate-800 ${strike}`}>{PAYMENT_TYPE_LABELS[typeCode] || typeCode || "—"}</td>
+                      <td className={`py-2.5 px-3 text-slate-700 ${strike}`}>{PAYMENT_METHOD_LABELS[p.paymentMethod || ""] || p.paymentMethod || "—"}</td>
+                      <td className={`py-2.5 px-3 text-right font-semibold tabular-nums ${takenBack ? "line-through text-slate-400" : "text-slate-900"}`}>
+                        {formatINR(p.amount)}
+                      </td>
                       <td className="py-2.5 px-3">
-                        <span className="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded">
-                          {PAYMENT_STATUS_LABELS[statusCode] || statusCode}
-                        </span>
+                        {takenBack ? (
+                          <span
+                            className="text-xs bg-slate-100 text-slate-700 border border-slate-300 px-2 py-0.5 rounded"
+                            title={p.reversalReason ? `Why: ${p.reversalReason}` : undefined}
+                          >
+                            Taken back
+                          </span>
+                        ) : (
+                          <span className="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded">
+                            {typeCode === "DEPOSIT_REFUND" ? "Given back" : "Received"}
+                          </span>
+                        )}
+                        {takenBack && p.reversalReason && <div className="text-xs text-slate-500 mt-0.5">{p.reversalReason}</div>}
                       </td>
                       {canTakeBack && (
                         <td className="py-2.5 px-3 text-right">
-                          {statusCode !== "REVERSED" && (
+                          {!takenBack && (
                             <button
                               type="button"
                               disabled={submitting}
@@ -2614,7 +2406,7 @@ export default function BillWorkspacePage({
                 </h2>
                 <p className="text-sm text-slate-600 mt-0.5">
                   {!isLocked
-                    ? "Change the to date, add extra days or add extra charges."
+                    ? "Customer keeps the goods longer? Choose the new to-date or type the extra days. The extra days rent is added for you."
                     : isCancelled
                     ? "A cancelled bill cannot be changed."
                     : "A finished bill cannot be changed."}
@@ -2629,7 +2421,7 @@ export default function BillWorkspacePage({
 
             {showAmendPanel && !isLocked && (
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div>
                     <label htmlFor="amend-reason" className={labelCls}>Why are you changing the bill?</label>
                     <input
@@ -2642,39 +2434,66 @@ export default function BillWorkspacePage({
                     />
                   </div>
                   <div>
-                    <label htmlFor="amend-date" className={labelCls}>New to date</label>
+                    <label htmlFor="amend-date" className={labelCls}>New to-date</label>
                     <input
                       id="amend-date"
                       type="date"
+                      min={String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10) || undefined}
                       value={amendReturnDate}
-                      onChange={(e) => setAmendReturnDate(e.target.value)}
+                      onChange={(e) => {
+                        setAmendReturnDate(e.target.value);
+                        setAmendExtraDays("");
+                      }}
                       className={inputCls}
                     />
+                    <p className="text-xs text-slate-500 mt-1">
+                      Now: {formatDate(String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10)) || "not set"}
+                    </p>
                   </div>
                   <div>
-                    <label htmlFor="amend-days" className={labelCls}>Extra days</label>
+                    <label htmlFor="amend-days" className={labelCls}>Or extra days</label>
                     <input
                       id="amend-days"
                       type="number"
                       min="0"
-                      value={amendExtraDays || ""}
-                      onChange={(e) => setAmendExtraDays(Number(e.target.value) || 0)}
+                      step="1"
+                      inputMode="numeric"
+                      value={amendExtraDays}
+                      onChange={(e) => {
+                        setAmendExtraDays(e.target.value);
+                        // The to-date follows the extra days (the server works out the same date)
+                        setAmendReturnDate(String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10));
+                      }}
                       placeholder="0"
                       className={inputCls}
                     />
                   </div>
-                  <div>
-                    <label htmlFor="amend-charges" className={labelCls}>Extra charges (₹)</label>
-                    <input
-                      id="amend-charges"
-                      type="number"
-                      min="0"
-                      value={amendExtraCharges || ""}
-                      onChange={(e) => setAmendExtraCharges(Number(e.target.value) || 0)}
-                      placeholder="0.00"
-                      className={inputCls}
-                    />
-                  </div>
+                </div>
+
+                {/* What will be added, worked out by the server before saving */}
+                <div aria-live="polite" className="text-sm">
+                  {amendPreviewLoading ? (
+                    <p className="text-slate-600">Working out the extra days rent…</p>
+                  ) : amendPreviewError ? (
+                    <p role="alert" className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800">{amendPreviewError}</p>
+                  ) : amendPreview ? (
+                    <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-slate-900 space-y-1">
+                      <div>
+                        <span className="font-semibold">Extra days rent: {formatINR(amendPreview.extraRent)}</span>{" "}
+                        <span className="text-slate-700">
+                          ({dayCount(amendPreview.extraDays)} × {formatINR(amendPreview.rentPerDay)} a day)
+                        </span>
+                        {amendPreview.extraGst > 0 && <span className="text-slate-700"> + GST {formatINR(amendPreview.extraGst)}</span>}
+                      </div>
+                      {amendPreview.newToDate && <div className="text-slate-700">New to-date: {formatDate(amendPreview.newToDate)}</div>}
+                      <div className="text-slate-700">
+                        New total: <span className="font-semibold text-slate-900">{formatINR(amendPreview.newGrandTotal)}</span> · Balance to pay:{" "}
+                        <span className="font-semibold text-slate-900">{formatINR(amendPreview.newBalanceDue)}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-slate-600">Choose a new to-date or type the extra days to see the extra days rent.</p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="amend-notes" className={labelCls}>Note (optional)</label>
@@ -2691,7 +2510,12 @@ export default function BillWorkspacePage({
                   <button type="button" onClick={() => setShowAmendPanel(false)} className={secondaryBtnCls}>
                     Cancel
                   </button>
-                  <button type="button" onClick={handleAmendBill} disabled={submitting} className={primaryBtnCls}>
+                  <button
+                    type="button"
+                    onClick={handleAmendBill}
+                    disabled={submitting || amendPreviewLoading || !amendPreview || Boolean(amendPreviewError)}
+                    className={primaryBtnCls}
+                  >
                     Save changes
                   </button>
                 </div>
@@ -2711,11 +2535,11 @@ export default function BillWorkspacePage({
                   Ready to finish? (checklist)
                 </h2>
                 <p className="text-sm text-slate-600 mt-0.5">
-                  {bill.status === "CLOSED" ? "This bill is finished." : "All three must be done before the bill can be finished."}
+                  {bill.status === "CLOSED" ? "This bill is finished." : "All four must be done before the bill can be finished."}
                 </p>
               </div>
 
-              <ul className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+              <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-sm">
                 <li className={`p-3 rounded-lg border flex items-start gap-2.5 ${isUndispatched ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"}`}>
                   {isUndispatched ? (
                     <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
@@ -2754,31 +2578,42 @@ export default function BillWorkspacePage({
 
                 <li
                   className={`p-3 rounded-lg border flex items-start gap-2.5 ${
-                    bill.balanceDue === 0
-                      ? "bg-emerald-50 border-emerald-200"
-                      : closePaymentInFull
-                      ? "bg-blue-50 border-blue-200"
-                      : "bg-amber-50 border-amber-200"
+                    bill.balanceDue <= 0.005 ? "bg-emerald-50 border-emerald-200" : "bg-amber-50 border-amber-200"
                   }`}
                 >
-                  {bill.balanceDue === 0 ? (
+                  {bill.balanceDue <= 0.005 ? (
                     <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
-                  ) : closePaymentInFull ? (
-                    <Clock className="w-5 h-5 text-blue-700 shrink-0" aria-hidden="true" />
                   ) : (
                     <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
                   )}
                   <div>
                     <div className="font-semibold text-slate-900">3. Bill paid</div>
                     <div className="text-slate-700 mt-0.5">
-                      Balance to pay: <span className="font-semibold text-slate-900">{formatINR(bill.balanceDue)}</span>
+                      Balance to pay: <span className="font-semibold text-slate-900">{formatINR(Math.max(0, bill.balanceDue))}</span>
                     </div>
                     <div className="text-xs text-slate-600 mt-0.5">
-                      {bill.balanceDue === 0
-                        ? "Fully paid."
-                        : closePaymentInFull
-                        ? `Full payment of ${formatINR(closeAmountReceived)} will be saved when you finish the bill.`
-                        : "Take the payment, or tick “Customer paid the full balance now” when finishing."}
+                      {bill.balanceDue <= 0.005 ? "Fully paid." : "Take the payment under Payments (Take payment)."}
+                    </div>
+                  </div>
+                </li>
+
+                <li
+                  className={`p-3 rounded-lg border flex items-start gap-2.5 ${
+                    depositHeld <= 0.005 ? "bg-emerald-50 border-emerald-200" : "bg-amber-50 border-amber-200"
+                  }`}
+                >
+                  {depositHeld <= 0.005 ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" aria-hidden="true" />
+                  )}
+                  <div>
+                    <div className="font-semibold text-slate-900">4. Deposit given back</div>
+                    <div className="text-slate-700 mt-0.5">
+                      Deposit held: <span className="font-semibold text-slate-900">{formatINR(depositHeld)}</span>
+                    </div>
+                    <div className="text-xs text-slate-600 mt-0.5">
+                      {depositHeld <= 0.005 ? "No deposit held." : "Give it back under Payments (Give deposit back)."}
                     </div>
                   </div>
                 </li>
@@ -2842,6 +2677,72 @@ export default function BillWorkspacePage({
           </div>
         </div>
       </details>
+
+      {/* Send goods: how many of each item go now (the rest can go on a later trip) */}
+      {showSendDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="send-goods-title"
+          className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => !submitting && setShowSendDialog(false)}
+        >
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 space-y-4 text-sm max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <h2 id="send-goods-title" className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+              <Truck className="w-5 h-5 text-blue-700" aria-hidden="true" /> Send goods
+            </h2>
+            <p className="text-slate-700">
+              Type how many pieces of each item go now. Anything not sent now can be sent later with Send goods. The stock count goes down.
+            </p>
+            <table className="w-full text-left">
+              <thead>
+                <tr className="text-slate-600 border-b border-slate-200">
+                  <th className="py-2 pr-2 font-medium">Item</th>
+                  <th className="py-2 px-2 font-medium text-right">Still to send</th>
+                  <th className="py-2 pl-2 font-medium text-right">Send now</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {toSendRows.map((r) => (
+                  <tr key={r.productId}>
+                    <td className="py-2 pr-2">
+                      <div className="font-medium text-slate-900">{r.itemName}</div>
+                      {r.sent > 0 && <div className="text-xs text-slate-500">{r.sent} of {r.ordered} already sent</div>}
+                    </td>
+                    <td className="py-2 px-2 text-right tabular-nums">{r.left}</td>
+                    <td className="py-2 pl-2 text-right">
+                      <input
+                        type="number"
+                        min="0"
+                        max={r.left}
+                        step="1"
+                        inputMode="numeric"
+                        aria-label={`Pieces of ${r.itemName} to send now`}
+                        value={sendQty[r.productId] ?? ""}
+                        disabled={r.left === 0 || submitting}
+                        onChange={(e) => setSendQty((prev) => ({ ...prev, [r.productId]: e.target.value }))}
+                        className="w-24 h-10 text-right bg-white border border-slate-300 rounded-lg px-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-700/30 focus:border-blue-700 disabled:bg-slate-50"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {sendError && (
+              <p role="alert" className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800">{sendError}</p>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <button type="button" onClick={() => setShowSendDialog(false)} disabled={submitting} className={secondaryBtnCls}>
+                Close
+              </button>
+              <button type="button" onClick={handleDispatch} disabled={submitting} className={primaryBtnCls}>
+                <Truck className="w-5 h-5" aria-hidden="true" />
+                {submitting ? "Sending…" : "Send goods"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Cancel bill dialog */}
       {showCancelDialog && (

@@ -39,10 +39,40 @@ const num = (v: unknown) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** A vendor name for matching: no case, no extra spaces ("  Sri  murugan " = "Sri Murugan"). */
+export const vendorNameKey = (name?: string | null) => String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
+
 /** Same vendor whether it was picked from the vendor list or typed by name. */
 export function vendorKey(vendorId?: string | null, vendorName?: string | null): string {
   if (vendorId) return `id:${vendorId}`;
-  return `name:${String(vendorName || "").trim().toLowerCase()}`;
+  return `name:${vendorNameKey(vendorName)}`;
+}
+
+/**
+ * Purchases and payments saved with a typed vendor name (no vendor picked) are counted under the
+ * vendor of the same name in the vendor list, so one vendor is never counted twice. An active vendor
+ * wins; a name shared by two vendors is left as it is.
+ */
+export function linkTypedVendors<T extends { vendorId?: string | null; vendorName: string }>(
+  rows: T[],
+  vendors: Array<{ id: string; name: string; isActive?: boolean }>
+): T[] {
+  const pick = (list: typeof vendors) => {
+    const byName = new Map<string, string | null>();
+    for (const v of list) {
+      const k = vendorNameKey(v.name);
+      if (k) byName.set(k, byName.has(k) ? null : v.id);
+    }
+    return byName;
+  };
+  const active = pick(vendors.filter((v) => v.isActive !== false));
+  const any = pick(vendors);
+  return rows.map((r) => {
+    if (r.vendorId) return r;
+    const k = vendorNameKey(r.vendorName);
+    const id = active.has(k) ? active.get(k) : any.get(k);
+    return id ? { ...r, vendorId: id } : r;
+  });
 }
 
 export function statusOf(total: number, paid: number): PurchasePaymentStatus {

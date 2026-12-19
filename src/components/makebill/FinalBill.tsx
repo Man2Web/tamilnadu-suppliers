@@ -1,8 +1,12 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CreditCard, Download, Printer } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CreditCard, Download, Loader2, Printer } from "lucide-react";
 import type { Bill, DamageMissingIncident } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { otherChargeLines } from "@/lib/extraCharges";
+import { useAuth } from "@/lib/auth/AuthContext";
 import { card, primaryBtn, productLines, secondaryBtn } from "./shared";
 
 const n = (v: unknown) => {
@@ -16,16 +20,26 @@ function chargeText(inc: DamageMissingIncident): { text: string; cls: string } {
   return { text: "Not decided yet", cls: "text-amber-800 font-medium" };
 }
 
-/** The finished bill: items, charges, total, paid and balance, with print and payment buttons. */
+/**
+ * The final bill: items, charges, total, paid and balance, with print and payment buttons.
+ * Money is taken on the bill page (Payments); "Finish bill" shows here once nothing is left to do.
+ */
 export default function FinalBill({
   bill,
   canPrint,
   canTakePayment,
+  canFinish = false,
+  onFinished,
 }: {
   bill: Bill;
   canPrint: boolean;
   canTakePayment: boolean;
+  canFinish?: boolean;
+  onFinished?: () => Promise<void> | void;
 }) {
+  const { fetchWithAuth } = useAuth();
+  const [finishing, setFinishing] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
   const lines = productLines(bill);
   const incidents = (bill.incidents || []).filter((i) => n(i.quantityAffected) > 0);
   const hasPending = bill.status === "RETURN_INSPECTION" || incidents.some((i) => i.chargeApprovalStatus === "PENDING_DECISION");
@@ -34,6 +48,30 @@ export default function FinalBill({
   const paid = n(bill.amountPaid) + n(bill.advancePaid) + n(bill.depositAdjustment);
   const balance = n(bill.balanceDue);
   const credit = n(bill.customerCredit);
+  const depositHeld = n(bill.securityDepositHeld);
+  const finished = ["CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
+  const goodsOut = n(bill.totalDispatched) - n(bill.totalReturnedGood) - n(bill.totalDamaged) - n(bill.totalMissing) > 0;
+  // Finish only when everything is done: goods back, charges decided, nothing to pay, no deposit held
+  const readyToFinish = !finished && !goodsOut && !hasPending && balance <= 0.005 && depositHeld <= 0.005 && n(bill.totalDispatched) > 0;
+
+  const finish = async () => {
+    setFinishError(null);
+    setFinishing(true);
+    try {
+      const res = await fetchWithAuth(`/api/bills/${bill.id}/close`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not finish the bill. Please try again.");
+      await onFinished?.();
+    } catch (e) {
+      setFinishError(e instanceof Error ? e.message : "Could not finish the bill.");
+    } finally {
+      setFinishing(false);
+    }
+  };
 
   // Rows between the items and the total; only the ones with an amount are shown.
   const charges: { label: string; amount: number }[] = [
@@ -45,7 +83,7 @@ export default function FinalBill({
     ...otherChargeLines(bill),
     { label: "Discount", amount: -n(bill.discountAmount) },
     { label: "GST", amount: n(bill.totalTax) },
-    { label: "Extra days", amount: n(bill.additionalRentalCharges) },
+    { label: "Extra days rent", amount: n(bill.additionalRentalCharges) },
     { label: "Late fee", amount: n(bill.lateFeeCharges) },
     { label: "Damage charges", amount: n(bill.approvedDamageCharges) },
     { label: "Missing items charges", amount: n(bill.approvedMissingCharges) },
@@ -54,8 +92,11 @@ export default function FinalBill({
   if (Math.abs(roundOff) >= 0.01 && Math.abs(roundOff) < 1) charges.push({ label: "Round off", amount: roundOff });
 
   const showPayment = canTakePayment && balance > 0;
+  const showDepositBack = canTakePayment && depositHeld > 0 && !finished;
+  const showFinish = canFinish && readyToFinish;
   const paymentIsMain = showPayment && !hasPending;
-  const printIsMain = !hasPending && !paymentIsMain;
+  const depositIsMain = !paymentIsMain && showDepositBack && !hasPending;
+  const printIsMain = !hasPending && !paymentIsMain && !depositIsMain && !showFinish;
 
   return (
     <section className={card} aria-labelledby="final-bill-title">
@@ -63,8 +104,10 @@ export default function FinalBill({
         Final bill
       </h2>
       <p className="text-sm text-slate-600 mt-0.5">
-        {["CLOSED", "SETTLED", "PAID"].includes(String(bill.status))
+        {finished
           ? "This bill is finished."
+          : readyToFinish
+          ? "All goods are back and everything is paid. Press Finish bill."
           : "All goods are back. Check the amounts, print the bill and take payment."}
       </p>
 
@@ -75,7 +118,7 @@ export default function FinalBill({
             Charges for damaged or missing items are not decided yet. Decide them on the bill page first. The total below
             may change.
           </p>
-          <Link href={`/bills/${bill.id}`} className={primaryBtn}>
+          <Link href={`/bills/${bill.id}#damage`} className={primaryBtn}>
             Decide charges
           </Link>
         </div>
@@ -182,14 +225,21 @@ export default function FinalBill({
               Customer has paid <span className="tabular-nums font-medium">{formatINR(credit)}</span> more than the total.
             </p>
           )}
-          {n(bill.securityDepositHeld) > 0 && (
+          {depositHeld > 0 && (
             <p className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900">
-              Security deposit held: <span className="tabular-nums font-medium">{formatINR(n(bill.securityDepositHeld))}</span>. Give it back
-              to the customer. It is not part of the bill.
+              Security deposit held: <span className="tabular-nums font-medium">{formatINR(depositHeld)}</span>. Give it back
+              to the customer before you finish the bill. It is not part of the bill.
             </p>
           )}
         </dl>
       </div>
+
+      {finishError && (
+        <div role="alert" className="mt-4 p-3 bg-rose-50 border border-rose-200 rounded-lg text-sm text-rose-800 flex items-start gap-2">
+          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" strokeWidth={1.75} />
+          <span>{finishError}</span>
+        </div>
+      )}
 
       {/* Actions */}
       <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap justify-end gap-3">
@@ -214,10 +264,26 @@ export default function FinalBill({
           </a>
         )}
         {showPayment && (
-          <Link href={`/finance/payments?bill=${bill.id}`} className={paymentIsMain ? primaryBtn : secondaryBtn}>
+          <Link href={`/bills/${bill.id}#payments`} className={paymentIsMain ? primaryBtn : secondaryBtn}>
             <CreditCard className="w-5 h-5" strokeWidth={1.75} />
             Take payment
           </Link>
+        )}
+        {showDepositBack && (
+          <Link href={`/bills/${bill.id}#payments`} className={depositIsMain ? primaryBtn : secondaryBtn}>
+            <CreditCard className="w-5 h-5" strokeWidth={1.75} />
+            Give deposit back
+          </Link>
+        )}
+        {showFinish && (
+          <button type="button" onClick={finish} disabled={finishing} className={primaryBtn}>
+            {finishing ? (
+              <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />
+            ) : (
+              <CheckCircle2 className="w-5 h-5" strokeWidth={1.75} />
+            )}
+            {finishing ? "Finishing…" : "Finish bill"}
+          </button>
         )}
       </div>
     </section>

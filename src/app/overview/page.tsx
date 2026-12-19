@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useAuth } from "@/lib/auth/AuthContext";
 import { ArrowRight, RefreshCw } from "lucide-react";
 
 // ============================================================================
@@ -283,6 +284,8 @@ function ActivityChart({ days }: { days: Summary["charts"]["rentalActivityOverTi
 // ---------------------------------------------------------------------------
 
 export default function OverviewPage() {
+  const { hasPermission } = useAuth();
+  const canSeeStock = hasPermission("products:view") || hasPermission("inventory:availability");
   const [data, setData] = useState<Summary>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -352,11 +355,11 @@ export default function OverviewPage() {
       {/* Key figures */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         <Stat label="Bills out on rent" value={s.activeRentalBills} caption="Goods at customer sites" href="/bills" />
-        <Stat label="Units on rent" value={s.productsAwaitingReturn} caption="To come back to the depot" href="/inventory/products" />
+        <Stat label="Units on rent" value={s.productsAwaitingReturn} caption="To come back to the godown" href="/bills" />
         <Stat label="Overdue returns" value={s.overdueRentals} caption="Past the return date" href="/bills" alert />
         <Stat label="Open quotations" value={s.quotationsAwaitingCustomerResponse} caption="Waiting for the customer" href="/quotations" />
-        <Stat label="Awaiting inspection" value={s.returnsAwaitingInspection} caption="Returned, not yet checked" href="/operations/returns" />
-        <Stat label="Bills with balance due" value={s.billsAwaitingPaymentOrClosure} caption={`${rupees(pay.outstanding)} to collect`} href="/bills/pending" />
+        <Stat label="Damage check" value={s.returnsAwaitingInspection} caption="Back, damage not decided yet" href="/bills" />
+        <Stat label="Money to collect" value={s.billsAwaitingPaymentOrClosure} caption={`${rupees(pay.outstanding)} on these bills`} href="/bills/pending" />
       </div>
 
       {/* Activity + money */}
@@ -382,7 +385,7 @@ export default function OverviewPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Payments" meta={`Across ${plural(billed, "bill")}`} href="/bills/pending" linkLabel="Pending bills" />
+          <CardHeader title="Payments" meta={`Across ${plural(billed, "bill")}`} href="/bills/pending" linkLabel="Money to collect" />
           <div className="px-5 pb-5 space-y-5">
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -390,7 +393,7 @@ export default function OverviewPage() {
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{rupees(pay.collected)}</div>
               </div>
               <div>
-                <div className="text-sm text-slate-600">Outstanding</div>
+                <div className="text-sm text-slate-600">Money to collect</div>
                 <div className={`mt-1 text-2xl font-semibold tabular-nums ${pay.outstanding > 0 ? "text-rose-700" : "text-slate-900"}`}>
                   {rupees(pay.outstanding)}
                 </div>
@@ -434,10 +437,10 @@ export default function OverviewPage() {
           <BarList
             total={stageTotal}
             rows={[
-              { label: "Booked, not dispatched", value: c.billStages.booked },
-              { label: "Out on rent", value: c.billStages.onRent, accent: true },
-              { label: "Return inspection", value: c.billStages.inspection },
-              { label: "Pending settlement", value: c.billStages.settlement },
+              { label: "Booked", value: c.billStages.booked },
+              { label: "Goods out", value: c.billStages.onRent, accent: true },
+              { label: "Damage check", value: c.billStages.inspection },
+              { label: "Goods back", value: c.billStages.settlement },
               { label: "Finished", value: c.billStages.finished },
             ]}
           />
@@ -447,20 +450,20 @@ export default function OverviewPage() {
           <BarList
             total={quoteTotal}
             rows={[
-              { label: "Draft", value: c.quotationWorkflow.draft },
-              { label: "Sent, awaiting reply", value: c.quotationWorkflow.sent, accent: true },
-              { label: "Accepted", value: c.quotationWorkflow.accepted },
-              { label: "Converted to bill", value: c.quotationWorkflow.converted },
-              { label: "Rejected or expired", value: c.quotationWorkflow.rejected },
+              { label: "Not sent yet", value: c.quotationWorkflow.draft },
+              { label: "Sent – waiting for OK", value: c.quotationWorkflow.sent, accent: true },
+              { label: "Customer OK'd", value: c.quotationWorkflow.accepted },
+              { label: "Bill made", value: c.quotationWorkflow.converted },
+              { label: "Customer said no / expired", value: c.quotationWorkflow.rejected },
             ]}
           />
         </Card>
         <Card>
-          <CardHeader title="Stock" meta={`${count(c.stockCondition.owned)} units owned`} href="/inventory/products" linkLabel="Products and stock" />
+          <CardHeader title="Stock" meta={`${count(c.stockCondition.owned)} units owned`} href={canSeeStock ? "/inventory/products" : undefined} linkLabel="Products and stock" />
           <BarList
             total={c.stockCondition.owned}
             rows={[
-              { label: "Available", value: c.stockCondition.available },
+              { label: "In godown", value: c.stockCondition.available },
               { label: "On rent", value: c.stockCondition.onRent, accent: true },
               { label: "Damaged", value: c.stockCondition.damaged, warn: true },
               { label: "Missing", value: c.stockCondition.missing, warn: true },
@@ -495,7 +498,7 @@ export default function OverviewPage() {
           </Card>
 
           <Card>
-            <CardHeader title="Due back soon" meta={plural(s.activeRentalBills, "bill") + " on rent"} href="/operations/returns" linkLabel="Returns" />
+            <CardHeader title="Due back soon" meta={plural(s.activeRentalBills, "bill") + " on rent"} href="/bills" linkLabel="Bills" />
             {a.productsAwaitingReturn.length === 0 ? (
               <Empty>No bills are out on rent right now.</Empty>
             ) : (
@@ -541,7 +544,7 @@ export default function OverviewPage() {
 
           <Card>
             <CardHeader
-              title="Balance due"
+              title="Money to collect"
               meta={`${rupees(pay.outstanding)} on ${plural(s.billsAwaitingPaymentOrClosure, "bill")}`}
               href="/bills/pending"
               linkLabel="Pending bills"

@@ -4,13 +4,13 @@ import type { Bill, BillItem, DocumentLine } from "@/lib/types";
 
 // Same words as the rest of the app (see the bill list filters).
 const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Draft",
+  DRAFT: "Booked",
   ISSUED: "Booked",
   ACTIVE: "Booked",
   OUT_ON_RENT: "Goods out",
   PARTIALLY_RETURNED: "Part returned",
   RETURN_INSPECTION: "Damage check",
-  PENDING_SETTLEMENT: "Waiting for payment",
+  PENDING_SETTLEMENT: "Goods back",
   CLOSED: "Finished",
   SETTLED: "Finished",
   PAID: "Finished",
@@ -63,12 +63,17 @@ export function formatDate(value?: string | null): string {
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** Today's date in the shop's own time zone, as YYYY-MM-DD. */
+/** Today's date in India (the shop's time zone, whatever the computer's clock is set to), as YYYY-MM-DD. */
 export function todayISO(): string {
-  const d = new Date();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+}
+
+/** The India date a timestamp falls on, as YYYY-MM-DD ("" when there is none). */
+export function indiaDateOf(value?: string | null): string {
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const t = Date.parse(value);
+  return Number.isFinite(t) ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(t)) : "";
 }
 
 /** The fields this screen needs from a bill line (both bill items and document lines have them). */

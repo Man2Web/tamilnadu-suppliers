@@ -97,11 +97,6 @@ export const PERMISSION_MODULES: PermissionModule[] = [
         description: "Modify existing product details, rental prices, and replacement costs",
       },
       {
-        id: "categories:manage",
-        label: "Manage Categories",
-        description: "Create and organize product categories",
-      },
-      {
         id: "inventory:availability",
         label: "View Stock Availability",
         description: "Check live stock availability: owned, rented, damaged, and available",
@@ -205,28 +200,52 @@ export const PERMISSION_MODULES: PermissionModule[] = [
     ],
   },
   {
+    // Companies and user accounts are changed by the Super Admin only, so they have no tick here.
     id: "administration",
-    name: "Company and User Administration",
-    description: "Issuing company configurations, user account access, and permissions",
+    name: "Settings",
+    description: "Financial years used in bill numbers",
     permissions: [
       {
         id: "companies:manage",
-        label: "Manage Companies",
-        description: "Add, edit, activate, deactivate, or delete issuing companies (Super Admin)",
-      },
-      {
-        id: "users:manage",
-        label: "Manage User Accounts",
-        description: "Create, edit, activate, deactivate, and reset user accounts (Super Admin)",
-      },
-      {
-        id: "permissions:assign",
-        label: "Assign Permissions",
-        description: "Assign or modify granular permissions for user accounts (Super Admin)",
+        label: "Add or delete financial years",
+        description: "Add or delete a financial year (bill numbers restart every 1 April)",
       },
     ],
   },
 ];
+
+/** Plain names for permissions that have no tick any more (older accounts may still have them saved). */
+const OLD_PERMISSION_LABELS: Record<string, string> = {
+  "categories:manage": "Edit Products",
+  "users:manage": "Accounts (Super Admin only)",
+  "permissions:assign": "Accounts (Super Admin only)",
+  "products:read": "View Products",
+  "products:write": "Add Products",
+  "products:override_price": "Change item rates on bills",
+  "customers:manage": "Edit Customers",
+  "quotations:finalize": "Make bills from quotations",
+  "quotations:convert": "Make bills from quotations",
+  "quotations:share": "Share quotations",
+  "bills:finalize": "Close Rental Bills",
+  "dispatch:manage": "Send goods (gate pass)",
+  "returns:record": "Process Returns",
+  "stock:adjust": "Change stock",
+  "reports:view": "View reports",
+};
+
+/** The plain name of a permission (never the raw code) for screens like My Account and the users list. */
+export function permissionLabel(id: string): string {
+  for (const m of PERMISSION_MODULES) {
+    const found = m.permissions.find((p) => p.id === id);
+    if (found) return found.label;
+  }
+  return OLD_PERMISSION_LABELS[id] || id.replace(/[:_]/g, " ");
+}
+
+/** Plain names of a list of permissions, without repeats. */
+export function permissionLabels(ids: readonly string[] | null | undefined): string[] {
+  return Array.from(new Set((ids || []).map(permissionLabel)));
+}
 
 // All distinct permissions flattened
 export const ALL_PERMISSIONS: ModulePermissionId[] = PERMISSION_MODULES.flatMap((m) =>
@@ -239,7 +258,6 @@ export const ADMIN_PRESET_PERMISSIONS: ModulePermissionId[] = [
   "products:view",
   "products:create",
   "products:edit",
-  "categories:manage",
   "inventory:availability",
   "customers:view",
   "customers:create",
@@ -262,6 +280,8 @@ export const BILLING_PRESET_PERMISSIONS: ModulePermissionId[] = [
   "dashboard:view",
   "customers:view",
   "customers:create",
+  // so counter staff can fix a typo in a customer's phone or address
+  "customers:edit",
   "quotations:view",
   "quotations:create",
   "quotations:pdf",

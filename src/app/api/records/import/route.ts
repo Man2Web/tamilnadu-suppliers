@@ -19,8 +19,16 @@ import { executeImport } from "@/lib/excel/records-import-executor";
 
 export const dynamic = "force-dynamic";
 
+/** Import old records is for the owner / admin: it needs both "change products" and "make bills". */
+async function importGuard(req: Request) {
+  return (
+    (await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.recordsImport])) ||
+    (await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.recordsImportAlso]))
+  );
+}
+
 export async function GET(req: Request) {
-  const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.recordsImport]);
+  const denied = await importGuard(req);
   if (denied) return denied;
   const body = buildImportTemplate();
   return new NextResponse(new Uint8Array(body), {
@@ -52,13 +60,19 @@ async function buildContext(defaultCompanyId?: string): Promise<ImportContext> {
     defaultCompanyId: defaultCompanyId || undefined,
     existingCustomers: customers.map((c) => ({ id: c.id, name: c.name, mobile: c.mobile })),
     existingBillNumbers: bills.map((b) => b.billNumber),
-    existingProducts: products.map((p) => ({ id: p.id, name: p.name, categoryName: p.categoryName })),
+    existingProducts: products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      sizeSpec: p.sizeSpec,
+      categoryName: p.categoryName,
+      isActive: p.isActive !== false,
+    })),
     categories: categories.map((c) => ({ id: c.id, name: c.name })),
   };
 }
 
 export async function POST(req: Request) {
-  const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.recordsImport]);
+  const denied = await importGuard(req);
   if (denied) return denied;
 
   try {

@@ -162,12 +162,12 @@ export default function CustomersPage() {
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <Lock className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-semibold text-amber-900">Access Denied: Customer Master Access Restricted</h2>
+          <h2 className="text-xl font-semibold text-amber-900">You cannot see customers</h2>
           <p className="text-sm text-amber-800 max-w-lg mx-auto">
             Your current account (<strong>{currentUser?.name || "User"}</strong>, role: {currentUser?.role || "GUEST"}) does not have the <strong>View Customers</strong> permission.
           </p>
           <p className="text-xs text-amber-700 font-medium">
-            Contact the Super Administrator or switch accounts to view customers.
+            Ask the owner to give you access.
           </p>
         </div>
       </div>
@@ -181,10 +181,10 @@ export default function CustomersPage() {
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 flex items-center gap-2.5">
             <Users className="w-6 h-6 text-blue-600" />
-            Customer Master & Ledger Directory
+            Customers
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Manage customer directories, addresses, GSTIN credentials, transaction volume, and outstanding balances.
+            Each customer&apos;s phone, address, GST no., number of bills and money still to collect.
           </p>
         </div>
 
@@ -234,7 +234,7 @@ export default function CustomersPage() {
           <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search by customer name, phone number, email, or GSTIN..."
+            placeholder="Search by name, phone, email or GST no."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
@@ -248,9 +248,9 @@ export default function CustomersPage() {
             onChange={(e) => setFilterType(e.target.value as any)}
             className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
           >
-            <option value="ALL">All Customers ({customers.length})</option>
-            <option value="COMMERCIAL">Commercial (GST Registered)</option>
-            <option value="DIRECT">Direct / Retail (Non-GST)</option>
+            <option value="ALL">All customers ({customers.length})</option>
+            <option value="COMMERCIAL">With GST no.</option>
+            <option value="DIRECT">Without GST no.</option>
           </select>
         </div>
       </div>
@@ -302,7 +302,7 @@ export default function CustomersPage() {
                         : "bg-blue-50 text-blue-700 border border-blue-200"
                     }`}
                   >
-                    {c.customerType || (c.gstin ? "Commercial (GST)" : "Direct / Retail")}
+                    {c.customerType || (c.gstin ? "With GST no." : "Without GST no.")}
                   </span>
                 </div>
 
@@ -322,7 +322,7 @@ export default function CustomersPage() {
                   )}
                   {c.gstin ? (
                     <div className="sm:col-span-2 text-xs font-mono text-emerald-700 font-semibold bg-emerald-50 px-2 py-1 rounded border border-emerald-200">
-                      GSTIN: {c.gstin}
+                      GST no.: {c.gstin}
                     </div>
                   ) : null}
                 </div>
@@ -342,7 +342,7 @@ export default function CustomersPage() {
                     <span className="font-semibold text-slate-800">{c.totalBills ?? 0}</span>
                   </div>
                   <div className="text-right">
-                    <span className="text-2xs font-semibold text-slate-500 block">Outstanding Balance</span>
+                    <span className="text-2xs font-semibold text-slate-500 block">Money to collect</span>
                     <span
                       className={`font-semibold ${
                         (c.outstandingBalance || 0) > 0 ? "text-amber-600 font-mono" : "text-emerald-600"
@@ -384,13 +384,13 @@ export default function CustomersPage() {
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold text-2xs">
                   <th className="py-3 px-4">Customer Name</th>
-                  <th className="py-3 px-4">Phone Number</th>
+                  <th className="py-3 px-4">Phone</th>
                   <th className="py-3 px-4">Email</th>
-                  <th className="py-3 px-4">Customer Type</th>
-                  <th className="py-3 px-4">GSTIN</th>
+                  <th className="py-3 px-4">Type</th>
+                  <th className="py-3 px-4">GST no.</th>
                   <th className="py-3 px-4">Address</th>
                   <th className="py-3 px-4 text-center">Total Bills</th>
-                  <th className="py-3 px-4 text-right">Outstanding Balance</th>
+                  <th className="py-3 px-4 text-right">Money to collect</th>
                   <th className="py-3 px-4 text-center">Status</th>
                   <th className="py-3 px-4 text-center">Actions</th>
                 </tr>
@@ -418,7 +418,7 @@ export default function CustomersPage() {
                             : "bg-blue-100 text-blue-700"
                         }`}
                       >
-                        {c.customerType || (c.gstin ? "Commercial" : "Direct / Retail")}
+                        {c.customerType || (c.gstin ? "With GST no." : "Without GST no.")}
                       </span>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs font-medium text-slate-700 whitespace-nowrap">
@@ -507,7 +507,7 @@ export default function CustomersPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">{viewingCustomer.name}</h3>
-                <p className="text-xs text-slate-500 font-medium">Customer Profile & Summary</p>
+                <p className="text-xs text-slate-500 font-medium">Customer details</p>
               </div>
               <button
                 onClick={() => setViewingCustomer(null)}
@@ -524,11 +524,11 @@ export default function CustomersPage() {
                   <span className="font-semibold text-slate-800">{viewingCustomer.contactPerson || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-2xs font-semibold text-slate-500 block">Customer Type</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">Type</span>
                   <span className="font-semibold text-slate-800">{viewingCustomer.customerType}</span>
                 </div>
                 <div>
-                  <span className="text-2xs font-semibold text-slate-500 block">Mobile Phone</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">Phone</span>
                   <span className="font-semibold text-slate-800">{viewingCustomer.mobile}</span>
                 </div>
                 <div>
@@ -540,7 +540,7 @@ export default function CustomersPage() {
                   <span className="font-semibold text-slate-800">{viewingCustomer.email || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-2xs font-semibold text-slate-500 block">GSTIN</span>
+                  <span className="text-2xs font-semibold text-slate-500 block">GST no.</span>
                   <span className="font-mono font-semibold text-slate-800">{viewingCustomer.gstin || "—"}</span>
                 </div>
               </div>
@@ -554,11 +554,11 @@ export default function CustomersPage() {
 
               <div className="grid grid-cols-2 gap-3 p-3 bg-blue-50/50 rounded-xl border border-blue-100">
                 <div>
-                  <span className="text-2xs font-semibold text-blue-600 block">Total Bills Recorded</span>
+                  <span className="text-2xs font-semibold text-blue-600 block">Bills</span>
                   <span className="text-lg font-semibold text-slate-900">{viewingCustomer.totalBills ?? 0}</span>
                 </div>
                 <div>
-                  <span className="text-2xs font-semibold text-blue-600 block">Net Outstanding Balance</span>
+                  <span className="text-2xs font-semibold text-blue-600 block">Money to collect</span>
                   <span className="text-lg font-mono font-semibold text-amber-700">
                     ₹{(viewingCustomer.outstandingBalance || 0).toLocaleString("en-IN")}
                   </span>
@@ -621,7 +621,7 @@ export default function CustomersPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Mobile Phone *</label>
+                  <label className="block text-slate-700 font-semibold mb-1">Phone *</label>
                   <input
                     type="text"
                     value={editingCustomer.mobile}
@@ -652,7 +652,7 @@ export default function CustomersPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">GSTIN (Optional)</label>
+                  <label className="block text-slate-700 font-semibold mb-1">GST no. (if any)</label>
                   <input
                     type="text"
                     value={editingCustomer.gstin || ""}
@@ -710,7 +710,7 @@ export default function CustomersPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <Plus className="w-5 h-5 text-blue-600" />
-                Add New Customer Master
+                Add customer
               </h3>
               <button
                 onClick={() => setShowAddCustomer(false)}
@@ -735,12 +735,12 @@ export default function CustomersPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Mobile Number *</label>
+                  <label className="block text-slate-700 font-semibold mb-1">Phone *</label>
                   <input
                     type="text"
                     value={customerForm.mobile}
                     onChange={(e) => setCustomerForm({ ...customerForm, mobile: e.target.value })}
-                    placeholder="10-digit mobile number"
+                    placeholder="10-digit mobile"
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                     required
                   />
@@ -769,7 +769,7 @@ export default function CustomersPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">GSTIN (Optional)</label>
+                  <label className="block text-slate-700 font-semibold mb-1">GST no. (if any)</label>
                   <input
                     type="text"
                     value={customerForm.gstin}

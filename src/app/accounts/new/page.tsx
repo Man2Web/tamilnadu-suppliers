@@ -90,10 +90,10 @@ export default function NewAccountPage() {
       return;
     }
     if (!email.trim() && !username.trim()) {
-      setError("Email or Username is required.");
+      setError("Type an email or a username.");
       return;
     }
-    if (!password || password.length < 6) {
+    if (!password || password.trim().length < 6) {
       setError("Password must be at least 6 characters.");
       return;
     }
@@ -135,15 +135,15 @@ export default function NewAccountPage() {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
-          <h2 className="text-lg font-semibold text-amber-900">Access Restricted</h2>
+          <h2 className="text-lg font-semibold text-amber-900">Only the owner can add users</h2>
           <p className="text-sm text-amber-700 mt-2">
-            Super Administrator authorization is required to create new user accounts and assign permissions.
+            New accounts are made by the Super Admin.
           </p>
           <Link
             href="/admin/users"
             className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-slate-800 text-white rounded-lg text-xs font-semibold"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Account Management
+            <ArrowLeft className="w-4 h-4" /> Back to Users
           </Link>
         </div>
       </div>
@@ -164,10 +164,10 @@ export default function NewAccountPage() {
           <div>
             <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <UserCog className="w-6 h-6 text-blue-600" />
-              Create User Account
+              Add user
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Set up employee login credentials, assign system role, and configure granular permissions.
+              Name, how they sign in, and what they can do.
             </p>
           </div>
         </div>
@@ -195,7 +195,7 @@ export default function NewAccountPage() {
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
-            1. Account Identity & Credentials
+            1. Name and sign-in
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -223,10 +223,9 @@ export default function NewAccountPage() {
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Login Email Address *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Email (or leave blank and use Username)</label>
               <input
                 type="email"
-                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="e.g. ramesh@tamilnadusuppliers.com"
@@ -305,8 +304,8 @@ export default function NewAccountPage() {
                 onChange={(e) => setStatus(e.target.value as "ACTIVE" | "INACTIVE")}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="ACTIVE">Active (Can log in immediately)</option>
-                <option value="INACTIVE">Inactive (Login blocked)</option>
+                <option value="ACTIVE">Active (can sign in now)</option>
+                <option value="INACTIVE">Switched off (cannot sign in)</option>
               </select>
             </div>
           </div>
@@ -318,10 +317,10 @@ export default function NewAccountPage() {
             <div>
               <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-blue-600" />
-                2. Granular Module Permissions ({selectedPermissions.length} selected)
+                2. What this person can do ({selectedPermissions.length} ticked)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Quick-select standard presets or customize checkboxes per module.
+                Pick a ready set, or tick each thing.
               </p>
             </div>
 

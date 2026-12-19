@@ -128,15 +128,16 @@ function PaymentsMadeScreen() {
     [data]
   );
 
-  // Opened from the sidebar "+" or a purchase's "Pay" button.
+  // Opened from the sidebar "+", a purchase's "Pay" button, or the Expenses warning (?vendor=<key>).
   const wantNew = params.get("new");
   const wantPurchase = params.get("purchase");
+  const wantVendor = params.get("vendor");
   useEffect(() => {
-    if (!data || (!wantNew && !wantPurchase)) return;
+    if (!data || (!wantNew && !wantPurchase && !wantVendor)) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    openFor({ purchaseId: wantPurchase || undefined }, data);
+    openFor({ purchaseId: wantPurchase || undefined, vendor: wantVendor || undefined }, data);
     router.replace("/purchases/payments");
-  }, [data, wantNew, wantPurchase, openFor, router]);
+  }, [data, wantNew, wantPurchase, wantVendor, openFor, router]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
 
@@ -316,7 +317,7 @@ function PaymentsMadeScreen() {
                     <th className="py-3 px-4 font-medium">Date</th>
                     <th className="py-3 px-4 font-medium">Vendor</th>
                     <th className="py-3 px-4 font-medium">For</th>
-                    <th className="py-3 px-4 font-medium">Paid through</th>
+                    <th className="py-3 px-4 font-medium">Paid by</th>
                     <th className="py-3 px-4 font-medium">Ref. no.</th>
                     <th className="py-3 px-4 font-medium text-right">Amount</th>
                     <th className="py-3 px-4" />
@@ -448,7 +449,7 @@ function PaymentsMadeScreen() {
               <input id="vp-date" type="date" value={form.paymentDate} max={todayInIndia()} onChange={(e) => set("paymentDate", e.target.value)} className={fieldCls} />
             </div>
             <div className="sm:col-span-2">
-              <span className={labelCls}>Paid through</span>
+              <span className={labelCls}>Paid by</span>
               <PaidThroughPicker name="vp-paid-through" value={form.paidThrough} onChange={(v) => set("paidThrough", v)} />
             </div>
             <div>

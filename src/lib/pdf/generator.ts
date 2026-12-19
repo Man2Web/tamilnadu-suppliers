@@ -614,7 +614,7 @@ export function generateBillPDF(bill: Bill): jsPDF {
   if (extraRent > 0) {
     const days = Number(bill.additionalRentalDays) || 0;
     const dayText = days > 0 ? ` (${days} extra day${days === 1 ? "" : "s"})` : "";
-    charges.push({ label: `Add : Extra rent${dayText}`, amount: extraRent, bold: true });
+    charges.push({ label: `Add : Extra days rent${dayText}`, amount: extraRent, bold: true });
   }
   if (lateFee > 0) charges.push({ label: "Add : Late return fee", amount: lateFee, bold: true });
   const gstRate = billTaxRatePercent(bill);

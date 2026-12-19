@@ -8,7 +8,9 @@ import type { FinancialYear } from "@/lib/types/modules";
 import { formatINR } from "@/lib/calculations/financial";
 
 const FINISHED = ["CLOSED", "SETTLED", "PAID"];
-const STATUS_LABEL: Record<string, string> = { CLOSED: "Finished", SETTLED: "Finished", PAID: "Paid in full" };
+// Every finished bill is just "Finished" (the money column shows what is still unpaid, if anything)
+const STATUS_LABEL: Record<string, string> = { CLOSED: "Finished", SETTLED: "Finished", PAID: "Finished" };
+const todayIndia = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
 export default function FinishedBillsPage() {
   const [bills, setBills] = useState<Bill[] | null>(null);
@@ -120,7 +122,8 @@ export default function FinishedBillsPage() {
             {years.map((y) => (
               <option key={y.id} value={y.id}>
                 {y.label}
-                {y.isActive ? " (current)" : ""}
+                {/* The year that has today's date in it */}
+                {todayIndia >= String(y.startDate).slice(0, 10) && todayIndia <= String(y.endDate).slice(0, 10) ? " (this year)" : ""}
               </option>
             ))}
           </select>

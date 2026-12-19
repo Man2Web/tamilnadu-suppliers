@@ -25,16 +25,19 @@ const CASES: Case[] = [
   { name: "admin/notifications GET", load: () => import("../../src/app/api/admin/notifications/route") as any, method: "GET", url: "/api/admin/notifications", allowed: SUPER },
   { name: "companies POST", load: () => import("../../src/app/api/companies/route") as any, method: "POST", url: "/api/companies", body: { name: "x" }, allowed: SUPER },
   { name: "companies/[id] DELETE", load: () => import("../../src/app/api/companies/[id]/route") as any, method: "DELETE", url: "/api/companies/c1", params: { id: "c1" }, allowed: SUPER },
-  { name: "companies/[id] PATCH", load: () => import("../../src/app/api/companies/[id]/route") as any, method: "PATCH", url: "/api/companies/c1", params: { id: "c1" }, body: { isActive: false }, allowed: SUPER },
   { name: "companies/[id] PUT", load: () => import("../../src/app/api/companies/[id]/route") as any, method: "PUT", url: "/api/companies/c1", params: { id: "c1" }, body: {}, allowed: SUPER },
   { name: "users GET", load: () => import("../../src/app/api/users/route") as any, method: "GET", url: "/api/users", allowed: SUPER },
   { name: "users POST", load: () => import("../../src/app/api/users/route") as any, method: "POST", url: "/api/users", body: {}, allowed: SUPER },
   { name: "products GET", load: () => import("../../src/app/api/products/route") as any, method: "GET", url: "/api/products", allowed: SUPER_ADMIN_BILLING },
   { name: "products POST", load: () => import("../../src/app/api/products/route") as any, method: "POST", url: "/api/products", body: { name: "p" }, allowed: ["u-super", "u-admin"] },
-  { name: "products/import POST", load: () => import("../../src/app/api/products/import/route") as any, method: "POST", url: "/api/products/import", allowed: ["u-super", "u-admin"] },
+  // Import old records adds bills, customers and items and changes stock: owner / admin only
+  { name: "records/import POST", load: () => import("../../src/app/api/records/import/route") as any, method: "POST", url: "/api/records/import", allowed: ["u-super", "u-admin"] },
+  { name: "categories GET", load: () => import("../../src/app/api/categories/route") as any, method: "GET", url: "/api/categories", allowed: SUPER_ADMIN_BILLING },
+  { name: "categories POST", load: () => import("../../src/app/api/categories/route") as any, method: "POST", url: "/api/categories", body: { name: "x" }, allowed: ["u-super", "u-admin"] },
   { name: "customers GET", load: () => import("../../src/app/api/customers/route") as any, method: "GET", url: "/api/customers", allowed: SUPER_ADMIN_BILLING },
   { name: "customers POST", load: () => import("../../src/app/api/customers/route") as any, method: "POST", url: "/api/customers", body: { name: "a", mobile: "1" }, allowed: SUPER_ADMIN_BILLING },
-  { name: "customers/[id] PUT", load: () => import("../../src/app/api/customers/[id]/route") as any, method: "PUT", url: "/api/customers/c1", params: { id: "c1" }, body: {}, allowed: ["u-super", "u-admin"] },
+  // BILLING has customers:edit so counter staff can fix a customer's phone or address
+  { name: "customers/[id] PUT", load: () => import("../../src/app/api/customers/[id]/route") as any, method: "PUT", url: "/api/customers/c1", params: { id: "c1" }, body: {}, allowed: SUPER_ADMIN_BILLING },
   { name: "quotations GET", load: () => import("../../src/app/api/quotations/route") as any, method: "GET", url: "/api/quotations", allowed: SUPER_ADMIN_BILLING },
   { name: "quotations POST", load: () => import("../../src/app/api/quotations/route") as any, method: "POST", url: "/api/quotations", body: {}, allowed: SUPER_ADMIN_BILLING },
   { name: "quotations/[id]/convert POST", load: () => import("../../src/app/api/quotations/[id]/convert/route") as any, method: "POST", url: "/api/quotations/q1/convert", params: { id: "q1" }, body: {}, allowed: SUPER_ADMIN_BILLING },
@@ -46,9 +49,11 @@ const CASES: Case[] = [
   { name: "bills/[id]/returns POST", load: () => import("../../src/app/api/bills/[id]/returns/route") as any, method: "POST", url: "/api/bills/b1/returns", params: { id: "b1" }, body: {}, allowed: SUPER_ADMIN_BILLING },
   { name: "bills/[id]/dispatch POST", load: () => import("../../src/app/api/bills/[id]/dispatch/route") as any, method: "POST", url: "/api/bills/b1/dispatch", params: { id: "b1" }, body: {}, allowed: SUPER_ADMIN_BILLING },
   { name: "bills/[id]/reopen POST", load: () => import("../../src/app/api/bills/[id]/reopen/route") as any, method: "POST", url: "/api/bills/b1/reopen", params: { id: "b1" }, body: {}, allowed: ["u-super", "u-admin"] },
-  { name: "finance/payments POST", load: () => import("../../src/app/api/finance/payments/route") as any, method: "POST", url: "/api/finance/payments", body: {}, allowed: SUPER_ADMIN_BILLING },
+  // Money is taken only on a bill (bills/[id]/payments) and goods go out only with Send goods (bills/[id]/dispatch):
+  // these two routes are read-only now (their POST is gone, checked below)
+  { name: "finance/payments GET", load: () => import("../../src/app/api/finance/payments/route") as any, method: "GET", url: "/api/finance/payments", allowed: SUPER_ADMIN_BILLING },
   { name: "operations/returns GET", load: () => import("../../src/app/api/operations/returns/route") as any, method: "GET", url: "/api/operations/returns", allowed: SUPER_ADMIN_BILLING },
-  { name: "operations/gate-passes POST", load: () => import("../../src/app/api/operations/gate-passes/route") as any, method: "POST", url: "/api/operations/gate-passes", body: {}, allowed: SUPER_ADMIN_BILLING },
+  { name: "operations/gate-passes GET", load: () => import("../../src/app/api/operations/gate-passes/route") as any, method: "GET", url: "/api/operations/gate-passes", allowed: SUPER_ADMIN_BILLING },
   { name: "dashboard/summary GET", load: () => import("../../src/app/api/dashboard/summary/route") as any, method: "GET", url: "/api/dashboard/summary", allowed: SUPER_ADMIN_BILLING },
   { name: "documents/bill pdf GET", load: () => import("../../src/app/api/documents/bill/[id]/pdf/route") as any, method: "GET", url: "/api/documents/bill/b1/pdf", params: { id: "b1" }, allowed: SUPER_ADMIN_BILLING },
   { name: "documents/quotation pdf GET", load: () => import("../../src/app/api/documents/quotation/[id]/pdf/route") as any, method: "GET", url: "/api/documents/quotation/q1/pdf", params: { id: "q1" }, allowed: SUPER_ADMIN_BILLING },
@@ -123,5 +128,28 @@ describe("API route authorization (direct handler calls, stubbed store)", () => 
 
   it("/api/db/verify no longer exists", async () => {
     await assert.rejects(import("../../src/app/api/db/verify/route"));
+  });
+
+  it("/api/products/import no longer exists (use Import old records)", async () => {
+    await assert.rejects(import("../../src/app/api/products/import/route" as string));
+  });
+
+  it("finance/payments, operations/gate-passes and operations/returns have no POST (one way to take money, send goods, record returns)", async () => {
+    for (const mod of [
+      (await import("../../src/app/api/finance/payments/route")) as Record<string, unknown>,
+      (await import("../../src/app/api/operations/gate-passes/route")) as Record<string, unknown>,
+      (await import("../../src/app/api/operations/returns/route")) as Record<string, unknown>,
+    ]) {
+      assert.equal(mod.POST, undefined);
+    }
+  });
+
+  it("/api/bills/[id]/incidents/[incidentId] no longer exists (damage charges are decided on the bill page)", async () => {
+    await assert.rejects(import("../../src/app/api/bills/[id]/incidents/[incidentId]/route" as string));
+  });
+
+  it("companies/[id] has no PATCH (switch on/off goes through PUT)", async () => {
+    const mod: Record<string, unknown> = await import("../../src/app/api/companies/[id]/route");
+    assert.equal(mod.PATCH, undefined);
   });
 });

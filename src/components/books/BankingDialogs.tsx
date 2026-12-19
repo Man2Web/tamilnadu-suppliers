@@ -79,9 +79,11 @@ export function AccountDialog({
     }
   };
 
+  const switchedOff = Boolean(account && !account.isActive);
+
   const remove = async () => {
     if (!account) return;
-    if (!window.confirm(`Remove ${account.name}? Payments it takes will need another account.`)) return;
+    if (!window.confirm(`Remove ${account.name}? Payments it takes will need another account. An account with money left in it cannot be removed.`)) return;
     setRemoving(true);
     try {
       const res = await send(`/api/banking/accounts/${account.id}`, "DELETE");
@@ -165,7 +167,7 @@ export function AccountDialog({
         )}
         <div>
           <label className={labelCls} htmlFor="acc-opening">
-            Money in it on the start date (₹)
+            Opening balance (₹) <span className="font-normal text-slate-500">(money in it when that day started, before that day&apos;s payments)</span>
           </label>
           <NumberInput
             id="acc-opening"
@@ -183,30 +185,41 @@ export function AccountDialog({
           </label>
           <input id="acc-date" type="date" value={openingDate} max={todayInIndia()} onChange={(e) => setOpeningDate(e.target.value)} className={fieldCls} />
         </div>
-        <p className="sm:col-span-2 -mt-2 text-sm text-slate-500">Money before the start date is not counted. Count the cash or check the passbook for that day.</p>
+        <p className="sm:col-span-2 -mt-2 text-sm text-slate-500">
+          Count the cash or check the passbook for the start of that day. Money before the start date is not counted.
+        </p>
         <div className="sm:col-span-2">
           <span className={labelCls}>Payments that come into this account</span>
-          <div className="flex flex-wrap gap-2">
-            {MONEY_METHODS.map((m) => {
-              const on = usedFor.includes(m.key);
-              const other = ownerOf(m.key);
-              return (
-                <label
-                  key={m.key}
-                  className={`h-10 px-3 rounded-lg border text-sm flex items-center gap-2 cursor-pointer focus-within:ring-2 focus-within:ring-blue-300 ${
-                    on ? "bg-blue-50 border-blue-600 text-blue-800 font-medium" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
-                  }`}
-                  title={other && !on ? `Now goes to ${other.name}` : undefined}
-                >
-                  <input type="checkbox" className="w-4 h-4 accent-blue-700" checked={on} onChange={() => toggle(m.key)} />
-                  {m.label}
-                </label>
-              );
-            })}
-          </div>
-          <p className="mt-2 text-sm text-slate-500">
-            Each payment type goes to one account. Ticking one here moves it from any other account, including past payments.
-          </p>
+          {switchedOff ? (
+            <p className="text-sm text-slate-600">This account is switched off, so it does not take any payments.</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {MONEY_METHODS.map((m) => {
+                  const on = usedFor.includes(m.key);
+                  const other = ownerOf(m.key);
+                  return (
+                    <label
+                      key={m.key}
+                      className={`h-10 px-3 rounded-lg border text-sm flex items-center gap-2 cursor-pointer focus-within:ring-2 focus-within:ring-blue-300 ${
+                        on ? "bg-blue-50 border-blue-600 text-blue-800 font-medium" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                      }`}
+                      title={other && !on ? `Now goes to ${other.name}` : undefined}
+                    >
+                      <input type="checkbox" className="w-4 h-4 accent-blue-700" checked={on} onChange={() => toggle(m.key)} />
+                      {m.label}
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-sm text-slate-500">
+                Each payment type goes to one account. From now on, payments of this type come into this account. Past payments stay where they are.
+              </p>
+              <p className="mt-1 text-sm text-slate-500">
+                Customer card payments are saved as Online. Card is for shop spending paid by card. If no account takes Online or Card, they go to the Bank transfer account.
+              </p>
+            </>
+          )}
         </div>
         <ErrorBox message={error} />
       </div>
@@ -217,8 +230,8 @@ export function AccountDialog({
 const ENTRY_CHOICES: Array<{ key: Exclude<MoneyEntryType, "TRANSFER">; label: string; hint: string }> = [
   { key: "OWNER_IN", label: "Owner put money in", hint: "Your own money added to the business" },
   { key: "OWNER_OUT", label: "Owner took money out", hint: "Money taken for home or personal use" },
-  { key: "OTHER_IN", label: "Other money in", hint: "Loan received, interest, scrap sale" },
-  { key: "OTHER_OUT", label: "Other money out", hint: "Loan repaid, anything not an expense" },
+  { key: "OTHER_IN", label: "Loan or other income in", hint: "Loan received, interest, scrap sale" },
+  { key: "OTHER_OUT", label: "Loan repaid or other money out", hint: "Loan paid back, anything else going out" },
 ];
 
 export function MoneyEntryDialog({
@@ -235,6 +248,8 @@ export function MoneyEntryDialog({
   onSaved: (message: string) => void;
 }) {
   const active = accounts.filter((a) => a.isActive);
+  // A switched-off account with money left in it can still send that money to another account.
+  const fromChoices = accounts.filter((a) => a.isActive || a.id === defaultAccountId);
   const cash = active.find((a) => a.kind === "CASH");
   const bank = active.find((a) => a.kind === "BANK");
   const [type, setType] = useState<MoneyEntryType>(mode === "move" ? "TRANSFER" : "OWNER_IN");
@@ -270,16 +285,17 @@ export function MoneyEntryDialog({
     }
   };
 
-  const accountSelect = (id: string, value: string, onChange: (v: string) => void, label: string) => (
+  const accountSelect = (id: string, value: string, onChange: (v: string) => void, label: string, choices: MoneyAccount[] = active) => (
     <div>
       <label className={labelCls} htmlFor={id}>
         {label}
       </label>
       <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={fieldCls}>
         <option value="">Choose…</option>
-        {active.map((a) => (
+        {choices.map((a) => (
           <option key={a.id} value={a.id}>
             {a.name}
+            {a.isActive ? "" : " (switched off)"}
           </option>
         ))}
       </select>
@@ -307,6 +323,11 @@ export function MoneyEntryDialog({
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {mode === "in-out" && (
+          <p className="sm:col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-600">
+            Shop spending → Expenses. Paying a vendor → Payments made. Customer money → open the bill and take payment.
+          </p>
+        )}
+        {mode === "in-out" && (
           <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="What happened">
             {ENTRY_CHOICES.map((c) => (
               <label
@@ -324,12 +345,12 @@ export function MoneyEntryDialog({
         )}
         {mode === "move" && (
           <>
-            {accountSelect("entry-from", fromId, setFromId, "From")}
+            {accountSelect("entry-from", fromId, setFromId, "From", fromChoices)}
             {accountSelect("entry-to", toId, setToId, "To")}
           </>
         )}
         {mode === "in-out" && isIn && accountSelect("entry-to", toId, setToId, "Into which account")}
-        {mode === "in-out" && isOut && accountSelect("entry-from", fromId, setFromId, "Out of which account")}
+        {mode === "in-out" && isOut && accountSelect("entry-from", fromId, setFromId, "Out of which account", fromChoices)}
         <div>
           <label className={labelCls} htmlFor="entry-amount">
             Amount (₹)

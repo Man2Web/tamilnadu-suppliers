@@ -15,7 +15,7 @@ export async function GET(
     const { id } = await params;
     const quotation = await store.getQuotation(id);
     if (!quotation) {
-      return documentErrorResponse(req, 404, "This order was not found. It may have been deleted.");
+      return documentErrorResponse(req, 404, "This quotation was not found. It may have been deleted.");
     }
 
     const doc = generateQuotationPDF(quotation);

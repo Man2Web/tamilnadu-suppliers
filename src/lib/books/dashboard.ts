@@ -6,7 +6,7 @@
 
 import type { Bill, Payment } from "@/lib/types";
 import type { Expense, MoneyAccount, Purchase, VendorPayment } from "@/lib/types/modules";
-import { balanceOf, unassigned as unassignedMoney, type LedgerLine } from "./banking";
+import { balanceOf, countsInTotals, unassigned as unassignedMoney, type LedgerLine } from "./banking";
 import { expenseCategoryLabel } from "./expenseCategories";
 import { computePayables } from "./payables";
 
@@ -41,8 +41,11 @@ export interface BooksDashboard {
   spending: Array<{ key: string; label: string; amount: number }>;
   cashAndBank: {
     total: number;
-    accounts: Array<{ id: string; name: string; kind: "CASH" | "BANK"; balance: number }>;
+    accounts: Array<{ id: string; name: string; kind: "CASH" | "BANK"; balance: number; isActive: boolean }>;
+    /** Money in minus money out that no account takes. */
     notInAnyAccount: number;
+    notInAnyAccountIn: number;
+    notInAnyAccountOut: number;
   };
   receivables: { total: number; billCount: number; buckets: Array<{ label: string; amount: number; count: number }> };
   depositsHeld: { total: number; billCount: number };
@@ -105,8 +108,20 @@ function daysBetween(from: string, to: string): number {
   return Math.max(0, Math.round((b - a) / 86_400_000));
 }
 
-/** A bill that counts as a sale: anything raised and not cancelled. */
-const isLiveBill = (b: Bill) => b.status !== "CANCELLED" && b.status !== "DRAFT";
+/** A bill that counts as a sale: anything raised (not a draft) and not cancelled. */
+export const isLiveBill = (b: Pick<Bill, "status">) => b.status !== "CANCELLED" && b.status !== "DRAFT";
+
+/** Money to collect: what is left to pay on live bills. Same rule on Home, Pending bills and the Bills report. */
+export function moneyToCollect(bills: Array<Pick<Bill, "status" | "balanceDue">>): { total: number; billCount: number } {
+  const owing = bills.filter((b) => isLiveBill(b) && num(b.balanceDue) > 0.005);
+  return { total: round2(owing.reduce((s, b) => s + num(b.balanceDue), 0)), billCount: owing.length };
+}
+
+/** Security deposits held to give back (any bill not cancelled). */
+export function depositsHeldOn(bills: Array<Pick<Bill, "status" | "securityDepositHeld">>): { total: number; billCount: number } {
+  const holding = bills.filter((b) => b.status !== "CANCELLED" && num(b.securityDepositHeld) > 0.005);
+  return { total: round2(holding.reduce((s, b) => s + num(b.securityDepositHeld), 0)), billCount: holding.length };
+}
 // Received = money paid against bills. A security deposit is held to give
 // back, not earned, so it shows under "Security deposits held" instead.
 const moneyIn = (p: Payment) =>
@@ -207,9 +222,11 @@ export function buildBooksDashboard(
   const owedToVendors = computePayables(purchases, vendorPayments);
 
   const ledger = extras.ledger || [];
+  // Switched-off accounts still count while money is left in them, so no money drops out of the total.
   const bankAccounts = (extras.moneyAccounts || [])
-    .filter((a) => a.isActive)
-    .map((a) => ({ id: a.id, name: a.name, kind: a.kind, balance: balanceOf(a, ledger, today) }));
+    .map((a) => ({ a, balance: balanceOf(a, ledger, today) }))
+    .filter(({ a, balance }) => countsInTotals(a, balance))
+    .map(({ a, balance }) => ({ id: a.id, name: a.name, kind: a.kind, balance, isActive: a.isActive }));
   const loose = unassignedMoney(ledger);
 
   // Money to collect, by how long ago the bill was made.
@@ -242,8 +259,6 @@ export function buildBooksDashboard(
     .map((r) => ({ ...r, amount: round2(r.amount) }))
     .sort((a, b) => b.amount - a.amount)
     .slice(0, 6);
-
-  const holding = bills.filter((b) => b.status !== "CANCELLED" && num(b.securityDepositHeld) > 0.005);
 
   // Payment rows carry no customer name; take it from the bill.
   const billCustomer = new Map(bills.map((b) => [b.id, b.customerName]));
@@ -290,9 +305,11 @@ export function buildBooksDashboard(
       total: round2(bankAccounts.reduce((s, a) => s + a.balance, 0)),
       accounts: bankAccounts,
       notInAnyAccount: round2(loose.moneyIn - loose.moneyOut),
+      notInAnyAccountIn: loose.moneyIn,
+      notInAnyAccountOut: loose.moneyOut,
     },
-    receivables: { total: round2(owing.reduce((s, b) => s + num(b.balanceDue), 0)), billCount: owing.length, buckets },
-    depositsHeld: { total: round2(holding.reduce((s, b) => s + num(b.securityDepositHeld), 0)), billCount: holding.length },
+    receivables: { ...moneyToCollect(bills), buckets },
+    depositsHeld: depositsHeldOn(bills),
     topCustomers,
     recentPayments,
   };

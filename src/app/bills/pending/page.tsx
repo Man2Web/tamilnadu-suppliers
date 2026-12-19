@@ -27,8 +27,10 @@ interface CustomerGroup {
 export default function PendingBillsPage() {
   const { isSuperAdmin, hasPermission } = useAuth();
   const canRecordPayment = isSuperAdmin || hasPermission("payments:record");
-  const [today] = useState(() => new Date().toLocaleDateString("en-CA"));
+  const [today] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()));
   const [bills, setBills] = useState<Bill[] | null>(null);
+  // Goods are back (or the bill is finished) but the security deposit is still with the shop
+  const [depositBills, setDepositBills] = useState<Bill[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [byCustomer, setByCustomer] = useState(false);
@@ -40,10 +42,16 @@ export default function PendingBillsPage() {
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error || "Could not load bills.");
         if (ignore) return;
-        setBills(
-          (Array.isArray(data) ? data : []).filter(
-            (b: Bill) => b.status !== "CANCELLED" && b.status !== "DRAFT" && Number(b.balanceDue || 0) > 0.005
-          )
+        const all: Bill[] = Array.isArray(data) ? data : [];
+        setBills(all.filter((b) => b.status !== "CANCELLED" && b.status !== "DRAFT" && Number(b.balanceDue || 0) > 0.005));
+        setDepositBills(
+          all
+            .filter(
+              (b) =>
+                ["PENDING_SETTLEMENT", "RETURN_INSPECTION", "CLOSED", "SETTLED", "PAID"].includes(String(b.status)) &&
+                Number(b.securityDepositHeld || 0) > 0.005
+            )
+            .sort((a, b) => String(a.billDate).localeCompare(String(b.billDate)))
         );
       })
       .catch((e: Error) => !ignore && setError(e.message));
@@ -95,9 +103,11 @@ export default function PendingBillsPage() {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <IndianRupee className="w-5 h-5 text-rose-600" />
-          Amount Pending Bills
+          Money to collect
         </h1>
-        <p className="text-xs text-slate-500 mt-1">Bills where money is still to be collected, oldest first.</p>
+        <p className="text-xs text-slate-500 mt-1">
+          Bills where money is still to be collected, oldest first. Deposits to give back are listed at the bottom.
+        </p>
       </div>
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center gap-3 shadow-xs">
@@ -241,6 +251,57 @@ export default function PendingBillsPage() {
           </div>
         )}
       </div>
+
+      {/* Deposits to give back: goods are back, the customer's security deposit is still held */}
+      {depositBills.length > 0 && (
+        <section className="bg-white border border-amber-200 rounded-xl shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-amber-200 bg-amber-50/60">
+            <h2 className="text-base font-semibold text-slate-900">Deposits to give back</h2>
+            <p className="text-sm text-slate-600 mt-0.5">
+              The goods are back on these bills. Give the security deposit back to the customer: open the bill and press Give deposit back.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3 font-medium">Bill no.</th>
+                  <th className="py-2.5 px-3 font-medium">Customer</th>
+                  <th className="py-2.5 px-3 font-medium">Phone</th>
+                  <th className="py-2.5 px-3 font-medium text-right">Deposit held</th>
+                  <th className="py-2.5 px-3 font-medium text-right">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {depositBills.map((b) => (
+                  <tr key={b.id} className="hover:bg-slate-50/60">
+                    <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
+                      <Link href={`/bills/${b.id}`} className="text-indigo-700 hover:underline">
+                        {b.billNumber}
+                      </Link>
+                    </td>
+                    <td className="py-2 px-3 text-slate-800">{b.customerName}</td>
+                    <td className="py-2 px-3 font-mono">{b.customerPhone || "—"}</td>
+                    <td className="py-2 px-3 text-right font-mono font-semibold text-amber-800">{formatINR(Number(b.securityDepositHeld || 0))}</td>
+                    <td className="py-2 px-3 text-right whitespace-nowrap">
+                      {canRecordPayment && (
+                        <Link
+                          href={`/bills/${b.id}#payments`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-50 text-amber-900 font-semibold"
+                        >
+                          Give deposit back
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

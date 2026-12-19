@@ -70,7 +70,6 @@ const SECTIONS: SideSection[] = [
       { name: "Stock entry", href: "/inventory/stock-entry", anyOf: ["products:edit", "products:write", "stock:adjust"] },
       { name: "Stock count", href: "/inventory/stock-count", anyOf: ["products:edit", "products:write", "stock:adjust"] },
       { name: "Shortage list", href: "/shortages", anyOf: [...BILL_VIEW, "returns:process"] },
-      { name: "Regular customer rates", href: "/customers/rates", anyOf: ["customers:view", "customers:edit"] },
     ],
   },
   {
@@ -79,13 +78,12 @@ const SECTIONS: SideSection[] = [
     icon: Receipt,
     links: [
       { name: "Customers", href: "/customers", anyOf: ["customers:view"] },
+      { name: "Regular customer rates", href: "/customers/rates", anyOf: ["customers:view", "customers:edit"] },
       { name: "Quotations", href: "/quotations", anyOf: QUOTE_VIEW, create: { href: "/quotations/create", anyOf: ["quotations:create"], label: "New quotation" } },
       { name: "Bills", href: "/bills", anyOf: BILL_VIEW, create: { href: "/bills/create", anyOf: ["bills:create"], label: "New bill entry" } },
       { name: "Deliveries due", href: "/alerts", anyOf: [...QUOTE_VIEW, ...BILL_VIEW], badge: "alerts" },
-      { name: "Gate passes", href: "/operations/gate-passes", anyOf: ["bills:view"] },
-      { name: "Returns and damages", href: "/operations/returns", anyOf: ["returns:process"] },
       { name: "Make bill", href: "/bills/make", anyOf: BILL_VIEW },
-      { name: "Payments received", href: "/finance/payments", anyOf: ["payments:record"] },
+      { name: "Take payment", href: "/finance/payments", anyOf: ["payments:record"] },
       { name: "Money to collect", href: "/bills/pending", anyOf: [...BILL_VIEW, "payments:record"] },
       { name: "Finished bills", href: "/bills/finished", anyOf: BILL_VIEW },
       { name: "Cancelled bills", href: "/bills/cancelled", anyOf: BILL_VIEW },
@@ -120,7 +118,7 @@ const SECTIONS: SideSection[] = [
     links: [
       { name: "Reprint", href: "/reprint", anyOf: ["bills:pdf", "bills:view", "quotations:pdf", "quotations:view"] },
       { name: "Attachments", href: "/bills/attachments", anyOf: BILL_VIEW },
-      { name: "Import old records", href: "/records/import", anyOf: ["bills:create"] },
+      { name: "Import old records", href: "/records/import", anyOf: ["products:edit"] },
     ],
   },
   {
@@ -128,7 +126,7 @@ const SECTIONS: SideSection[] = [
     name: "Reports",
     icon: BarChart3,
     links: [
-      { name: "All reports", href: "/reports", anyOf: ["bills:view"] },
+      { name: "Bills report", href: "/reports", anyOf: ["bills:view"] },
       { name: "Business overview", href: "/overview", anyOf: ["dashboard:view"] },
     ],
   },
@@ -137,7 +135,7 @@ const SECTIONS: SideSection[] = [
     name: "Settings",
     icon: Settings,
     links: [
-      { name: "Users and access", href: "/admin/users", anyOf: [], superAdminOnly: true },
+      { name: "Users", href: "/admin/users", anyOf: [], superAdminOnly: true },
       { name: "Login activity", href: "/admin/sessions", anyOf: [], superAdminOnly: true },
       { name: "Companies", href: "/companies", anyOf: [], superAdminOnly: true },
       { name: "Financial years", href: "/settings/financial-years", anyOf: ["companies:manage", "bills:view"] },

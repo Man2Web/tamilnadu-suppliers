@@ -14,7 +14,12 @@ export async function POST(
     const actor = await getActorFromRequestAsync(req);
     const { id } = await params;
     const body = await req.json();
+    // preview: true works out the extra days rent and the new total without saving anything
     const updatedBill = await store.amendBill(id, body, actor);
+    if (body?.preview) {
+      const { amendPreview, ...bill } = updatedBill;
+      return NextResponse.json({ success: true, preview: { ...amendPreview, newGrandTotal: bill.grandTotal, newBalanceDue: bill.balanceDue } });
+    }
     return NextResponse.json({ success: true, bill: updatedBill });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

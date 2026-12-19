@@ -53,6 +53,8 @@ export default function CreateBillPage() {
   const [products, setProducts] = useState<Product[]>([]);
   // "Add new item" from the item list: which line it is for and the name typed so far
   const [addItemFor, setAddItemFor] = useState<{ lineId: string; name: string } | null>(null);
+  // Shown when "Add new item" found the item already saved (it is picked, and nothing is added to stock)
+  const [itemNotice, setItemNotice] = useState<string | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
 
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
@@ -113,8 +115,10 @@ export default function CreateBillPage() {
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {
-          setCompanies(data);
-          if (data.length > 0) setSelectedCompanyId(data[0].id);
+          // A switched-off company cannot make new bills, so it is not offered
+          const active = (data as Company[]).filter((c) => c.isActive !== false);
+          setCompanies(active);
+          if (active.length > 0) setSelectedCompanyId(active[0].id);
         }
       });
 
@@ -327,6 +331,8 @@ export default function CreateBillPage() {
     advancePaid,
     isInterState: interState,
   });
+  // The advance paid now can never be more than the bill total
+  const advanceTooBig = Math.round(advancePaid * 100) > Math.round(financials.grandTotal * 100);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -339,7 +345,16 @@ export default function CreateBillPage() {
     }
 
     if (!selectedCompanyId) {
-      setFormError("Choose which company the bill is from.");
+      setFormError(
+        companies.length === 0
+          ? "No company is switched on. Ask the owner to switch one on in Companies."
+          : "Choose which company the bill is from."
+      );
+      return;
+    }
+
+    if (advanceTooBig) {
+      setFormError(`The advance cannot be more than the bill total ${formatINR(financials.grandTotal)}.`);
       return;
     }
 
@@ -668,6 +683,14 @@ export default function CreateBillPage() {
               <StickyNote className="w-4 h-4" /> Add a note line
             </button>
           </div>
+          {itemNotice && (
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-base" role="status">
+              <span className="flex-1">{itemNotice}</span>
+              <button type="button" onClick={() => setItemNotice(null)} aria-label="Close message" className="p-1 text-amber-800 hover:text-amber-950">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Money */}
@@ -693,8 +716,17 @@ export default function CreateBillPage() {
                 value={advancePaid || ""}
                 placeholder="0"
                 onChange={(e) => setAdvancePaid(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full h-14 bg-white border border-slate-300 rounded-lg px-4 text-2xl tabular-nums text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                className={`w-full h-14 bg-white border rounded-lg px-4 text-2xl tabular-nums text-slate-900 focus:outline-none focus:ring-4 ${
+                  advanceTooBig ? "border-rose-500 focus:border-rose-600 focus:ring-rose-100" : "border-slate-300 focus:border-blue-600 focus:ring-blue-100"
+                }`}
+                aria-invalid={advanceTooBig || undefined}
+                aria-describedby={advanceTooBig ? "bill-adv-warning" : undefined}
               />
+              {advanceTooBig && (
+                <p id="bill-adv-warning" className="text-base text-rose-700" role="alert">
+                  The advance cannot be more than the bill total {formatINR(financials.grandTotal)}.
+                </p>
+              )}
             </div>
 
             <dl className="space-y-2 text-base text-slate-700 md:border-l md:border-slate-100 md:pl-6">
@@ -828,10 +860,16 @@ export default function CreateBillPage() {
         <AddItemDialog
           initialName={addItemFor.name}
           onClose={() => setAddItemFor(null)}
-          onAdded={(product) => {
+          onAdded={(product, alreadyExisted) => {
             setProducts((prev) => (prev.some((x) => x.id === product.id) ? prev : [...prev, product]));
             handleProductSelect(addItemFor.lineId, product.id, product);
             setAddItemFor(null);
+            // An item with this name was already saved: it is picked, and the number typed is not added to its stock
+            setItemNotice(
+              alreadyExisted
+                ? `This item already exists, so it was picked. Its rate is ${formatINR(customerRates[product.id] ?? product.defaultRentalRate ?? 0)}. The number you typed was not added to stock — use Stock count or Stock entry.`
+                : null
+            );
           }}
         />
       )}

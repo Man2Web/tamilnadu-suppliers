@@ -131,8 +131,7 @@ export async function proxy(req: NextRequest) {
   if (
     pathname.startsWith("/companies") ||
     pathname.startsWith("/admin/") ||
-    pathname.startsWith("/accounts/") ||
-    pathname === "/users"
+    pathname.startsWith("/accounts/")
   ) {
     if (session?.role !== "SUPER_ADMIN") {
       // Forbidden for non-Super Admin

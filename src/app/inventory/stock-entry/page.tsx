@@ -9,6 +9,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import type { Product } from "@/lib/types";
 import type { ManualStockEntryType, StockEntry, StockEntryType } from "@/lib/types/modules";
 import { STOCK_ENTRY_EFFECT, STOCK_ENTRY_LABEL } from "@/lib/types/modules";
+import { MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
 
 type EntryType = ManualStockEntryType;
 
@@ -27,9 +28,9 @@ const TYPE_BADGE: Record<StockEntryType, string> = {
 const CHOICES: Record<EntryType, { button: string; noteLabel: string; placeholder: string; save: string }> = {
   STOCK_IN: { button: "Stock in (add)", noteLabel: "Note", placeholder: "e.g. Opening stock, new pieces", save: "Add stock" },
   STOCK_OUT: { button: "Stock out (remove)", noteLabel: "Reason *", placeholder: "e.g. Sold, given back to vendor", save: "Remove stock" },
-  MARK_DAMAGED: { button: "Found damaged (ready → damaged)", noteLabel: "Note", placeholder: "e.g. Broken leg found in godown", save: "Mark as damaged" },
+  MARK_DAMAGED: { button: "Damaged in godown (ready → damaged)", noteLabel: "Note", placeholder: "e.g. Broken leg found in godown", save: "Mark as damaged" },
   REPAIRED: { button: "Repaired (damaged → ready)", noteLabel: "Note", placeholder: "e.g. Welded, repainted", save: "Mark as repaired" },
-  FOUND: { button: "Found (missing → ready)", noteLabel: "Note", placeholder: "e.g. Came back from site", save: "Mark as found" },
+  FOUND: { button: "Missing piece came back (missing → ready)", noteLabel: "Note", placeholder: "e.g. Came back from site", save: "Mark as back" },
   SCRAP_DAMAGED: { button: "Scrap damaged", noteLabel: "Note", placeholder: "e.g. Broken beyond repair", save: "Scrap pieces" },
   WRITE_OFF_MISSING: { button: "Write off missing", noteLabel: "Note", placeholder: "e.g. Lost, customer paid for it", save: "Write off pieces" },
 };
@@ -100,12 +101,12 @@ export default function StockEntryPage() {
         .filter((p) => p.isActive !== false)
         .map((p) => ({
           value: p.id,
-          label: p.name,
+          label: `${p.name}${p.sizeSpec ? " – " + p.sizeSpec : ""}`,
           hint:
             `Owned ${p.totalOwnedQuantity} · In godown ${p.availableQuantity}` +
             (p.damagedQuantity > 0 ? ` · Damaged ${p.damagedQuantity}` : "") +
             (p.missingQuantity > 0 ? ` · Missing ${p.missingQuantity}` : ""),
-          searchText: `${p.alias || ""} ${p.sku || ""} ${p.categoryName || ""}`,
+          searchText: `${p.sizeSpec || ""} ${p.alias || ""} ${p.sku || ""} ${p.categoryName || ""}`,
         })),
     [products]
   );
@@ -166,6 +167,10 @@ export default function StockEntryPage() {
       setError(limitMessage);
       return;
     }
+    if (qty > MAX_STOCK_QUANTITY) {
+      setError(MAX_STOCK_QUANTITY_MESSAGE);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -216,7 +221,7 @@ export default function StockEntryPage() {
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <ClipboardList className="w-6 h-6 text-blue-600" />
-            Stock Entry
+            Stock entry
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Add or remove stock, and sort out damaged or missing pieces. Purchases added to stock also appear here.
@@ -301,7 +306,7 @@ export default function StockEntryPage() {
                 value={productId}
                 onChange={setProductId}
                 placeholder="Choose product"
-                searchPlaceholder="Type product name…"
+                searchPlaceholder="Type item name or size…"
                 ariaLabel="Product"
                 required
               />
@@ -312,7 +317,7 @@ export default function StockEntryPage() {
                 type="number"
                 min={1}
                 step="1"
-                max={limit !== null ? limit : undefined}
+                max={limit !== null ? limit : MAX_STOCK_QUANTITY}
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 className={`w-full bg-white border rounded-lg px-3 py-2 text-slate-900 ${tooMany ? "border-rose-400" : "border-slate-300"}`}
@@ -387,7 +392,7 @@ export default function StockEntryPage() {
             value={productFilter}
             onChange={setProductFilter}
             placeholder="All products"
-            searchPlaceholder="Type product name…"
+            searchPlaceholder="Type item name or size…"
             clearLabel="All products"
             ariaLabel="Filter by product"
           />
@@ -402,9 +407,9 @@ export default function StockEntryPage() {
           <option value="STOCK_IN">Stock in</option>
           <option value="STOCK_OUT">Stock out</option>
           <option value="PURCHASE">Purchases</option>
-          <option value="MARK_DAMAGED">Marked damaged</option>
+          <option value="MARK_DAMAGED">Damaged in godown</option>
           <option value="REPAIRED">Repaired</option>
-          <option value="FOUND">Found</option>
+          <option value="FOUND">Missing piece came back</option>
           <option value="SCRAP_DAMAGED">Scrapped (damaged)</option>
           <option value="WRITE_OFF_MISSING">Written off (missing)</option>
         </select>

@@ -8,10 +8,6 @@ import {
   ArrowLeft,
   Save,
   ShieldCheck,
-  KeyRound,
-  Eye,
-  EyeOff,
-  Wand2,
   Check,
   Layers,
   Sparkles,
@@ -52,10 +48,6 @@ export default function EditAccountPage({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [role, setRole] = useState<UserRole>("BILLING");
-  const [status, setStatus] = useState<"ACTIVE" | "INACTIVE">("ACTIVE");
-  const [changePassword, setChangePassword] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [selectedPermissions, setSelectedPermissions] = useState<ModulePermissionId[]>([]);
 
   useEffect(() => {
@@ -70,22 +62,11 @@ export default function EditAccountPage({
         setEmail(data.email || "");
         setPhone(data.phone || "");
         setRole(data.role || "BILLING");
-        setStatus(data.status || "ACTIVE");
         setSelectedPermissions(data.permissions || []);
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [userId]);
-
-  const generateStrongPassword = () => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*";
-    let pwd = "";
-    for (let i = 0; i < 12; i++) {
-      pwd += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    setNewPassword(pwd);
-    setShowPassword(true);
-  };
 
   const handleRolePresetChange = (newRole: UserRole) => {
     setRole(newRole);
@@ -119,8 +100,8 @@ export default function EditAccountPage({
       setError("Full Name is required.");
       return;
     }
-    if (!isSelf && changePassword && (!newPassword || newPassword.length < 6)) {
-      setError("New password must be at least 6 characters.");
+    if (!email.trim() && !username.trim()) {
+      setError("Type an email or a username.");
       return;
     }
 
@@ -138,11 +119,7 @@ export default function EditAccountPage({
 
       if (!isSelf) {
         payload.role = role;
-        payload.status = status;
         payload.permissions = role === "SUPER_ADMIN" ? [...SUPER_ADMIN_PERMISSIONS] : selectedPermissions;
-        if (changePassword && newPassword) {
-          payload.password = newPassword;
-        }
       }
 
       const res = await fetchWithAuth(`/api/users/${userId}`, {
@@ -181,7 +158,7 @@ export default function EditAccountPage({
             href="/admin/users"
             className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-slate-800 text-white rounded-lg text-xs font-semibold"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Accounts
+            <ArrowLeft className="w-4 h-4" /> Back to Users
           </Link>
         </div>
       </div>
@@ -192,15 +169,15 @@ export default function EditAccountPage({
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
-          <h2 className="text-lg font-semibold text-amber-900">Access Restricted</h2>
+          <h2 className="text-lg font-semibold text-amber-900">Only the owner can change accounts</h2>
           <p className="text-sm text-amber-700 mt-2">
-            Super Administrator authorization is required to edit user accounts.
+            Accounts are changed by the Super Admin.
           </p>
           <Link
             href="/admin/users"
             className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-slate-800 text-white rounded-lg text-xs font-semibold"
           >
-            <ArrowLeft className="w-4 h-4" /> Back to Account Management
+            <ArrowLeft className="w-4 h-4" /> Back to Users
           </Link>
         </div>
       </div>
@@ -221,10 +198,10 @@ export default function EditAccountPage({
           <div>
             <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <UserCog className="w-6 h-6 text-blue-600" />
-              Edit Account: {user.name}
+              Edit account: {user.name}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Update credentials, role assignment, active status, and granular permissions.
+              Name, how they sign in, role and what they can do.
             </p>
           </div>
         </div>
@@ -259,7 +236,7 @@ export default function EditAccountPage({
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
-            1. Account Identity & Credentials
+            1. Name and sign-in
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -285,10 +262,9 @@ export default function EditAccountPage({
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Login Email Address *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Email (or leave blank and use Username)</label>
               <input
                 type="email"
-                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -331,65 +307,14 @@ export default function EditAccountPage({
               </select>
             </div>
 
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">Account Status *</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as "ACTIVE" | "INACTIVE")}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive (Suspended)</option>
-              </select>
-            </div>
-
-            {/* Password Reset Accordion */}
-            <div className="md:col-span-2 p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2 text-slate-700 font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={changePassword}
-                    onChange={(e) => setChangePassword(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Change or Reset Password for this user</span>
-                </label>
-
-                {changePassword && (
-                  <button
-                    type="button"
-                    onClick={generateStrongPassword}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200"
-                  >
-                    <Wand2 className="w-3 h-3" /> Generate Strong Password
-                  </button>
-                )}
-              </div>
-
-              {changePassword && (
-                <div className="pt-2 space-y-1">
-                  <div className="relative">
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Enter new secure password (min 6 chars)"
-                      className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 pr-10 font-mono text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    The person must choose their own new password the next time they sign in.
-                  </p>
-                </div>
-              )}
+            {/* Switching the account on/off and new passwords are on the Users list (one place for each). */}
+            <div className="md:col-span-2 p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-600">
+              Account is <span className="font-semibold">{user.status === "ACTIVE" ? "Active" : "Switched off"}</span>. To switch it
+              on or off, or to give a new password, use the buttons on the{" "}
+              <Link href="/admin/users" className="font-semibold text-blue-700 hover:underline">
+                Users
+              </Link>{" "}
+              list.
             </div>
             </>
             )}
@@ -403,10 +328,10 @@ export default function EditAccountPage({
             <div>
               <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-blue-600" />
-                2. Granular Module Permissions ({selectedPermissions.length} selected)
+                2. What this person can do ({selectedPermissions.length} ticked)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Quick-select standard presets or customize checkboxes per module.
+                Pick a ready set, or tick each thing.
               </p>
             </div>
 

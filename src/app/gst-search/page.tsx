@@ -110,7 +110,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <ShieldCheck className="w-6 h-6 text-blue-600" />
-          GST Search
+          GST search
         </h1>
         <p className="text-xs text-slate-500 mt-1">
           Type a GSTIN to check it and find which customer, vendor or our company has it, or type a name to see their GSTIN.

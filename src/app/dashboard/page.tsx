@@ -123,6 +123,27 @@ function SmallTile({
   );
 }
 
+/** Shown when the app sent the user here from a page their account cannot open. */
+function AccessDeniedNotice() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("error") === "access_denied") {
+      setShow(true);
+      window.history.replaceState(null, "", "/dashboard");
+    }
+  }, []);
+  if (!show) return null;
+  return (
+    <div role="alert" className="mb-6 flex items-start justify-between gap-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-base text-amber-900">
+      <span>Your account cannot open that page. Ask the owner to give you access.</span>
+      <button onClick={() => setShow(false)} className="shrink-0 text-sm font-medium text-amber-900 underline">
+        OK
+      </button>
+    </div>
+  );
+}
+
 export default function HomePage() {
   const router = useRouter();
   const { hasPermission, hasAnyPermission, loading, isAdmin } = useAuth();
@@ -148,7 +169,13 @@ export default function HomePage() {
   }, [canDeliveries]);
 
   if (loading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
-  if (isAdmin) return <BooksHome />;
+  if (isAdmin)
+    return (
+      <>
+        <AccessDeniedNotice />
+        <BooksHome />
+      </>
+    );
 
   const todayLabel = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
@@ -169,7 +196,7 @@ export default function HomePage() {
     },
     can(["bills:create"]) && {
       step: 2,
-      title: "Bill entry",
+      title: "New bill entry",
       hint: "Goods are going out to the customer",
       href: "/bills/create",
       icon: FilePlus2,
@@ -185,7 +212,7 @@ export default function HomePage() {
     can(["payments:record"]) && {
       step: 4,
       title: "Take payment",
-      hint: "Customer paid money (account entry)",
+      hint: "Customer paid money for a bill",
       href: "/finance/payments",
       icon: IndianRupee,
     },
@@ -206,6 +233,7 @@ export default function HomePage() {
 
   return (
     <div className="max-w-[1400px] mx-auto space-y-8 pb-16">
+      <AccessDeniedNotice />
       {/* Title */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -298,7 +326,7 @@ export default function HomePage() {
                         {[d.placeOfSupply, d.customerPhone].filter(Boolean).join(" · ") || "No place entered"}
                       </span>
                     </span>
-                    <span className="text-sm text-slate-600">{d.kind === "ORDER" ? "Order" : "Bill entry"}</span>
+                    <span className="text-sm text-slate-600">{d.kind === "ORDER" ? "Quotation" : "Bill"}</span>
                     <span className="font-mono text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2 py-0.5">{d.number}</span>
                   </Link>
                 </li>

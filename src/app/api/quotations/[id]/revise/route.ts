@@ -28,7 +28,7 @@ export async function POST(
 
     if (isConverted) {
       return NextResponse.json(
-        { error: "Quotation cannot be revised because it has already been converted to a bill." },
+        { error: "A bill is already made from this quotation, so it cannot be changed. Make changes on the bill." },
         { status: 403 }
       );
     }

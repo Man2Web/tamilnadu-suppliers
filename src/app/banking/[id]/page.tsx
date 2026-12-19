@@ -61,6 +61,8 @@ function AccountBook() {
   const [statement, setStatement] = useState<Statement | null>(null);
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string; isActive: boolean }>>([]);
   const [fullAccounts, setFullAccounts] = useState<MoneyAccount[]>([]);
+  /** Money in this account today (a switched-off account can still move money out). */
+  const [balanceToday, setBalanceToday] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | "edit" | "move" | "in-out">(null);
@@ -77,7 +79,10 @@ function AccountBook() {
       setStatement(body.statement as Statement);
       setAccounts(body.accounts || []);
       const allBody = await all.json().catch(() => null);
-      if (all.ok && allBody?.accounts) setFullAccounts(allBody.accounts.map((s: { account: MoneyAccount }) => s.account));
+      if (all.ok && allBody?.accounts) {
+        setFullAccounts(allBody.accounts.map((s: { account: MoneyAccount }) => s.account));
+        setBalanceToday(Number(allBody.accounts.find((s: { account: MoneyAccount; balance: number }) => s.account.id === id)?.balance) || 0);
+      }
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load the account.");
@@ -140,7 +145,12 @@ function AccountBook() {
           <button type="button" onClick={() => setDialog("in-out")} className={secondaryBtn} disabled={!account?.isActive}>
             Money in or out
           </button>
-          <button type="button" onClick={() => setDialog("move")} className={primaryBtn} disabled={!account?.isActive}>
+          <button
+            type="button"
+            onClick={() => setDialog("move")}
+            className={primaryBtn}
+            disabled={!account || (!account.isActive && Math.abs(balanceToday) < 0.005)}
+          >
             <ArrowLeftRight className="w-4 h-4" strokeWidth={1.75} />
             Move money
           </button>
@@ -188,7 +198,8 @@ function AccountBook() {
         <>
           {statement.startsBeforeOpening && (
             <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-              This account starts on {dateLabel(statement.account.openingDate)} with {rupees(statement.account.openingBalance)}. Money before that day is not counted.
+              This account starts on {dateLabel(statement.account.openingDate)} with an opening balance of {rupees(statement.account.openingBalance)}. Money before
+              that day is not counted.
             </p>
           )}
 

@@ -7,6 +7,7 @@
 import * as XLSX from "xlsx";
 import { calculateDocumentFinancials } from "../calculations/financial";
 import type { GstType } from "../types";
+import { cleanText, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE, productKey } from "../inventory/productKey";
 
 export const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
 export const MAX_IMPORT_ROWS_PER_SHEET = 5000;
@@ -28,7 +29,8 @@ export interface ImportContext {
   defaultCompanyId?: string;
   existingCustomers: Array<{ id: string; name: string; mobile: string }>;
   existingBillNumbers: string[];
-  existingProducts: Array<{ id: string; name: string; categoryName?: string | null }>;
+  /** Items are matched by name AND size (same rule as the Products page); an item in use wins over one that is not. */
+  existingProducts: Array<{ id: string; name: string; sizeSpec?: string | null; categoryName?: string | null; isActive?: boolean }>;
   categories: Array<{ id: string; name: string }>;
 }
 
@@ -141,6 +143,14 @@ export interface RecordsPreview {
 // ---------------------------------------------------------------------------
 
 const norm = (s: unknown): string => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** name + size -> product id, using the shared product key; an item in use wins over one that is not. */
+function productIndex(products: ImportContext["existingProducts"]): Map<string, string> {
+  const map = new Map<string, string>();
+  const sorted = [...products].sort((a, b) => Number(a.isActive !== false) - Number(b.isActive !== false));
+  for (const p of sorted) map.set(productKey(p.name, p.sizeSpec), p.id);
+  return map;
+}
 
 const text = (v: unknown): string => {
   if (v === null || v === undefined) return "";
@@ -395,7 +405,7 @@ function parseBills(
   ctx: ImportContext
 ): { bills: ParsedBill[]; orphanPayments: ParsedPayment[] } {
   const existing = new Set(ctx.existingBillNumbers.map((n) => n.toLowerCase()));
-  const productByName = new Map(ctx.existingProducts.map((p) => [norm(p.name), p.id]));
+  const productByKey = productIndex(ctx.existingProducts);
 
   const groups = new Map<string, Array<{ row: number; data: Record<string, unknown> }>>();
   const missingNumberRows: number[] = [];
@@ -491,11 +501,13 @@ function parseBills(
       if (amountCell !== null && Math.abs(amountCell - computed) > 1) {
         warnings.push(`Row ${row}: line amount ₹${amountCell} differs from qty × days × rate = ₹${computed}; the calculated value is used.`);
       }
-      const productId = productByName.get(norm(itemName)) || null;
+      const sizeSpec = text(pick(data, ["size", "size spec", "specification", "size/spec"]));
+      // Same name AND size as an item on the Products page (old bills never change its stock)
+      const productId = productByKey.get(productKey(itemName, sizeSpec)) || null;
       items.push({
         row,
         itemName,
-        sizeSpec: text(pick(data, ["size", "size spec", "specification", "size/spec"])),
+        sizeSpec,
         quantity,
         days: itemDays,
         unitPrice: price,
@@ -505,7 +517,7 @@ function parseBills(
     }
     if (items.length === 0 && errors.every((e) => !e.includes("item name"))) errors.push("The bill has no item rows.");
     const unmatched = items.filter((i) => !i.productId).length;
-    if (unmatched > 0) warnings.push(`${unmatched} item(s) are not in the product master; they are saved as plain text lines on this bill.`);
+    if (unmatched > 0) warnings.push(`${unmatched} item(s) are not on the Products page (same name and size); they are saved as plain text lines on this bill.`);
 
     // Charges
     const num = (aliases: string[]) => parseMoney(header(aliases)) ?? 0;
@@ -648,7 +660,7 @@ function parseBills(
   for (const bill of bills) {
     bill.totalPaid = Math.round(bill.payments.reduce((a, p) => a + p.amount, 0) * 100) / 100;
     if (bill.totalPaid > bill.computedGrandTotal + 1) {
-      bill.warnings.push(`Payments (₹${bill.totalPaid}) exceed the bill total (₹${bill.computedGrandTotal}); the balance will show as ₹0.`);
+      bill.errors.push(`Payments (₹${bill.totalPaid}) are more than the bill total (₹${bill.computedGrandTotal}). Fix the amounts in the Excel file.`);
     }
     for (const p of bill.payments) {
       if (bill.billDate && p.paymentDate && p.paymentDate < bill.billDate) {
@@ -692,7 +704,7 @@ function emptyBillWithError(row: number, message: string): ParsedBill {
 }
 
 function parseProducts(rows: Array<{ row: number; data: Record<string, unknown> }>, ctx: ImportContext): ParsedProduct[] {
-  const byName = new Map(ctx.existingProducts.map((p) => [norm(p.name), p.id]));
+  const byKey = productIndex(ctx.existingProducts);
   const catByName = new Map(ctx.categories.map((c) => [norm(c.name), c.id]));
   const seen = new Set<string>();
   const out: ParsedProduct[] = [];
@@ -700,15 +712,13 @@ function parseProducts(rows: Array<{ row: number; data: Record<string, unknown> 
   for (const { row, data } of rows) {
     const errors: string[] = [];
     const warnings: string[] = [];
-    const name = text(pick(data, ["name", "product name", "item name", "item"]));
+    const name = cleanText(text(pick(data, ["name", "product name", "item name", "item"])));
     if (!name) errors.push("Product name is required.");
+    const sizeSpec = cleanText(text(pick(data, ["size", "size spec", "specification"]))) || null;
 
-    const categoryName = text(pick(data, ["category", "category name", "group"])) || null;
-    let categoryId: string | null = null;
-    if (categoryName) {
-      categoryId = catByName.get(norm(categoryName)) || null;
-      if (!categoryId) warnings.push(`Category "${categoryName}" does not exist; the product is saved without a category.`);
-    }
+    // A category not in the list yet is added by its name (blank = "General").
+    const categoryName = cleanText(text(pick(data, ["category", "category name", "group"]))) || null;
+    const categoryId: string | null = categoryName ? catByName.get(norm(categoryName)) || null : null;
 
     const rentalRate = parseMoney(pick(data, ["rental rate", "rate", "price", "default rental rate"]));
     const totalStock = parseInteger(pick(data, ["total stock", "stock", "quantity", "total quantity", "owned quantity"]));
@@ -717,18 +727,26 @@ function parseProducts(rows: Array<{ row: number; data: Record<string, unknown> 
     for (const [label, v] of [["Rental rate", rentalRate], ["Total stock", totalStock], ["Security deposit", securityDeposit], ["Replacement value", replacementValue]] as const) {
       if (v !== null && v < 0) errors.push(`${label} cannot be negative.`);
     }
+    if (totalStock !== null && totalStock > MAX_STOCK_QUANTITY) errors.push(`Total stock: ${MAX_STOCK_QUANTITY_MESSAGE}`);
 
-    const key = norm(name);
+    // Same item = same name AND size (as on the Products page)
+    const key = name ? productKey(name, sizeSpec) : "";
     let action: ParsedProduct["action"] = "create";
-    const existingProductId = key ? byName.get(key) || null : null;
+    const existingProductId = key ? byKey.get(key) || null : null;
     if (existingProductId) {
-      const hasChange = rentalRate !== null || totalStock !== null || securityDeposit !== null || replacementValue !== null || categoryId !== null;
+      const hasChange = rentalRate !== null || totalStock !== null || securityDeposit !== null || replacementValue !== null || categoryName !== null;
       action = hasChange ? "update" : "skip";
-      warnings.push(hasChange ? "Existing product: only the filled-in columns will be updated." : "Existing product with nothing to update; skipped.");
+      warnings.push(
+        hasChange
+          ? totalStock !== null
+            ? "Existing item: only the filled-in columns are changed. A change in Total Stock is saved in the stock history as \"Excel import\"."
+            : "Existing item: only the filled-in columns are changed."
+          : "Existing item with nothing to change; skipped."
+      );
     }
     if (key && seen.has(key)) {
       action = "skip";
-      warnings.push("Duplicate product name earlier in this file; skipped.");
+      warnings.push("The same item (name and size) is earlier in this file; skipped.");
     }
     if (key) seen.add(key);
 
@@ -737,7 +755,7 @@ function parseProducts(rows: Array<{ row: number; data: Record<string, unknown> 
       name,
       categoryName,
       categoryId,
-      sizeSpec: text(pick(data, ["size", "size spec", "specification"])) || null,
+      sizeSpec,
       unit: text(pick(data, ["unit"])) || null,
       rentalRate,
       totalStock,
@@ -772,8 +790,9 @@ export function buildImportTemplate(): Buffer {
     ["4. Bill totals are recalculated by the system (items x days x rate + charges - discount + GST). Put the old total in \"Grand Total\" to get a warning if it differs."],
     ["5. Payments sheet: one row per payment. Or use the \"Amount Paid\" column on the Bills sheet for a single lump sum."],
     ["6. Customers are matched by mobile number. Missing customers on bills are created automatically."],
-    ["7. Imported bills do not change stock, gate passes or returns; they are historical records only."],
-    ["8. Existing bill numbers and existing customers are skipped, never overwritten. Products with a matching name are updated only in the columns you fill."],
+    ["7. Old bills are records only: they never change stock, and no goods are sent or returned for them (they are not shown in Deliveries due)."],
+    ["8. Existing bill numbers and existing customers are skipped, never overwritten. An item with the same name and size is changed only in the columns you fill."],
+    ["9. Products sheet: \"Total Stock\" is how many pieces you own. New items get that stock, and a change for an existing item is saved as a Stock in / Stock out entry with the note \"Excel import\", so it shows in the stock history."],
   ], [120]);
 
   add("Customers", ["Name", "Mobile", "Address", "GSTIN", "Email", "Contact Person", "State", "Postal Code", "Notes"], [
@@ -796,7 +815,7 @@ export function buildImportTemplate(): Buffer {
   ]);
 
   add("Products", ["Name", "Category", "Size", "Unit", "Rental Rate", "Total Stock", "Security Deposit", "Replacement Value"], [
-    ["# Steel Plate", "Utensils", "10 inch", "pcs", 2, 500, 0, 15],
+    ["# Steel Plate", "Utensils", "10 inch", "Nos", 2, 500, 0, 15],
   ]);
 
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;

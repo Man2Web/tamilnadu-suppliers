@@ -1,7 +1,8 @@
 "use client";
 
-// Make bill: the one place to finish a returned rental.
-// Type the Bill Entry No. -> record what came back -> see / print the final bill and take payment.
+// Make bill: a quick way to the end of a rental.
+// Type the Bill no. -> record what came back (same "Goods coming back" form as the bill page) -> see / print the
+// final bill. Money is taken on the bill page (Take payment opens its Payments panel); Finish bill shows here when done.
 
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -50,6 +51,7 @@ function MakeBill() {
   const canSaveReturns = ROUTE_PERMISSIONS.returnsProcess.some((p) => hasPermission(p));
   const canPrint = ROUTE_PERMISSIONS.billPdf.some((p) => hasPermission(p));
   const canTakePayment = hasPermission("payments:record");
+  const canFinish = hasPermission("bills:close");
 
   const [bills, setBills] = useState<Bill[]>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -242,14 +244,14 @@ function MakeBill() {
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">Make bill</h1>
         <p className="text-sm text-slate-600 mt-1">
-          When goods come back, type the Bill Entry No. Record what came back, then print the bill and take payment.
+          When goods come back, type the Bill no. Record what came back, then print the bill and take payment.
         </p>
       </div>
 
-      {/* Bill Entry No. */}
+      {/* Bill no. */}
       <section className={card}>
         <label htmlFor="bill-entry-no" className="block text-base font-medium text-slate-900">
-          Bill Entry No.
+          Bill no.
         </label>
         <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="relative flex-1">
@@ -421,7 +423,16 @@ function MakeBill() {
 
           {(stage === "final" ||
             (stage === "returns" && detail.outRows && detail.outRows.length === 0 && detail.sentLines > 0)) && (
-            <FinalBill bill={bill} canPrint={canPrint} canTakePayment={canTakePayment} />
+            <FinalBill
+              bill={bill}
+              canPrint={canPrint}
+              canTakePayment={canTakePayment}
+              canFinish={canFinish}
+              onFinished={async () => {
+                setNotice("Bill finished.");
+                await loadDetail(bill.id, true);
+              }}
+            />
           )}
         </>
       )}

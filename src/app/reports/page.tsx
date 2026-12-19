@@ -1,134 +1,188 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { BarChart3 } from "lucide-react";
-import { Bill, Quotation, Product } from "@/lib/types";
+import type { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
+import { depositsHeldOn, financialYearOf, isLiveBill, moneyToCollect, todayInIndia } from "@/lib/books/dashboard";
+
+// ============================================================================
+// Bills report: every bill raised (not drafts, not cancelled) with its total
+// and the money still to collect. Same rules as Home, so the numbers match.
+// ============================================================================
+
+type Period = "month" | "year" | "all";
+
+const dateLabel = (d?: string | null) =>
+  d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
 
 export default function ReportsPage() {
-  const [bills, setBills] = useState<Bill[]>([]);
-  const [quotations, setQuotations] = useState<Quotation[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [bills, setBills] = useState<Bill[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [period, setPeriod] = useState<Period>("year");
 
   useEffect(() => {
-    fetch("/api/bills").then((res) => res.json()).then((d) => Array.isArray(d) && setBills(d));
-    fetch("/api/quotations").then((res) => res.json()).then((d) => Array.isArray(d) && setQuotations(d));
-    fetch("/api/products").then((res) => res.json()).then((d) => Array.isArray(d) && setProducts(d));
+    let cancelled = false;
+    fetch("/api/bills", { credentials: "include", cache: "no-store" })
+      .then(async (res) => {
+        const d = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(d?.error || "Could not load the bills.");
+        if (!cancelled) setBills(Array.isArray(d) ? d : []);
+      })
+      .catch((e: Error) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Cancelled bills are not sales and are not owed
-  const liveBills = bills.filter((b) => b.status !== "CANCELLED");
-  const totalRevenue = liveBills.reduce((sum, b) => sum + (b.grandTotal || 0), 0);
-  const totalBalanceDue = liveBills.reduce((sum, b) => sum + (b.balanceDue || 0), 0);
-  const totalDeposits = liveBills.reduce((sum, b) => sum + (b.securityDepositHeld || 0), 0);
+  const today = todayInIndia();
+  const fy = financialYearOf(today);
+  const range: { from: string; to: string; label: string } | null =
+    period === "month"
+      ? { from: `${today.slice(0, 7)}-01`, to: `${today.slice(0, 7)}-31`, label: "this month" }
+      : period === "year"
+        ? { from: fy.start, to: fy.end, label: fy.label }
+        : null;
+
+  // Drafts and cancelled bills are not sales (same rule as Home).
+  const liveBills = useMemo(() => (bills || []).filter(isLiveBill), [bills]);
+  const shown = liveBills
+    .filter((b) => !range || (String(b.billDate).slice(0, 10) >= range.from && String(b.billDate).slice(0, 10) <= range.to))
+    .sort((a, b) => String(b.billDate).localeCompare(String(a.billDate)) || String(b.billNumber).localeCompare(String(a.billNumber)));
+  const sales = shown.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
+  const shownTaxable = shown.reduce((s, b) => s + (Number(b.taxableAmount) || 0), 0);
+  const shownTax = shown.reduce((s, b) => s + (Number(b.totalTax) || 0), 0);
+  const shownToCollect = moneyToCollect(shown).total;
+  // Money to collect and deposits held are for all bills as of today, exactly as on Home.
+  const toCollect = moneyToCollect(bills || []);
+  const deposits = depositsHeldOn(bills || []);
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
-          <BarChart3 className="w-6 h-6 text-indigo-600" />
-          Financial & Inventory Business Registers
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Complete statutory reporting: Rental Sales Register, Customer Ledgers, Stock Utilization, and Custodian Deposits.
-        </p>
-      </div>
-
-      {/* Purpose & Workflow Explanation Card */}
-      <div className="bg-white border border-indigo-200/80 rounded-xl p-4 shadow-xs text-xs space-y-3">
-        <div className="flex items-start gap-3">
-          <div className="p-2 rounded-lg bg-indigo-50 text-indigo-700 font-semibold shrink-0">
-            ℹ️
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-semibold text-slate-900 text-sm">Reports & Registers Workflow</h2>
-            <p className="text-slate-600 leading-relaxed">
-              <strong>Purpose:</strong> Review rental activity, inventory movement, outstanding payments, and transaction records. Reports use actual saved records and accurate calculations without fabricated totals or duplicate payments.
-            </p>
-          </div>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
+            <BarChart3 className="w-6 h-6 text-indigo-600" />
+            Bills report
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">Bills raised, money to collect and deposits held. Drafts and cancelled bills are not counted.</p>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100">
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-semibold text-2xs mb-1">Step 1</span>
-            <p className="font-semibold text-slate-800 text-xs">Select Register</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Choose Sales Register, Outstanding Receivables, or Deposits Ledger.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-semibold text-2xs mb-1">Step 2</span>
-            <p className="font-semibold text-slate-800 text-xs">Apply Filters</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Filter by date interval, customer account, company profile, or status.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-semibold text-2xs mb-1">Step 3</span>
-            <p className="font-semibold text-slate-800 text-xs">Review Results</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Inspect GST breakdowns, audited totals, and live item movements.</p>
-          </div>
-
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200">
-            <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-semibold text-2xs mb-1">Step 4</span>
-            <p className="font-semibold text-slate-800 text-xs">Export & Audit</p>
-            <p className="text-slate-500 text-2xs mt-0.5">Export verified ledger records for accounting & statutory tax filings.</p>
-          </div>
+        <div className="flex gap-1 rounded-lg border border-slate-300 bg-white p-1" role="radiogroup" aria-label="Period">
+          {([
+            ["month", "This month"],
+            ["year", "This financial year"],
+            ["all", "All time"],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={period === key}
+              onClick={() => setPeriod(key)}
+              className={`h-9 px-3 rounded-md text-sm ${period === key ? "bg-blue-700 text-white font-medium" : "text-slate-700 hover:bg-slate-50"}`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
+
+      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-base text-rose-800">{error}</div>}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-l-4 border-l-emerald-500">
-          <div className="text-xs text-slate-500 font-semibold">Total Invoiced Sales</div>
-          <div className="text-2xl font-semibold text-slate-900 font-mono mt-1">{formatINR(totalRevenue)}</div>
-          <div className="text-xs text-slate-500 mt-1">{liveBills.length} bills (cancelled not counted)</div>
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <div className="text-sm text-slate-500">Sales</div>
+          <div className="text-2xl font-semibold text-slate-900 tabular-nums mt-1">{formatINR(sales)}</div>
+          <div className="text-sm text-slate-500 mt-1">
+            {shown.length} {shown.length === 1 ? "bill" : "bills"} {range ? `in ${range.label}` : "in all"}
+          </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-l-4 border-l-amber-500">
-          <div className="text-xs text-slate-500 font-semibold">Accounts Receivable (Outstanding)</div>
-          <div className="text-2xl font-semibold text-amber-600 font-mono mt-1">{formatINR(totalBalanceDue)}</div>
-          <div className="text-xs text-slate-500 mt-1">Pending settlement from clients</div>
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <div className="text-sm text-slate-500">Money to collect</div>
+          <div className="text-2xl font-semibold text-amber-700 tabular-nums mt-1">{formatINR(toCollect.total)}</div>
+          <div className="text-sm text-slate-500 mt-1">
+            From {toCollect.billCount} {toCollect.billCount === 1 ? "bill" : "bills"}, all dates, as of today.{" "}
+            <Link href="/bills/pending" className="text-blue-700 hover:underline">
+              Pending bills
+            </Link>
+          </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-l-4 border-l-blue-500">
-          <div className="text-xs text-slate-500 font-semibold">Security Deposits in Custody</div>
-          <div className="text-2xl font-semibold text-blue-600 font-mono mt-1">{formatINR(totalDeposits)}</div>
-          <div className="text-xs text-slate-500 mt-1">Refundable upon damage inspection</div>
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <div className="text-sm text-slate-500">Deposits held</div>
+          <div className="text-2xl font-semibold text-slate-900 tabular-nums mt-1">{formatINR(deposits.total)}</div>
+          <div className="text-sm text-slate-500 mt-1">
+            To give back on {deposits.billCount} {deposits.billCount === 1 ? "bill" : "bills"}
+          </div>
         </div>
       </div>
 
-      {/* Bill Register Summary */}
-      <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-3">
-        <h3 className="text-sm font-semibold text-slate-900 flex items-center justify-between">
-          <span>Billing Register (GST & Non-GST Breakdown)</span>
-        </h3>
+      <div className="bg-white rounded-xl p-5 border border-slate-200 space-y-3">
+        <h2 className="text-[15px] font-semibold text-slate-900">Bills {range ? `in ${range.label}` : "(all time)"}</h2>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-sm min-w-[860px]">
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <th className="py-2.5 px-3">Bill No</th>
-                <th className="py-2.5 px-3">Date</th>
-                <th className="py-2.5 px-3">Company Profile</th>
-                <th className="py-2.5 px-3">Customer</th>
-                <th className="py-2.5 px-3 text-right">Taxable</th>
-                <th className="py-2.5 px-3 text-right">Taxes</th>
-                <th className="py-2.5 px-3 text-right">Grand Total</th>
-                <th className="py-2.5 px-3 text-right">Balance Due</th>
+                <th className="py-2.5 px-3 font-medium">Bill no.</th>
+                <th className="py-2.5 px-3 font-medium">Date</th>
+                <th className="py-2.5 px-3 font-medium">Company</th>
+                <th className="py-2.5 px-3 font-medium">Customer</th>
+                <th className="py-2.5 px-3 font-medium text-right">Before GST</th>
+                <th className="py-2.5 px-3 font-medium text-right">GST</th>
+                <th className="py-2.5 px-3 font-medium text-right">Bill total</th>
+                <th className="py-2.5 px-3 font-medium text-right">Money to collect</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 font-mono bg-white">
-              {bills.map((b) => (
-                <tr key={b.id} className="hover:bg-slate-50 transition">
-                  <td className="py-2 px-3 text-emerald-600 font-semibold">{b.billNumber}</td>
-                  <td className="py-2 px-3 text-slate-500">{b.billDate}</td>
-                  <td className="py-2 px-3 font-sans text-slate-700">{b.companySnapshot?.displayName}</td>
-                  <td className="py-2 px-3 font-sans text-slate-900 font-medium">{b.customerName}</td>
-                  <td className="py-2 px-3 text-right text-slate-700">{formatINR(b.taxableAmount)}</td>
-                  <td className="py-2 px-3 text-right text-emerald-600">{formatINR(b.totalTax)}</td>
-                  <td className="py-2 px-3 text-right font-semibold text-slate-900">{formatINR(b.grandTotal)}</td>
-                  <td className="py-2 px-3 text-right text-amber-600 font-semibold">{formatINR(b.balanceDue)}</td>
+            <tbody className="divide-y divide-slate-100">
+              {bills === null && !error ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-500">
+                    Loading…
+                  </td>
                 </tr>
-              ))}
+              ) : shown.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-500">
+                    No bills {range ? `in ${range.label}` : "yet"}
+                  </td>
+                </tr>
+              ) : (
+                shown.map((b) => (
+                  <tr key={b.id} className="hover:bg-slate-50">
+                    <td className="py-2 px-3 font-medium">
+                      <Link href={`/bills/${b.id}`} className="text-blue-700 hover:underline">
+                        {b.billNumber}
+                      </Link>
+                    </td>
+                    <td className="py-2 px-3 text-slate-600 whitespace-nowrap">{dateLabel(b.billDate)}</td>
+                    <td className="py-2 px-3 text-slate-700">{b.companySnapshot?.displayName}</td>
+                    <td className="py-2 px-3 text-slate-900">{b.customerName}</td>
+                    <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(b.taxableAmount)}</td>
+                    <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(b.totalTax)}</td>
+                    <td className="py-2 px-3 text-right tabular-nums font-medium text-slate-900">{formatINR(b.grandTotal)}</td>
+                    <td className="py-2 px-3 text-right tabular-nums font-medium text-amber-700">
+                      {Number(b.balanceDue) > 0.005 ? formatINR(b.balanceDue) : "–"}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
+            {shown.length > 0 && (
+              <tfoot className="border-t border-slate-200 bg-slate-50/60 font-medium">
+                <tr>
+                  <td colSpan={4} className="py-2.5 px-3 text-slate-700">
+                    Total of {shown.length} {shown.length === 1 ? "bill" : "bills"}
+                  </td>
+                  <td className="py-2.5 px-3 text-right tabular-nums">{formatINR(shownTaxable)}</td>
+                  <td className="py-2.5 px-3 text-right tabular-nums">{formatINR(shownTax)}</td>
+                  <td className="py-2.5 px-3 text-right tabular-nums text-slate-900">{formatINR(sales)}</td>
+                  <td className="py-2.5 px-3 text-right tabular-nums text-amber-700">{formatINR(shownToCollect)}</td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>

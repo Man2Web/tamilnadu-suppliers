@@ -25,7 +25,7 @@ export const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "
 /** Cash / UPI / Bank transfer / Cheque / Card as big buttons: one tap, no dropdown. */
 export function PaidThroughPicker({ value, onChange, name }: { value: PaidThrough; onChange: (v: PaidThrough) => void; name: string }) {
   return (
-    <div role="radiogroup" aria-label="Paid through" className="flex flex-wrap gap-2">
+    <div role="radiogroup" aria-label="Paid by" className="flex flex-wrap gap-2">
       {PAID_THROUGH.map((p) => {
         const on = value === p.key;
         return (

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, Plus } from "lucide-react";
-import { moneyMethodLabel, type AccountSummary, type LedgerLine } from "@/lib/books/banking";
+import { countsInTotals, moneyMethodLabel, notInAnyAccountWords, type AccountSummary, type LedgerLine } from "@/lib/books/banking";
 import type { MoneyAccount } from "@/lib/types/modules";
 import { OwnerOnly, dateLabel, primaryBtn, rupees, secondaryBtn } from "@/components/books/ui";
 import { AccountDialog, MoneyEntryDialog } from "@/components/books/BankingDialogs";
@@ -24,7 +24,9 @@ function BankingScreen() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | { kind: "account"; account: MoneyAccount | null } | { kind: "move" } | { kind: "in-out" }>(null);
+  const [dialog, setDialog] = useState<
+    null | { kind: "account"; account: MoneyAccount | null } | { kind: "move"; fromId?: string } | { kind: "in-out" }
+  >(null);
 
   const load = useCallback(async () => {
     try {
@@ -51,7 +53,10 @@ function BankingScreen() {
 
   const allAccounts = data?.accounts.map((s) => s.account) || [];
   const active = (data?.accounts || []).filter((s) => s.account.isActive);
-  const total = active.reduce((s, a) => s + a.balance, 0);
+  // A switched-off account stays on this page (and in the total) while money is left in it.
+  const shown = (data?.accounts || []).filter((s) => countsInTotals(s.account, s.balance));
+  const total = shown.reduce((s, a) => s + a.balance, 0);
+  const looseMethods = (data?.unassigned.methods || []).map(moneyMethodLabel).join(", ");
 
   return (
     <div className="max-w-[1440px] mx-auto flex flex-col gap-6">
@@ -80,8 +85,8 @@ function BankingScreen() {
 
       {data && data.unassigned.count > 0 && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-base text-amber-900">
-          {rupees(data.unassigned.moneyIn + data.unassigned.moneyOut, 0)} paid by {data.unassigned.methods.map(moneyMethodLabel).join(", ")} is not in any
-          account. Edit an account and tick {data.unassigned.methods.map(moneyMethodLabel).join(", ")}.
+          {notInAnyAccountWords(data.unassigned.moneyIn, data.unassigned.moneyOut)} {active.length > 0 ? "Edit an account" : "Add an account"}
+          {looseMethods ? ` and tick ${looseMethods}.` : "."}
         </div>
       )}
 
@@ -90,7 +95,7 @@ function BankingScreen() {
       {data && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {active.map((s) => (
+            {shown.map((s) => (
               <section key={s.account.id} className="rounded-xl bg-white border border-slate-200 px-5 py-5 flex flex-col">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -99,6 +104,7 @@ function BankingScreen() {
                     </Link>
                     <p className="mt-0.5 text-sm text-slate-500 truncate">
                       {s.account.kind === "CASH" ? "Cash" : ["Bank", s.account.bankName, s.account.accountLast4 ? `••${s.account.accountLast4}` : ""].filter(Boolean).join(" · ")}
+                      {s.account.isActive ? "" : " · Switched off"}
                     </p>
                   </div>
                   <button
@@ -114,9 +120,20 @@ function BankingScreen() {
                   This month: in <span className="text-slate-700 tabular-nums">{rupees(s.monthIn, 0)}</span> · out{" "}
                   <span className="text-slate-700 tabular-nums">{rupees(s.monthOut, 0)}</span>
                 </p>
-                <p className="mt-1 text-sm text-slate-500">
-                  Takes: {s.account.usedFor.length ? s.account.usedFor.map(moneyMethodLabel).join(", ") : "nothing yet"}
-                </p>
+                {s.account.isActive ? (
+                  <p className="mt-1 text-sm text-slate-500">
+                    Takes: {s.account.usedFor.length ? s.account.usedFor.map(moneyMethodLabel).join(", ") : "nothing yet"}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-sm text-amber-800">
+                    Switched off, but money is still in it.{" "}
+                    {active.length > 0 && (
+                      <button type="button" onClick={() => setDialog({ kind: "move", fromId: s.account.id })} className="text-blue-700 hover:underline">
+                        Move the money out
+                      </button>
+                    )}
+                  </p>
+                )}
                 <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap gap-x-5 gap-y-2 text-sm">
                   <Link href={`/banking/${s.account.id}?period=today`} className="text-blue-700 hover:underline">
                     Today
@@ -130,7 +147,7 @@ function BankingScreen() {
                 </div>
               </section>
             ))}
-            {active.length === 0 && (
+            {shown.length === 0 && (
               <div className="md:col-span-2 xl:col-span-3 rounded-xl bg-white border border-slate-200 px-5 py-10 text-center">
                 <p className="text-base text-slate-600">No accounts yet</p>
                 <button type="button" onClick={() => setDialog({ kind: "account", account: null })} className={`${primaryBtn} mt-4`}>
@@ -141,7 +158,7 @@ function BankingScreen() {
             )}
           </div>
 
-          {active.length > 1 && (
+          {shown.length > 1 && (
             <p className="text-base text-slate-600 -mt-2">
               All accounts together: <span className="font-semibold text-slate-900 tabular-nums">{rupees(total)}</span>
             </p>
@@ -192,7 +209,13 @@ function BankingScreen() {
         <AccountDialog account={dialog.account} accounts={allAccounts} onClose={() => setDialog(null)} onSaved={saved} />
       )}
       {(dialog?.kind === "move" || dialog?.kind === "in-out") && (
-        <MoneyEntryDialog mode={dialog.kind} accounts={allAccounts} onClose={() => setDialog(null)} onSaved={saved} />
+        <MoneyEntryDialog
+          mode={dialog.kind}
+          accounts={allAccounts}
+          defaultAccountId={dialog.kind === "move" ? dialog.fromId : undefined}
+          onClose={() => setDialog(null)}
+          onSaved={saved}
+        />
       )}
     </div>
   );

@@ -3,6 +3,7 @@ import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { isImportedBill, IMPORTED_BILL_NO_DISPATCH } from "@/lib/excel/importedBill";
 
 export async function POST(
   req: Request,
@@ -15,28 +16,45 @@ export async function POST(
     const { id } = await params;
     const bill = await store.getBill(id);
     if (!bill) return NextResponse.json({ error: "Bill not found" }, { status: 404 });
+    // Old bills from Import old records never send goods (the store refuses this too)
+    if (isImportedBill(bill)) return NextResponse.json({ error: IMPORTED_BILL_NO_DISPATCH }, { status: 400 });
 
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
 
-    // Duplicate dispatch guard
-    const existingGps = await store.getGatePassesByBillId(id);
-    if (existingGps && existingGps.length > 0) {
-      const isElevated =
-        actor.role === "ADMIN" ||
-        actor.role === "SUPER_ADMIN" ||
-        actor.role === "OWNER";
-      const isExplicitTrue = body?.allowAdditionalDispatch === true;
-
-      if (!isExplicitTrue || !isElevated) {
-        const firstGpNum = existingGps[0].gatePassNumber || (existingGps[0] as any).gate_pass_number || existingGps[0].id;
-        return NextResponse.json(
-          {
-            error: `Bill #${bill.billNumber} has already been dispatched under Gate Pass ${firstGpNum}. Duplicate dispatch rejected. Additional dispatches require ADMIN or OWNER authorization with explicit allowAdditionalDispatch flag.`,
-          },
-          { status: 400 }
-        );
+    // What each item on the bill still has to go out: quantity on the bill − already sent on earlier trips
+    const billLines: any[] =
+      bill.documentLines && bill.documentLines.length > 0 ? bill.documentLines : (bill.branches || []).flatMap((b) => b.items || []);
+    const toSend = new Map<string, { productId: string; itemName: string; sizeSpec?: string; ordered: number; sent: number }>();
+    for (const l of billLines) {
+      // Document notes are not goods: only product lines are sent
+      if ((l.entryType || "product") === "note" || !l.productId) continue;
+      const cur = toSend.get(l.productId) || { productId: l.productId, itemName: l.itemName, sizeSpec: l.sizeSpec, ordered: 0, sent: 0 };
+      cur.ordered += Math.max(0, Number(l.quantity) || 0);
+      toSend.set(l.productId, cur);
+    }
+    for (const gp of await store.getGatePassesByBillId(id)) {
+      for (const gi of gp.items || []) {
+        const cur = gi.productId ? toSend.get(gi.productId) : undefined;
+        if (cur) cur.sent += Number(gi.quantityDispatched || 0);
       }
     }
+
+    // The "Send goods" box sends { items: [{ productId, quantity }] }; with no list, everything still to send goes.
+    // The store checks again (inside its lock) that no trip sends more than the bill has.
+    const items = Array.isArray(body?.items)
+      ? body.items.map((it: any) => {
+          const line = toSend.get(it?.productId);
+          return {
+            productId: it?.productId,
+            itemName: line?.itemName || it?.itemName,
+            sizeSpec: line?.sizeSpec,
+            quantityDispatched: it?.quantityDispatched ?? it?.quantity,
+          };
+        })
+      : Array.from(toSend.values())
+          .filter((l) => l.ordered - l.sent > 0)
+          .map((l) => ({ productId: l.productId, itemName: l.itemName, sizeSpec: l.sizeSpec, quantityDispatched: l.ordered - l.sent }));
+
     const gatePass = await store.createGatePass({
       companyId: bill.companyId,
       customerId: bill.customerId,
@@ -49,17 +67,8 @@ export async function POST(
       driverName: body.driverName || null,
       driverPhone: body.driverPhone || null,
       notes: body.notes || null,
-      // Document notes are not goods: only product lines are dispatched
-      items: body.items || (bill.branches || []).flatMap((b) =>
-        b.items.filter((it) => (it.entryType || "product") !== "note").map((it) => ({
-          productId: it.productId,
-          itemName: it.itemName,
-          sizeSpec: it.sizeSpec,
-          quantityDispatched: it.quantity,
-        }))
-      ),
+      items,
       actor,
-      allowAdditionalDispatch: body?.allowAdditionalDispatch,
     });
 
     const updatedBill = await store.getBill(id);

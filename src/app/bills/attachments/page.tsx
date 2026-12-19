@@ -5,9 +5,8 @@ import Link from "next/link";
 import { ExternalLink, FileText, Loader2, Paperclip, Search, X } from "lucide-react";
 import type { Bill } from "@/lib/types";
 import type { Attachment } from "@/lib/types/modules";
-import SearchableSelect from "@/components/ui/SearchableSelect";
-import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
-import { useAuth } from "@/lib/auth/AuthContext";
+
+// View-only gallery of every file saved on bills. Files are added on the bill page ("Photos and files").
 
 interface BillGroup {
   billId: string;
@@ -20,14 +19,10 @@ interface BillGroup {
 const isPreviewable = (mime: string) => mime.startsWith("image/") && !/hei[cf]/.test(mime);
 
 export default function BillAttachmentsPage() {
-  const { isSuperAdmin, hasPermission } = useAuth();
-  const canUpload = isSuperAdmin || hasPermission("bills:amend") || hasPermission("bills:create") || hasPermission("dispatch:manage");
-
   const [attachments, setAttachments] = useState<Attachment[] | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [targetBillId, setTargetBillId] = useState("");
   const [preview, setPreview] = useState<Attachment | null>(null);
 
   const loadAttachments = useCallback(async () => {
@@ -51,12 +46,6 @@ export default function BillAttachmentsPage() {
     };
   }, [loadAttachments]);
 
-  const refresh = () => {
-    loadAttachments()
-      .then(setAttachments)
-      .catch((e: Error) => setError(e.message));
-  };
-
   const billById = useMemo(() => new Map(bills.map((b) => [b.id, b])), [bills]);
 
   const groups = useMemo(() => {
@@ -77,20 +66,6 @@ export default function BillAttachmentsPage() {
     return [...map.values()].sort((a, b) => b.latest.localeCompare(a.latest));
   }, [attachments, billById, search]);
 
-  const billOptions = useMemo(
-    () =>
-      bills
-        .filter((b) => b.status !== "CANCELLED")
-        .sort((a, b) => String(b.billDate).localeCompare(String(a.billDate)))
-        .map((b) => ({
-          value: b.id,
-          label: `${b.billNumber} — ${b.customerName}`,
-          searchText: `${b.billNumber} ${b.customerName} ${b.customerPhone || ""}`,
-          hint: b.billDate,
-        })),
-    [bills]
-  );
-  const targetBill = targetBillId ? billById.get(targetBillId) : undefined;
   const totalFiles = attachments?.length || 0;
 
   return (
@@ -100,37 +75,11 @@ export default function BillAttachmentsPage() {
           <Paperclip className="w-5 h-5 text-indigo-600" />
           Bill Attachments
         </h1>
-        <p className="text-xs text-slate-500 mt-1">Photos and PDF files saved against bills — delivery photos, signed copies, receipts.</p>
+        <p className="text-xs text-slate-500 mt-1">
+          Photos and PDF files saved on bills: delivery photos, signed copies, receipts. To add a file, press Open bill and use
+          Photos and files on the bill page.
+        </p>
       </div>
-
-      {canUpload && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3 text-xs">
-          <div className="font-semibold text-slate-800">Add files to a bill</div>
-          <div className="max-w-xl">
-            <SearchableSelect
-              options={billOptions}
-              value={targetBillId}
-              onChange={(v) => setTargetBillId(v)}
-              placeholder="Choose a bill…"
-              searchPlaceholder="Type bill no., customer or phone"
-              emptyText="No bill matches"
-              clearLabel="Clear"
-              ariaLabel="Bill to attach files to"
-            />
-          </div>
-          {targetBill && (
-            <AttachmentsPanel
-              key={targetBill.id}
-              entityType="BILL"
-              entityId={targetBill.id}
-              entityLabel={targetBill.billNumber}
-              canEdit
-              title={`Files for ${targetBill.billNumber}`}
-              onChange={refresh}
-            />
-          )}
-        </div>
-      )}
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex items-center gap-3 shadow-xs">
         <div className="relative flex-1">

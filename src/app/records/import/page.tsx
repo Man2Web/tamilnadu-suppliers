@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, UploadCloud, XCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import type { RecordsPreview } from "@/lib/excel/records-importer";
 
 interface CompanyOption {
@@ -80,8 +81,12 @@ export default function ImportRecordsPage() {
     }
   };
 
-  if (!hasPermission("bills:create")) {
-    return <p className="text-sm text-slate-500">You do not have permission to import records.</p>;
+  // Owner / admin only: the server needs both "change products" and "make bills" too.
+  const canImport =
+    ROUTE_PERMISSIONS.recordsImport.some((p) => hasPermission(p)) &&
+    ROUTE_PERMISSIONS.recordsImportAlso.some((p) => hasPermission(p));
+  if (!canImport) {
+    return <p className="text-sm text-slate-500">Only the owner or an admin can import old records. Ask the owner to give you access.</p>;
   }
 
   const s = preview?.summary;
@@ -89,7 +94,7 @@ export default function ImportRecordsPage() {
   return (
     <div className="max-w-5xl space-y-6">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">Import Older Records</h1>
+        <h1 className="text-xl font-semibold text-slate-900">Import old records</h1>
         <p className="text-sm text-slate-500 mt-1">
           Upload an Excel file with old customers, bills with their payments, or product updates. You see a full preview
           first; nothing is saved until you confirm.
@@ -291,7 +296,9 @@ export default function ImportRecordsPage() {
               Import {s.billsToCreate + s.customersToCreate + s.productsToCreate + s.productsToUpdate} records
             </button>
             <p className="text-xs text-slate-500">
-              Rows with errors and records that already exist are skipped. Imported bills never change stock.
+              Rows with errors and records that already exist are skipped. Old bills never change stock and are not
+              shown in Deliveries due. On the Products sheet, &ldquo;Total Stock&rdquo; does change stock: the change is
+              saved in the stock history as &ldquo;Excel import&rdquo;.
             </p>
           </div>
         </div>

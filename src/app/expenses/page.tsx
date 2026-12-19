@@ -1,11 +1,13 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Plus, Search } from "lucide-react";
 import NumberInput from "@/components/ui/NumberInput";
 import { enterMovesToNextField } from "@/lib/utils/formKeys";
 import { EXPENSE_CATEGORIES, expenseCategoryLabel, paidThroughLabel } from "@/lib/books/expenseCategories";
+import { vendorNameKey, type VendorBalance } from "@/lib/books/payables";
 import type { Expense, PaidThrough, Vendor } from "@/lib/types/modules";
 import {
   Dialog,
@@ -81,6 +83,8 @@ function ExpensesScreen() {
   const params = useSearchParams();
   const [expenses, setExpenses] = useState<Expense[] | null>(null);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  // What we owe each vendor for purchases (to warn when an expense is paid to one of them).
+  const [owed, setOwed] = useState<VendorBalance[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [period, setPeriod] = useState<Period>("this-month");
@@ -93,15 +97,18 @@ function ExpensesScreen() {
 
   const load = useCallback(async () => {
     try {
-      const [eRes, vRes] = await Promise.all([
+      const [eRes, vRes, pRes] = await Promise.all([
         fetch("/api/expenses", { credentials: "include", cache: "no-store" }),
         fetch("/api/vendors", { credentials: "include" }),
+        fetch("/api/vendor-payments", { credentials: "include", cache: "no-store" }),
       ]);
       const eData = await eRes.json().catch(() => null);
       if (!eRes.ok) throw new Error(eData?.error || "Could not load expenses.");
       setExpenses(Array.isArray(eData) ? eData : []);
       const vData = await vRes.json().catch(() => []);
       setVendors(Array.isArray(vData) ? vData.filter((v: Vendor) => v.isActive) : []);
+      const pData = await pRes.json().catch(() => null);
+      setOwed(pRes.ok && Array.isArray(pData?.payables?.vendors) ? pData.payables.vendors : []);
       setLoadError(null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "Could not load expenses.");
@@ -167,9 +174,16 @@ function ExpensesScreen() {
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
 
   const onPaidTo = (value: string) => {
-    const match = vendors.find((v) => v.name.toLowerCase() === value.trim().toLowerCase());
+    const match = vendors.find((v) => vendorNameKey(v.name) === vendorNameKey(value));
     setForm((f) => (f ? { ...f, paidTo: value, vendorId: match ? match.id : null, vendorGstin: f.vendorGstin || match?.gstin || "" } : f));
   };
+
+  // "Paid to" is a vendor we owe for purchases: that money belongs in Payments made, not in Expenses.
+  const owedToPaidTo = (() => {
+    if (!form || (!form.vendorId && !form.paidTo.trim())) return null;
+    const v = owed.find((b) => (form.vendorId ? b.vendorId === form.vendorId : vendorNameKey(b.name) === vendorNameKey(form.paidTo)));
+    return v && v.balance > 0.005 ? v : null;
+  })();
 
   const save = async (ev: React.FormEvent) => {
     ev.preventDefault();
@@ -293,7 +307,7 @@ function ExpensesScreen() {
                 <th className="py-3 px-4 font-medium">Date</th>
                 <th className="py-3 px-4 font-medium">Spent on</th>
                 <th className="py-3 px-4 font-medium">Paid to</th>
-                <th className="py-3 px-4 font-medium">Paid through</th>
+                <th className="py-3 px-4 font-medium">Paid by</th>
                 <th className="py-3 px-4 font-medium">Bill no.</th>
                 <th className="py-3 px-4 font-medium text-right">Amount</th>
               </tr>
@@ -382,7 +396,7 @@ function ExpensesScreen() {
               />
             </div>
             <div className="sm:col-span-2">
-              <span className={labelCls}>Paid through</span>
+              <span className={labelCls}>Paid by</span>
               <PaidThroughPicker name="exp-paid-through" value={form.paidThrough} onChange={(v) => set("paidThrough", v)} />
             </div>
             <div>
@@ -402,6 +416,15 @@ function ExpensesScreen() {
                 ))}
               </datalist>
             </div>
+            {owedToPaidTo && (
+              <div role="note" className="sm:col-span-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                You owe {owedToPaidTo.name} {rupees(owedToPaidTo.balance)} for purchases. To pay that, use{" "}
+                <Link href={`/purchases/payments?vendor=${encodeURIComponent(owedToPaidTo.key)}`} className="font-medium text-blue-700 underline">
+                  Payments made
+                </Link>
+                .
+              </div>
+            )}
             <div>
               <label className={labelCls} htmlFor="exp-ref">
                 Bill or receipt no. <span className="font-normal text-slate-500">(if any)</span>

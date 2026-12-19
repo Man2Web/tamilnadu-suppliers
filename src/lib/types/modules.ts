@@ -109,9 +109,9 @@ export const STOCK_ENTRY_LABEL: Record<StockEntryType, string> = {
   STOCK_OUT: "Stock out",
   PURCHASE: "Purchase",
   REPAIRED: "Repaired",
-  FOUND: "Found",
+  FOUND: "Missing piece came back",
   SCRAP_DAMAGED: "Scrapped (damaged)",
-  MARK_DAMAGED: "Marked damaged",
+  MARK_DAMAGED: "Damaged in godown",
   WRITE_OFF_MISSING: "Written off (missing)",
 };
 

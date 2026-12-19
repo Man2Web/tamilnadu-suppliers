@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { CalendarRange, CheckCircle2, Loader2, Plus, Power, Trash2, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { CalendarRange, Loader2, Plus, Trash2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import type { FinancialYear } from "@/lib/types/modules";
@@ -41,7 +41,7 @@ export default function FinancialYearsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ label: "", startDate: "", endDate: "", makeActive: false });
+  const [form, setForm] = useState({ label: "", startDate: "", endDate: "" });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -61,11 +61,9 @@ export default function FinancialYearsPage() {
   }, [reloadKey]);
 
   const reload = () => setReloadKey((k) => k + 1);
-  const active = useMemo(() => years.find((y) => y.isActive) || null, [years]);
 
   const openForm = () => {
-    const next = suggestNext(years);
-    setForm({ ...next, makeActive: !active });
+    setForm(suggestNext(years));
     setError(null);
     setShowForm(true);
   };
@@ -94,39 +92,14 @@ export default function FinancialYearsPage() {
         body: JSON.stringify(form),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not create the financial year.");
-      setNotice(`Financial year ${data.label} added${data.isActive ? " and made active" : ""}.`);
+      if (!res.ok) throw new Error(data.error || "Could not add the financial year.");
+      setNotice(`Financial year ${data.label} added.`);
       setShowForm(false);
       reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const activate = async (fy: FinancialYear) => {
-    const msg = active
-      ? `Make ${fy.label} the active financial year?\n\nNew bills will be numbered in ${fy.label} instead of ${active.label}. Bills already made keep their numbers.`
-      : `Make ${fy.label} the active financial year?\n\nNew bills will be numbered in ${fy.label}, starting from 0001.`;
-    if (!window.confirm(msg)) return;
-    setBusyId(fy.id);
-    setError(null);
-    try {
-      const res = await fetch(`/api/financial-years/${fy.id}`, {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "activate" }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not activate the financial year.");
-      setNotice(`${fy.label} is now the active financial year.`);
-      reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -147,41 +120,13 @@ export default function FinancialYearsPage() {
     }
   };
 
-  const stopNumbering = async () => {
-    if (
-      !window.confirm(
-        `Stop financial-year bill numbering?\n\n${active ? `${active.label} will no longer be active. ` : ""}New bills will go back to the company's running bill number. Bills already made keep their numbers.`
-      )
-    )
-      return;
-    setBusyId("all");
-    setError(null);
-    try {
-      const res = await fetch("/api/financial-years", {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "deactivate-all" }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not stop financial-year numbering.");
-      setNotice("Financial-year numbering stopped. New bills use the company's running number.");
-      reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   // Wait for the sign-in check before deciding access, so nobody sees a false "no permission" message.
-
   if (authLoading) return <div className="py-12 text-center text-xs text-slate-500">Loading…</div>;
 
   if (!canView) {
     return (
       <div className="max-w-3xl mx-auto p-6 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800">
-        You do not have permission to view financial years.
+        You do not have access to financial years. Ask the owner to give you access.
       </div>
     );
   }
@@ -192,31 +137,19 @@ export default function FinancialYearsPage() {
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <CalendarRange className="w-6 h-6 text-blue-600" />
-            Financial Years for Billing
+            Financial years
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Bill numbers restart from 0001 in each financial year and include its label (for example <span className="font-mono">2026-27/0001</span>).
-            Only one financial year is active at a time.
+          <p className="text-sm text-slate-600 mt-1">
+            Bill numbers restart every 1 April, for example <span className="font-mono">2026-27/0001</span>.
           </p>
         </div>
         {canManage && (
-          <div className="flex gap-2">
-            {active && (
-              <button
-                onClick={stopNumbering}
-                disabled={busyId !== null}
-                className="text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 disabled:opacity-60"
-              >
-                <Power className="w-3.5 h-3.5" /> Stop financial-year numbering
-              </button>
-            )}
-            <button
-              onClick={openForm}
-              className="text-xs font-semibold px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add financial year
-            </button>
-          </div>
+          <button
+            onClick={openForm}
+            className="text-xs font-semibold px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add financial year
+          </button>
         )}
       </div>
 
@@ -236,16 +169,6 @@ export default function FinancialYearsPage() {
           </button>
         </div>
       )}
-
-      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs text-xs text-slate-700">
-        {active ? (
-          <span>
-            New bills are numbered in <span className="font-semibold text-slate-900">{active.label}</span> ({formatDate(active.startDate)} – {formatDate(active.endDate)}).
-          </span>
-        ) : (
-          <span>No financial year is active. New bills use each company&apos;s running bill number.</span>
-        )}
-      </div>
 
       {showForm && canManage && (
         <form onSubmit={save} className="bg-white border border-blue-200 rounded-xl p-4 shadow-xs space-y-3">
@@ -277,7 +200,7 @@ export default function FinancialYearsPage() {
               />
             </label>
             <label className="space-y-1">
-              <span className="font-semibold text-slate-700">Label (shown in bill numbers)</span>
+              <span className="font-semibold text-slate-700">Name (shown in bill numbers)</span>
               <input
                 type="text"
                 required
@@ -288,10 +211,6 @@ export default function FinancialYearsPage() {
               />
             </label>
           </div>
-          <label className="flex items-center gap-2 text-xs text-slate-700">
-            <input type="checkbox" checked={form.makeActive} onChange={(e) => setForm((f) => ({ ...f, makeActive: e.target.checked }))} />
-            Make this the active financial year now{active ? ` (instead of ${active.label})` : ""}
-          </label>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShowForm(false)} className="text-xs font-semibold px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
               Cancel
@@ -310,61 +229,44 @@ export default function FinancialYearsPage() {
               <th className="py-3 px-3">Financial year</th>
               <th className="py-3 px-3">From</th>
               <th className="py-3 px-3">To</th>
-              <th className="py-3 px-3 text-center">Bills numbered</th>
-              <th className="py-3 px-3">Status</th>
-              {canManage && <th className="py-3 px-3 text-right">Actions</th>}
+              <th className="py-3 px-3 text-center">Bills</th>
+              {canManage && <th className="py-3 px-3 text-right">Delete</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-500">
+                <td colSpan={canManage ? 5 : 4} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : years.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-500">
+                <td colSpan={canManage ? 5 : 4} className="py-8 text-center text-slate-500">
                   No financial years yet.{canManage ? " Add one to start numbering bills by financial year." : ""}
                 </td>
               </tr>
             ) : (
               years.map((fy) => (
-                <tr key={fy.id} className={fy.isActive ? "bg-emerald-50/40" : "hover:bg-slate-50"}>
+                <tr key={fy.id} className="hover:bg-slate-50">
                   <td className="py-3 px-3 font-semibold text-slate-900 font-mono">{fy.label}</td>
                   <td className="py-3 px-3 text-slate-700">{formatDate(fy.startDate)}</td>
                   <td className="py-3 px-3 text-slate-700">{formatDate(fy.endDate)}</td>
                   <td className="py-3 px-3 text-center font-mono">{fy.billCount ?? 0}</td>
-                  <td className="py-3 px-3">
-                    {fy.isActive ? (
-                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Active
-                      </span>
-                    ) : (
-                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-50 text-slate-600 border border-slate-200">Inactive</span>
-                    )}
-                  </td>
                   {canManage && (
                     <td className="py-3 px-3 text-right whitespace-nowrap">
-                      {!fy.isActive && (
-                        <button
-                          onClick={() => activate(fy)}
-                          disabled={busyId !== null}
-                          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-60"
-                        >
-                          {busyId === fy.id ? "Working…" : "Make active"}
-                        </button>
-                      )}
-                      {(fy.billCount ?? 0) === 0 && (
+                      {(fy.billCount ?? 0) === 0 && years.length > 1 ? (
                         <button
                           onClick={() => remove(fy)}
                           disabled={busyId !== null}
-                          className="ml-2 text-rose-600 hover:text-rose-800 disabled:opacity-60 align-middle"
+                          className="text-rose-600 hover:text-rose-800 disabled:opacity-60 align-middle"
                           aria-label={`Delete ${fy.label}`}
-                          title="Delete (only possible while no bill is numbered in it)"
+                          title="Delete (only while no bill has a number in this year)"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
+                      ) : (
+                        <span className="text-slate-400">—</span>
                       )}
                     </td>
                   )}

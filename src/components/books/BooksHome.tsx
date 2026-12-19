@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { BooksDashboard, FinancialYearChoice } from "@/lib/books/dashboard";
+import { notInAnyAccountWords } from "@/lib/books/banking";
 
 // ============================================================================
 // Owner's Home (Zoho Books style). Billing staff see the simple step tiles
@@ -147,7 +148,7 @@ export default function BooksHome() {
     <div className="max-w-[1440px] mx-auto flex flex-col gap-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Dashboard</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Home</h1>
           <p className="mt-1 text-base text-slate-500">
             {data ? `${data.financialYear.label} · 1 Apr ${data.financialYear.start.slice(0, 4)} to 31 Mar ${data.financialYear.end.slice(0, 4)}` : "Money billed, received, spent and still to collect"}
           </p>
@@ -272,7 +273,10 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
                 {data.cashAndBank.accounts.map((a) => (
                   <li key={a.id}>
                     <Link href={`/banking/${a.id}`} className="flex items-baseline justify-between gap-4 hover:underline">
-                      <span className="text-[15px] text-slate-700 truncate">{a.name}</span>
+                      <span className="text-[15px] text-slate-700 truncate">
+                        {a.name}
+                        {a.isActive === false ? " (switched off)" : ""}
+                      </span>
                       <span className={`text-[15px] font-medium tabular-nums shrink-0 ${a.balance < 0 ? "text-rose-700" : "text-slate-900"}`}>{rupees(a.balance)}</span>
                     </Link>
                   </li>
@@ -281,8 +285,13 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
             ) : (
               <p className="mt-4 text-sm text-slate-500">No accounts yet</p>
             )}
-            {Math.abs(data.cashAndBank.notInAnyAccount) > 0.005 && (
-              <p className="mt-3 text-sm text-amber-800">{rupees(data.cashAndBank.notInAnyAccount)} is not in any account</p>
+            {notInAnyAccountWords(data.cashAndBank.notInAnyAccountIn ?? 0, data.cashAndBank.notInAnyAccountOut ?? 0) && (
+              <p className="mt-3 text-sm text-amber-800">
+                {notInAnyAccountWords(data.cashAndBank.notInAnyAccountIn ?? 0, data.cashAndBank.notInAnyAccountOut ?? 0)}{" "}
+                <Link href="/banking" className="underline">
+                  {data.cashAndBank.accounts.length > 0 ? "Edit an account" : "Add an account"}
+                </Link>
+              </p>
             )}
           </div>
         </Card>
@@ -303,6 +312,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
         <Card className="px-5 py-5">
           <p className="text-sm text-slate-500">Spent in {thisMonth.label}</p>
           <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{rupees(thisMonth.spent)}</p>
+          <p className="text-sm text-slate-500">Expenses + paid to vendors</p>
           <Change now={thisMonth.spent} before={thisMonth.previousSpent} beforeLabel={thisMonth.previousLabel} lowerIsBetter />
         </Card>
         <Card className="px-5 py-5">
@@ -320,7 +330,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
           <div>
             <h2 className="text-[15px] font-semibold text-slate-900">Billed, received and spent, by month</h2>
             <p className="mt-1 text-sm text-slate-500">
-              {yearTotals.billCount} {yearTotals.billCount === 1 ? "bill" : "bills"} in {data.financialYear.label}
+              {yearTotals.billCount} {yearTotals.billCount === 1 ? "bill" : "bills"} in {data.financialYear.label}. Spent = expenses + paid to vendors.
             </p>
           </div>
           <dl className="flex flex-wrap gap-x-8 gap-y-2">
@@ -378,7 +388,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
       {/* Who owes the most, where the money went, latest payments */}
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
         <Card className="pb-2">
-          <CardHead title="Who owes the most" meta="Customers with money still to pay" href="/bills/pending" linkLabel="All pending" />
+          <CardHead title="Who owes the most" meta="Money to collect, by customer" href="/bills/pending" linkLabel="All pending" />
           {data.topCustomers.length === 0 ? (
             <p className="px-5 py-8 text-base text-slate-500">Every customer has paid in full</p>
           ) : (
