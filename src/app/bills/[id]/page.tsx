@@ -32,6 +32,7 @@ import {
   Scale,
   Wallet,
   Printer,
+  Pencil,
 } from "lucide-react";
 import { Bill, GatePass, IncidentChargeStatus } from "@/lib/types";
 import ReturnsForm, { buildOutRows } from "@/components/makebill/ReturnsForm";
@@ -46,6 +47,7 @@ import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
 import type { EwayBill } from "@/lib/types/modules";
 import BillStepBar, { getBillStepIndex } from "@/components/bill/BillStepBar";
 import NextStepCard from "@/components/bill/NextStepCard";
+import ChangeItemsDialog from "@/components/bill/ChangeItemsDialog";
 import { invoiceStage, invoiceStageInfo } from "@/lib/books/invoiceStatus";
 
 const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -311,6 +313,9 @@ export default function BillWorkspacePage({
   const [ewayBills, setEwayBills] = useState<EwayBill[]>([]);
   const [ewayError, setEwayError] = useState<string | null>(null);
 
+  // "Change items" box (add items, change how many or the rate, remove an item)
+  const [showChangeItems, setShowChangeItems] = useState(false);
+
   // Section briefly outlined after the "Next step" button scrolls to it
   const [flashSection, setFlashSection] = useState<string | null>(null);
 
@@ -548,6 +553,12 @@ export default function BillWorkspacePage({
   const canSaveReturns = isSuperAdmin || ROUTE_PERMISSIONS.returnsProcess.some((p) => hasPermission(p));
   // An old bill from Import old records never sends goods (the server refuses it too)
   const importedOldBill = isImportedBill(bill);
+  // Items can be changed until all goods are back (the server checks the same, and keeps pieces already sent)
+  const canChangeItems =
+    !isLocked &&
+    !importedOldBill &&
+    !["RETURN_INSPECTION", "PENDING_SETTLEMENT"].includes(String(bill.status)) &&
+    (isSuperAdmin || hasPermission("bills:amend"));
   const canSendGoods = !importedOldBill && (isSuperAdmin || ROUTE_PERMISSIONS.dispatch.some((p) => hasPermission(p)));
   // A bill that has not been dispatched yet has nothing dispatched or returned, whatever the pre-filled return fields say
   // A cancelled bill was never dispatched (cancelling is refused once goods go out)
@@ -1662,6 +1673,30 @@ export default function BillWorkspacePage({
         )}
       </section>
 
+      {showChangeItems && (
+        <ChangeItemsDialog
+          billId={bill.id}
+          customerId={bill.customerId}
+          billDays={Math.max(1, Number(bill.rentalDuration || bill.rentalDays || 1))}
+          lines={productLines.map((l: any) => ({
+            id: l.id,
+            productId: l.productId,
+            itemName: l.itemName,
+            sizeSpec: l.sizeSpec,
+            quantity: Number(l.quantity) || 0,
+            unitPrice: Number(l.unitPrice) || 0,
+            days: Number(l.days) || undefined,
+          }))}
+          sentByProduct={sentByProduct}
+          onClose={() => setShowChangeItems(false)}
+          onSaved={async () => {
+            setShowChangeItems(false);
+            setHistoryRefreshKey((k) => k + 1);
+            await fetchBill();
+          }}
+        />
+      )}
+
       {/* 2. Items */}
       <section id="items" className={cardCls}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -1671,7 +1706,11 @@ export default function BillWorkspacePage({
               Items
             </h2>
             {!isLocked && (
-              <p className="text-sm text-slate-600 mt-0.5">Add or remove items and notes here. Changes are saved automatically.</p>
+              <p className="text-sm text-slate-600 mt-0.5">
+                {canChangeItems
+                  ? "Press Change items to add an item, change how many or the rate, or remove an item. Notes are saved automatically."
+                  : "Notes and pickup places are saved automatically."}
+              </p>
             )}
           </div>
 
@@ -1694,6 +1733,19 @@ export default function BillWorkspacePage({
               </label>
             )}
 
+            {canChangeItems && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerAutoSave(true);
+                  setShowChangeItems(true);
+                }}
+                className="h-10 px-4 inline-flex items-center gap-2 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition"
+              >
+                <Pencil className="w-4 h-4" aria-hidden="true" />
+                Change items
+              </button>
+            )}
             {!isLocked && (
               <>
                 <button type="button" onClick={handleAddBillNote} className={smallBtnCls}>

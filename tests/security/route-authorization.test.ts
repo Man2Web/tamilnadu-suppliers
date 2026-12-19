@@ -32,6 +32,7 @@ const CASES: Case[] = [
   { name: "products POST", load: () => import("../../src/app/api/products/route") as any, method: "POST", url: "/api/products", body: { name: "p" }, allowed: ["u-super", "u-admin"] },
   // Import old records adds bills, customers and items and changes stock: owner / admin only
   { name: "records/import POST", load: () => import("../../src/app/api/records/import/route") as any, method: "POST", url: "/api/records/import", allowed: ["u-super", "u-admin"] },
+  { name: "bills/[id]/items POST", load: () => import("../../src/app/api/bills/[id]/items/route") as any, method: "POST", url: "/api/bills/b1/items", params: { id: "b1" }, body: { lines: [] }, allowed: SUPER_ADMIN_BILLING },
   { name: "categories GET", load: () => import("../../src/app/api/categories/route") as any, method: "GET", url: "/api/categories", allowed: SUPER_ADMIN_BILLING },
   { name: "categories POST", load: () => import("../../src/app/api/categories/route") as any, method: "POST", url: "/api/categories", body: { name: "x" }, allowed: ["u-super", "u-admin"] },
   { name: "customers GET", load: () => import("../../src/app/api/customers/route") as any, method: "GET", url: "/api/customers", allowed: SUPER_ADMIN_BILLING },
