@@ -210,7 +210,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
             title="Money to collect"
             meta={receivables.billCount === 0 ? "Nothing to collect" : `From ${receivables.billCount} ${receivables.billCount === 1 ? "bill" : "bills"}, by how old the bill is`}
             href="/bills/pending"
-            linkLabel="Pending bills"
+            linkLabel="Open"
           />
           <div className="px-5 mt-4">
             <p className="text-3xl font-semibold text-slate-900 tabular-nums">{rupees(receivables.total)}</p>

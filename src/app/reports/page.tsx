@@ -105,7 +105,7 @@ export default function ReportsPage() {
           <div className="text-sm text-slate-500 mt-1">
             From {toCollect.billCount} {toCollect.billCount === 1 ? "bill" : "bills"}, all dates, as of today.{" "}
             <Link href="/bills/pending" className="text-blue-700 hover:underline">
-              Pending bills
+              Open Money to collect
             </Link>
           </div>
         </div>

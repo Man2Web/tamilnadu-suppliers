@@ -73,7 +73,7 @@ export default function BillAttachmentsPage() {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <Paperclip className="w-5 h-5 text-indigo-600" />
-          Bill Attachments
+          Attachments
         </h1>
         <p className="text-xs text-slate-500 mt-1">
           Photos and PDF files saved on bills: delivery photos, signed copies, receipts. To add a file, press Open bill and use

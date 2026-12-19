@@ -82,6 +82,14 @@ export default function FinancialYearsPage() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    // The first year changes how bills are numbered, so ask before it happens
+    if (
+      years.length === 0 &&
+      !window.confirm(
+        "After this, new bill numbers start again from 0001 with the year in them (for example TNS-GST1-2026-27/0001), instead of going on from the last bill number. Add the year?"
+      )
+    )
+      return;
     setSaving(true);
     setError(null);
     try {
@@ -140,7 +148,18 @@ export default function FinancialYearsPage() {
             Financial years
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Bill numbers restart every 1 April, for example <span className="font-mono">2026-27/0001</span>.
+            {years.length === 0 ? (
+              <>
+                No financial year is added, so bill numbers run one after another (for example{" "}
+                <span className="font-mono">TNS-GST1-0974</span>) and do not restart on 1 April. Add a year only if bill
+                numbers should start again from 0001 every year.
+              </>
+            ) : (
+              <>
+                Bill numbers restart every 1 April, with the year in the number (for example{" "}
+                <span className="font-mono">2026-27/0001</span>).
+              </>
+            )}
           </p>
         </div>
         {canManage && (

@@ -364,7 +364,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <ShoppingCart className="w-6 h-6 text-blue-600" />
-            Purchase Entry
+            Purchase entry
           </h1>
           <p className="text-xs text-slate-500 mt-1">Items bought from vendors, with photos of the vendor bill. Items from the stock list can be added to stock.</p>
         </div>

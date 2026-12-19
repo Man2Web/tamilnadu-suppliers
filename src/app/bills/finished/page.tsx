@@ -88,7 +88,7 @@ export default function FinishedBillsPage() {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-          Finished Bill Details
+          Finished bills
         </h1>
         <p className="text-xs text-slate-500 mt-1">Bills that are closed, settled or fully paid.</p>
       </div>

@@ -96,7 +96,7 @@ export default function MyAccountPage() {
           <div>
             <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <User className="w-6 h-6 text-blue-600" />
-              My Account & Profile
+              My account
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               View and manage your personal user credentials, profile information, and security settings.

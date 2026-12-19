@@ -547,7 +547,7 @@ export default function OverviewPage() {
               title="Money to collect"
               meta={`${rupees(pay.outstanding)} on ${plural(s.billsAwaitingPaymentOrClosure, "bill")}`}
               href="/bills/pending"
-              linkLabel="Pending bills"
+              linkLabel="Open"
             />
             {a.billsAwaitingPaymentOrClosure.length === 0 ? (
               <Empty>Every bill is paid up.</Empty>

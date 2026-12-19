@@ -44,7 +44,7 @@ export default function CancelledBillsPage() {
       <div>
         <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
           <Ban className="w-5 h-5 text-rose-600" />
-          Cancelled Bills
+          Cancelled bills
         </h1>
         <p className="text-xs text-slate-500 mt-1">
           Bills that were cancelled before goods went out, with the reason and who cancelled them. To cancel a bill, open it, press

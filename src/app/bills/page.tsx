@@ -86,7 +86,7 @@ export default function BillsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">All bill entries</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Bills</h1>
           <p className="text-sm text-slate-600 mt-1">
             Open bills. Click a bill to send goods, record returns or take payment. Finished and cancelled bills are on their own pages.
           </p>
