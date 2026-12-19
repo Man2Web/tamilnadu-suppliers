@@ -107,7 +107,10 @@ function daysBetween(from: string, to: string): number {
 
 /** A bill that counts as a sale: anything raised and not cancelled. */
 const isLiveBill = (b: Bill) => b.status !== "CANCELLED" && b.status !== "DRAFT";
-const moneyIn = (p: Payment) => !p.isReversed && p.paymentType !== "DEPOSIT_REFUND";
+// Received = money paid against bills. A security deposit is held to give
+// back, not earned, so it shows under "Security deposits held" instead.
+const moneyIn = (p: Payment) =>
+  !p.isReversed && p.paymentType !== "DEPOSIT_REFUND" && p.paymentType !== "SECURITY_DEPOSIT";
 const moneyOut = (p: Payment) => !p.isReversed && p.paymentType === "DEPOSIT_REFUND";
 
 export interface BooksExtras {

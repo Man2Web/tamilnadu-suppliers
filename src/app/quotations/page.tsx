@@ -271,7 +271,7 @@ export default function QuotationsPage() {
                         <button
                           onClick={() => {
                             setConvertModalQuote(q);
-                            setAdvancePaidInput(q.advanceRequired || 0);
+                            setAdvancePaidInput(0);
                           }}
                           disabled={convertingId === q.id}
                           className="inline-flex items-center gap-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1 rounded shadow-xs transition"

@@ -36,13 +36,14 @@ export default function NewCompanyPage() {
     state: "Tamil Nadu",
     stateCode: "33",
     placeOfSupply: "Vellore",
-    bankName: "City Union Bank",
+    // Bank details and number prefixes start empty: each company has its own (prefixes must not repeat)
+    bankName: "",
     bankAccountNo: "",
     bankIfsc: "",
-    bankBranch: "Vellore Branch",
-    invoicePrefix: "TNS-",
-    quotationPrefix: "TNQ-",
-    gatePassPrefix: "TNGP-",
+    bankBranch: "",
+    invoicePrefix: "",
+    quotationPrefix: "",
+    gatePassPrefix: "",
     termsAndConditions: "Subject to Vellore Jurisdiction. Breakage must be compensated as per actuals.",
     authorizedSignatoryTitle: "Authorised Signatory",
     logoUrl: "",
@@ -61,6 +62,10 @@ export default function NewCompanyPage() {
     }
     if (isGstRegistered(company.gstType) && !company.gstin) {
       setError("GSTIN is required for GST Registered entities.");
+      return;
+    }
+    if (!company.invoicePrefix?.trim() || !company.quotationPrefix?.trim() || !company.gatePassPrefix?.trim()) {
+      setError("Please fill in all three number prefixes (invoice, quotation and gate pass).");
       return;
     }
 
@@ -354,34 +359,37 @@ export default function NewCompanyPage() {
 
             <div className="md:col-span-2 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Invoice Prefix</label>
+                <label className="block text-slate-700 font-semibold mb-1">Invoice Prefix *</label>
                 <input
                   type="text"
-                  value={company.invoicePrefix || "TNS-"}
-                  onChange={(e) => handleChange("invoicePrefix", e.target.value)}
-                  placeholder="e.g. TNS-"
+                  required
+                  value={company.invoicePrefix || ""}
+                  onChange={(e) => handleChange("invoicePrefix", e.target.value.toUpperCase())}
+                  placeholder="e.g. ABC-"
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Quotation Prefix</label>
+                <label className="block text-slate-700 font-semibold mb-1">Quotation Prefix *</label>
                 <input
                   type="text"
-                  value={company.quotationPrefix || "TNQ-"}
-                  onChange={(e) => handleChange("quotationPrefix", e.target.value)}
-                  placeholder="e.g. TNQ-"
+                  required
+                  value={company.quotationPrefix || ""}
+                  onChange={(e) => handleChange("quotationPrefix", e.target.value.toUpperCase())}
+                  placeholder="e.g. ABCQ-"
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Gate Pass Prefix</label>
+                <label className="block text-slate-700 font-semibold mb-1">Gate Pass Prefix *</label>
                 <input
                   type="text"
-                  value={company.gatePassPrefix || "TNGP-"}
-                  onChange={(e) => handleChange("gatePassPrefix", e.target.value)}
-                  placeholder="e.g. TNGP-"
+                  required
+                  value={company.gatePassPrefix || ""}
+                  onChange={(e) => handleChange("gatePassPrefix", e.target.value.toUpperCase())}
+                  placeholder="e.g. ABCGP-"
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>

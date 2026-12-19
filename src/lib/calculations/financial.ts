@@ -324,6 +324,8 @@ export interface FinalSettlementInput {
   approvedDamageCharges?: number;
   approvedMissingCharges?: number;
   lateFeeCharges?: number;
+  /** The bill's GST rate in percent (CGST+SGST, or IGST). Extra rent and late fees added later carry the same GST. */
+  taxRatePercent?: number;
   discountAmount?: number;
   paymentsReceived?: number;
   advancePaid?: number;
@@ -337,6 +339,8 @@ export interface FinalSettlementSummary {
   approvedDamageCharges: number;
   approvedMissingCharges: number;
   lateFeeCharges: number;
+  /** GST on extra rent and late fees (damage and missing charges are added without GST). */
+  additionsTax: number;
   discountAmount: number;
   revisedGrandTotal: number;
   paymentsReceived: number;
@@ -347,6 +351,20 @@ export interface FinalSettlementSummary {
   depositRefundDue: number;
   outstandingBalance: number;
   customerCredit: number;
+}
+
+/** The bill's GST rate in percent: IGST, or CGST + SGST. 0 for a bill without GST. */
+export function billTaxRatePercent(bill: { igstRate?: number | null; cgstRate?: number | null; sgstRate?: number | null; totalTax?: number | null }): number {
+  if (!(Number(bill.totalTax) > 0)) return 0;
+  const igst = Number(bill.igstRate) || 0;
+  return igst > 0 ? igst : (Number(bill.cgstRate) || 0) + (Number(bill.sgstRate) || 0);
+}
+
+/** GST on extra rent and late fees added after the bill was made. */
+export function additionsGst(additionalRentalCharges: number, lateFeeCharges: number, taxRatePercent?: number): number {
+  const rate = Number(taxRatePercent) || 0;
+  if (rate <= 0) return 0;
+  return round2(((Number(additionalRentalCharges) || 0) + (Number(lateFeeCharges) || 0)) * rate / 100);
 }
 
 /**
@@ -364,8 +382,9 @@ export function calculateFinalSettlement(
   const lateFeeCharges = round2(input.lateFeeCharges || 0);
   const discountAmount = round2(input.discountAmount || 0);
 
+  const additionsTax = additionsGst(additionalRentalCharges, lateFeeCharges, input.taxRatePercent);
   const additions =
-    additionalRentalCharges + approvedDamageCharges + approvedMissingCharges + lateFeeCharges;
+    additionalRentalCharges + approvedDamageCharges + approvedMissingCharges + lateFeeCharges + additionsTax;
   const revisedGrandTotal = Math.max(0, round2(originalGrandTotal + additions - discountAmount));
 
   const paymentsReceived = round2(input.paymentsReceived || 0);
@@ -388,6 +407,7 @@ export function calculateFinalSettlement(
     approvedDamageCharges,
     approvedMissingCharges,
     lateFeeCharges,
+    additionsTax,
     discountAmount,
     revisedGrandTotal,
     paymentsReceived,

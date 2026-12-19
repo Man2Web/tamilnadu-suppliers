@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
+import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import store from "@/lib/db/store";
 import modulesStore from "@/lib/db/modulesStore";
@@ -26,6 +26,12 @@ export async function GET(req: Request) {
   const raw = String(new URL(req.url).searchParams.get("q") || "").trim();
   if (raw.length < 2) return NextResponse.json({ check: null, matches: [], portalUrl: GST_PORTAL_SEARCH_URL });
 
+  // Only matches whose page this account can open (same checks as the Customers, Vendors and Companies pages)
+  const actor = await getActorFromRequestAsync(req);
+  const canCustomers = actor.hasPermission("customers:view");
+  const canVendors = [...ROUTE_PERMISSIONS.purchaseRead, ...ROUTE_PERMISSIONS.purchaseManage].some((p) => actor.hasPermission(p));
+  const canCompanies = actor.role === "SUPER_ADMIN";
+
   try {
     const compact = raw.toUpperCase().replace(/\s+/g, "");
     const looksLikeGstin = /^[0-9]{2}[A-Z0-9]{13}$/.test(compact);
@@ -33,9 +39,9 @@ export async function GET(req: Request) {
     const needle = raw.toLowerCase();
 
     const [customers, vendors, companies] = await Promise.all([
-      store.getCustomers(),
-      modulesStore.getVendors().catch(() => []),
-      store.getCompanies(),
+      canCustomers ? store.getCustomers() : [],
+      canVendors ? modulesStore.getVendors().catch(() => []) : [],
+      canCompanies ? store.getCompanies() : [],
     ]);
 
     const matches: GstMatch[] = [];

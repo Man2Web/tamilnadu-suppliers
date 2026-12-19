@@ -118,9 +118,12 @@ export function applyRecordedReturnsToLines<T extends ReturnLine>(
       const sum = s[type];
       if (!sum) return { status: "PENDING_DECISION" as IncidentChargeStatus, amount: 0, notes: "" };
       const key = `${line.productId}:${type}`;
-      const amount = chargedOnce.has(key) ? 0 : sum.amount;
+      if (chargedOnce.has(key)) {
+        // Already charged on an earlier line of the same item: nothing more to decide here.
+        return { status: "NO_CHARGE" as IncidentChargeStatus, amount: 0, notes: "Charged on the line above" };
+      }
       chargedOnce.add(key);
-      return { ...sum, amount };
+      return { ...sum };
     };
     const dmg = decide("DAMAGED", c.damaged);
     const mis = decide("MISSING", c.missing);

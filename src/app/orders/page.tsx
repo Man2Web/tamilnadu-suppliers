@@ -123,7 +123,7 @@ export default function OrderListPage() {
 
   const openTransfer = (o: Quotation) => {
     setTransferOrder(o);
-    setAdvancePaid(o.advanceRequired || 0);
+    setAdvancePaid(0);
     setPaymentMethod("CASH");
     setTransferError(null);
   };
@@ -300,6 +300,9 @@ export default function OrderListPage() {
                   placeholder="0.00"
                   className="w-full h-11 bg-white border border-slate-300 rounded-lg px-3 text-base tabular-nums"
                 />
+                {(transferOrder?.advanceRequired || 0) > 0 && (
+                  <p className="text-xs text-slate-500 mt-1">Asked for: ₹{Number(transferOrder?.advanceRequired).toLocaleString("en-IN")}</p>
+                )}
               </div>
               <div>
                 <label className="block text-slate-700 mb-1">Paid by</label>

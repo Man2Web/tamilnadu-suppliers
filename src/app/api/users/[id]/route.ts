@@ -44,20 +44,43 @@ export async function PUT(
   if (!actor.isAuthenticated) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (actor.role !== "SUPER_ADMIN" && !actor.hasPermission("users:manage") && actor.userId !== id) {
+  const isSelf = actor.userId === id;
+  // Anyone may edit their own profile (My Account); other accounts are Super Admin only (as in updateUser)
+  if (!isSelf && actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Only Super Admin can edit accounts and change permissions" },
+      { error: "Only the Super Admin can change other accounts." },
       { status: 403 }
     );
   }
 
   try {
-    const body = await req.json();
-    if (actor.userId === id && actor.role !== "SUPER_ADMIN") {
-      delete body.role;
-      delete body.permissions;
-      delete body.status;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Nothing to save." }, { status: 400 });
     }
+    // A password is only ever set through `password` (hashed by the store), never as a ready-made hash
+    delete body.passwordHash;
+    delete body.id;
+
+    if (isSelf && actor.role !== "SUPER_ADMIN") {
+      // My Account: only name, phone, email and username
+      const updated = await store.updateOwnProfile(id, body);
+      return NextResponse.json(updated);
+    }
+
+    if (isSelf) {
+      // The owner must not lock themselves out
+      if (body.status !== undefined && body.status !== "ACTIVE") {
+        return NextResponse.json({ error: "You cannot switch off your own account." }, { status: 400 });
+      }
+      if (body.role !== undefined && body.role !== "SUPER_ADMIN") {
+        return NextResponse.json({ error: "You cannot lower your own role." }, { status: 400 });
+      }
+      if (body.password !== undefined && body.password !== null && body.password !== "") {
+        return NextResponse.json({ error: "To change your own password, use Change Password." }, { status: 400 });
+      }
+    }
+
     const updated = await store.updateUser(id, body, actor.role);
     return NextResponse.json(updated);
   } catch (err: any) {

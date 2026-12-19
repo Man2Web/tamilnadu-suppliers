@@ -24,6 +24,7 @@ import {
   AuditLog,
   ActivityNotification,
 } from "../types";
+import { indiaToday } from "@/lib/utils/indiaDate";
 
 // --- COMPANIES ---
 export function mapCompanyFromRow(row: any): Company {
@@ -526,6 +527,11 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
     totalMissing: Number(row.total_missing || 0),
     incidents: Array.isArray(row.incidents) ? row.incidents : [],
     amendments: Array.isArray(row.amendments) ? row.amendments : [],
+    // Extra days have no column of their own: the latest "Change bill" holds the running total.
+    additionalRentalDays: (Array.isArray(row.amendments) ? row.amendments : []).reduce(
+      (days: number, a: any) => (a?.changes?.additionalRentalDays !== undefined ? Number(a.changes.additionalRentalDays) || 0 : days),
+      0
+    ),
     notesList: row.notes ? row.notes.split("\n").filter(Boolean) : null,
     branches: (Array.isArray(row.branches) && row.branches.length > 0)
       ? row.branches
@@ -694,6 +700,7 @@ export function mapBillToRow(bill: Partial<Bill>): Record<string, any> {
   if (bill.lateFeeCharges !== undefined) row.late_fee_charges = bill.lateFeeCharges;
   if (bill.depositAdjustment !== undefined) row.deposit_adjustment = bill.depositAdjustment;
   if (bill.depositRefundDue !== undefined) row.deposit_refund_due = bill.depositRefundDue;
+  if (bill.customerCredit !== undefined) row.customer_credit = bill.customerCredit;
   if (bill.totalReturnedGood !== undefined) row.total_returned_good = bill.totalReturnedGood;
   if (bill.totalDamaged !== undefined) row.total_damaged = bill.totalDamaged;
   if (bill.totalMissing !== undefined) row.total_missing = bill.totalMissing;
@@ -739,6 +746,7 @@ export function mapPaymentFromRow(row: any): Payment {
     referenceNumber: row.reference_number,
     notes: row.notes,
     isReversed: Boolean(row.is_reversed),
+    moneyAccountId: row.money_account_id || null,
     reversedAt: row.reversed_at,
     reversalReason: row.reversal_reason,
     createdAt: row.created_at,
@@ -752,6 +760,7 @@ export function mapPaymentToRow(payment: Partial<Payment>): Record<string, any> 
   if (payment.billId !== undefined) row.bill_id = payment.billId;
   if (payment.companyId !== undefined) row.company_id = payment.companyId;
   if (payment.customerId !== undefined) row.customer_id = payment.customerId;
+  if (payment.customerName !== undefined) row.customer_name = payment.customerName;
   if (payment.paymentType) {
     const t = String(payment.paymentType).toUpperCase();
     if (["RENTAL_PAYMENT", "ADVANCE", "SECURITY_DEPOSIT", "DEPOSIT_REFUND", "DAMAGE_SETTLEMENT"].includes(t)) {
@@ -765,7 +774,7 @@ export function mapPaymentToRow(payment: Partial<Payment>): Record<string, any> 
     row.payment_type = "RENTAL_PAYMENT";
   }
   if (payment.amount !== undefined) row.amount = payment.amount;
-  row.payment_date = payment.paymentDate || new Date().toISOString().split("T")[0];
+  row.payment_date = payment.paymentDate || indiaToday();
   if (payment.paymentMethod) {
     const m = String(payment.paymentMethod).toUpperCase();
     if (["NEFT", "RTGS", "IMPS", "BANK_TRANSFER", "TRANSFER", "NET_BANKING"].includes(m)) {

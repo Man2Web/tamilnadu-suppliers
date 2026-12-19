@@ -21,11 +21,10 @@ export async function POST(
     const quote = await store.getQuotation(id);
     if (!quote) return NextResponse.json({ error: "Quotation not found" }, { status: 404 });
 
-    const allBills = await store.getBills();
     const isConverted =
       quote.status === "CONVERTED" ||
       Boolean(quote.convertedBillId) ||
-      allBills.some((b) => b.sourceQuotationId === quote.id && b.status !== "CANCELLED");
+      Boolean(await store.getOpenBillForQuotation(quote.id));
 
     if (isConverted) {
       return NextResponse.json(

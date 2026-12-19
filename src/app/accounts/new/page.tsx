@@ -29,7 +29,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 
 export default function NewAccountPage() {
   const router = useRouter();
-  const { currentUser, isSuperAdmin, hasPermission, fetchWithAuth, refreshUsers } = useAuth();
+  const { currentUser, isSuperAdmin, fetchWithAuth, refreshUsers } = useAuth();
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,7 +130,8 @@ export default function NewAccountPage() {
     }
   };
 
-  if (!isSuperAdmin && !hasPermission("users:manage")) {
+  // Only the Super Admin can create accounts (the server refuses everyone else)
+  if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">

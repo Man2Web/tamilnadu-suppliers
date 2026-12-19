@@ -14,7 +14,13 @@ export async function POST(
     const actor = await getActorFromRequestAsync(req);
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
-    const closedBill = await store.closeBill(id, { ...body, actor }, actor);
+    // Finishing a bill with money still due is an owner decision: the browser
+    // cannot switch that on for other staff.
+    const isOwner = actor.role === "SUPER_ADMIN" || actor.role === "ADMIN";
+    const safeBody = isOwner
+      ? body
+      : Object.fromEntries(Object.entries(body || {}).filter(([k]) => k !== "forceClose" && k !== "allowOutstandingClose"));
+    const closedBill = await store.closeBill(id, { ...safeBody, actor }, actor);
     return NextResponse.json({ success: true, bill: closedBill });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

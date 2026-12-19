@@ -15,6 +15,19 @@ export interface ImportResult {
   paymentsCreated: number;
   skipped: number;
   failures: Array<{ kind: string; ref: string; error: string }>;
+  /** Plain-words notes for the person, e.g. product rows left out because the account may not change products. */
+  notes: string[];
+}
+
+/**
+ * Importing needs only bills:create, but product rows change rates and stock: a new product needs products:create
+ * and a change to an existing one needs products:edit (the same checks as the product API). Scripts and tests run
+ * without a signed-in account and may do both.
+ */
+function productRights(actor: unknown): { create: boolean; edit: boolean } {
+  const hasPermission = (actor as { hasPermission?: unknown } | null | undefined)?.hasPermission;
+  if (typeof hasPermission !== "function") return { create: true, edit: true };
+  return { create: Boolean(hasPermission("products:create")), edit: Boolean(hasPermission("products:edit")) };
 }
 
 export async function executeImport(store: Store, preview: RecordsPreview, actor: unknown): Promise<ImportResult> {
@@ -26,6 +39,7 @@ export async function executeImport(store: Store, preview: RecordsPreview, actor
     paymentsCreated: 0,
     skipped: 0,
     failures: [],
+    notes: [],
   };
   const fail = (kind: string, ref: string, e: unknown) =>
     result.failures.push({ kind, ref, error: e instanceof Error ? e.message.slice(0, 300) : "Unknown error" });
@@ -55,8 +69,17 @@ export async function executeImport(store: Store, preview: RecordsPreview, actor
   }
 
   // 2. Products (create or update only the filled columns; never touches stock movements)
+  const rights = productRights(actor);
+  let notAllowedNew = 0;
+  let notAllowedChange = 0;
   for (const p of preview.products) {
     if (p.action === "skip" || p.errors.length > 0) {
+      result.skipped++;
+      continue;
+    }
+    if (p.action === "create" ? !rights.create : !rights.edit) {
+      if (p.action === "create") notAllowedNew++;
+      else notAllowedChange++;
       result.skipped++;
       continue;
     }
@@ -87,22 +110,25 @@ export async function executeImport(store: Store, preview: RecordsPreview, actor
           updates.categoryId = p.categoryId;
           updates.categoryName = p.categoryName;
         }
-        if (p.totalStock !== null) {
-          const committed =
-            (existing.reservedQuantity || 0) +
-            (existing.rentedQuantity || 0) +
-            (existing.damagedQuantity || 0) +
-            (existing.missingQuantity || 0) +
-            (existing.maintenanceQuantity || 0);
-          updates.totalOwnedQuantity = p.totalStock;
-          updates.availableQuantity = Math.max(0, p.totalStock - committed);
-        }
-        await store.updateProduct(p.existingProductId, updates);
+        // Ready-to-rent is worked out again from the live row, the change is logged, and a total
+        // below what is on rent / damaged / missing is refused for this row.
+        if (p.totalStock !== null) updates.totalOwnedQuantity = p.totalStock;
+        await store.updateProductDetails(p.existingProductId, updates, "Excel import");
         result.productsUpdated++;
       }
     } catch (e) {
       fail("product", `row ${p.row} (${p.name})`, e);
     }
+  }
+  if (notAllowedNew > 0) {
+    result.notes.push(
+      `${notAllowedNew} new product row(s) were not added, because your account cannot add products. Ask the owner to add them.`
+    );
+  }
+  if (notAllowedChange > 0) {
+    result.notes.push(
+      `${notAllowedChange} product row(s) were not changed, because your account cannot change product rates or stock. Ask the owner to change them.`
+    );
   }
 
   // 3. Bills and their payments: each bill is written atomically on PostgreSQL

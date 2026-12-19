@@ -1,13 +1,18 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, ArrowRight } from "lucide-react";
+import { KeyRound, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, ArrowRight, ArrowLeft } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 
 export default function ChangePasswordPage() {
   const router = useRouter();
-  const { setCurrentUser } = useAuth();
+  const { currentUser, setCurrentUser } = useAuth();
+  // First sign-in with a temporary password (the server blocks every other page until it is changed),
+  // or a normal change from My Account. While the password must change, /api/auth/me is blocked, so no user is loaded.
+  const forced = currentUser ? !!currentUser.mustChangePassword : true;
+  const [done, setDone] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -24,9 +29,10 @@ export default function ChangePasswordPage() {
     e.preventDefault();
     if (loading) return; // Prevent duplicate requests
     setErrorMessage(null);
+    setDone(false);
 
     if (!currentPassword) {
-      setErrorMessage("Please enter your current temporary password.");
+      setErrorMessage("Please type your current password.");
       return;
     }
 
@@ -41,7 +47,7 @@ export default function ChangePasswordPage() {
     }
 
     if (newPassword === currentPassword) {
-      setErrorMessage("New password must be different from the temporary password.");
+      setErrorMessage("New password must be different from the current password.");
       return;
     }
 
@@ -66,15 +72,23 @@ export default function ChangePasswordPage() {
         return;
       }
 
-      // Successful password change — update state and navigate to dashboard
+      // The response carries status + permissions (same as login), so the menu shows at once
       if (data.user) {
         setCurrentUser(data.user);
       }
-      router.replace("/dashboard");
-      router.refresh();
+      if (forced) {
+        router.replace("/dashboard");
+        router.refresh();
+        return;
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setDone(true);
+      setLoading(false);
     } catch (err) {
       console.error("Password update error:", err);
-      setErrorMessage("Network error: Could not complete password update.");
+      setErrorMessage("Could not reach the server. Please check the internet and try again.");
       setLoading(false);
     }
   };
@@ -87,24 +101,36 @@ export default function ChangePasswordPage() {
           <KeyRound className="w-8 h-8 text-white" />
         </div>
         <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-          Set Permanent Password
+          {forced ? "Set Your Password" : "Change Password"}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-1.5 font-medium">
-          Security requirement: Change your temporary password on first login
+          {forced ? "Please choose your own password before you start." : "Type your current password, then your new one."}
         </p>
       </div>
 
       {/* Card */}
       <div className="bg-white rounded-2xl shadow-xl shadow-slate-200/60 border border-slate-200/80 p-6 sm:p-8 backdrop-blur-xs">
-        <div className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
-          <div className="font-semibold flex items-center gap-1.5 mb-1">
-            <Lock className="w-4 h-4 text-amber-600" />
-            <span>First-Login Security Requirement</span>
+        {forced && (
+          <div className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+            <div className="font-semibold flex items-center gap-1.5 mb-1">
+              <Lock className="w-4 h-4 text-amber-600" />
+              <span>You signed in with a temporary password</span>
+            </div>
+            <p className="text-amber-800 leading-relaxed">
+              Choose a new password that only you know. After saving, you can use the app.
+            </p>
           </div>
-          <p className="text-amber-800 leading-relaxed">
-            Your Super Admin account was initialized with a temporary password. You must set a permanent password before accessing the dashboard and application features.
-          </p>
-        </div>
+        )}
+
+        {done && (
+          <div
+            role="status"
+            className="mb-5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2.5"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="font-semibold leading-relaxed">Your password is changed. Use the new password next time you sign in.</div>
+          </div>
+        )}
 
         {/* Error Alert */}
         {errorMessage && (
@@ -125,7 +151,7 @@ export default function ChangePasswordPage() {
               htmlFor="current-password-input"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              Current Temporary Password
+              {forced ? "Temporary Password" : "Current Password"}
             </label>
             <div className="relative rounded-xl shadow-2xs">
               <input
@@ -134,7 +160,7 @@ export default function ChangePasswordPage() {
                 type={showCurrent ? "text" : "password"}
                 required
                 disabled={loading}
-                placeholder="Enter the temporary password used to sign in"
+                placeholder={forced ? "The password you signed in with" : "Your current password"}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 border border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-xl text-xs sm:text-sm text-slate-900 font-mono transition outline-none disabled:opacity-60"
@@ -155,7 +181,7 @@ export default function ChangePasswordPage() {
               htmlFor="new-password-input"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              New Permanent Password (min 6 characters)
+              New Password (at least 6 characters)
             </label>
             <div className="relative rounded-xl shadow-2xs">
               <input
@@ -164,7 +190,7 @@ export default function ChangePasswordPage() {
                 type={showNew ? "text" : "password"}
                 required
                 disabled={loading}
-                placeholder="Enter your new secure password"
+                placeholder="Type your new password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 border border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-xl text-xs sm:text-sm text-slate-900 font-mono transition outline-none disabled:opacity-60"
@@ -194,7 +220,7 @@ export default function ChangePasswordPage() {
                 type={showConfirm ? "text" : "password"}
                 required
                 disabled={loading}
-                placeholder="Re-enter your new secure password"
+                placeholder="Type the new password again"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 border border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-xl text-xs sm:text-sm text-slate-900 font-mono transition outline-none disabled:opacity-60"
@@ -220,17 +246,29 @@ export default function ChangePasswordPage() {
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Updating Password...</span>
+                  <span>Saving...</span>
                 </>
               ) : (
                 <>
-                  <span>Save Password & Continue to Dashboard</span>
+                  <span>{forced ? "Save Password and Continue" : "Save New Password"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
           </div>
         </form>
+
+        {!forced && (
+          <div className="mt-4 text-center">
+            <Link
+              href="/my-account"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to My Account</span>
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -638,6 +638,8 @@ export interface Payment {
   customerId: string;
   customerName: string;
   paymentType: PaymentType;
+  /** Cash/bank account this money was pinned to when the accounts last changed (else worked out from the method). */
+  moneyAccountId?: string | null;
   amount: number;
   paymentDate: string;
   paymentMethod: PaymentMethod;

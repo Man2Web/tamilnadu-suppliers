@@ -36,6 +36,8 @@ interface SideLink {
   /** Small "+" beside the link, like Zoho's quick create. */
   create?: { href: string; anyOf: string[]; label: string };
   badge?: "alerts";
+  /** Super Admin only (these pages and their APIs refuse every other role, whatever its permissions). */
+  superAdminOnly?: boolean;
 }
 
 interface SideSection {
@@ -136,9 +138,9 @@ const SECTIONS: SideSection[] = [
     name: "Settings",
     icon: Settings,
     links: [
-      { name: "Users and access", href: "/admin/users", anyOf: ["users:manage"] },
-      { name: "Login activity", href: "/admin/sessions", anyOf: ["users:manage"] },
-      { name: "Companies", href: "/companies", anyOf: ["companies:manage"] },
+      { name: "Users and access", href: "/admin/users", anyOf: [], superAdminOnly: true },
+      { name: "Login activity", href: "/admin/sessions", anyOf: [], superAdminOnly: true },
+      { name: "Companies", href: "/companies", anyOf: [], superAdminOnly: true },
       { name: "Financial years", href: "/settings/financial-years", anyOf: ["companies:manage", "bills:view"] },
     ],
   },
@@ -147,17 +149,17 @@ const SECTIONS: SideSection[] = [
 const OPEN_KEY = "tns.sidebar.open";
 
 function useVisibleSections(): SideSection[] {
-  const { hasPermission } = useAuth();
+  const { hasPermission, isSuperAdmin } = useAuth();
   return useMemo(() => {
     const allowed = (perms?: string[]) => !perms || perms.length === 0 || perms.some((p) => hasPermission(p as Perm));
     return SECTIONS.map((s) => {
       if (!s.links) return allowed(s.anyOf) ? s : null;
       const links = s.links
-        .filter((l) => allowed(l.anyOf))
+        .filter((l) => (l.superAdminOnly ? isSuperAdmin : allowed(l.anyOf)))
         .map((l) => (l.create && !allowed(l.create.anyOf) ? { ...l, create: undefined } : l));
       return links.length > 0 ? { ...s, links } : null;
     }).filter(Boolean) as SideSection[];
-  }, [hasPermission]);
+  }, [hasPermission, isSuperAdmin]);
 }
 
 /** The link whose address is the longest match for the page, so /bills/pending lights "Money to collect", not "Bills". */

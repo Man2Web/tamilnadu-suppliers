@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   }
 }
 
-// POST { productId, entryType: "STOCK_IN" | "STOCK_OUT", quantity, notes }
+// POST { productId, entryType: STOCK_IN | STOCK_OUT | REPAIRED | FOUND | SCRAP_DAMAGED | WRITE_OFF_MISSING, quantity, notes }
 export async function POST(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.stockEntry]);
   if (denied) return denied;

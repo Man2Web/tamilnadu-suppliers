@@ -77,7 +77,40 @@ export interface Purchase {
   updatedAt: string;
 }
 
-export type StockEntryType = "STOCK_IN" | "STOCK_OUT" | "PURCHASE";
+export type StockEntryType =
+  | "STOCK_IN"
+  | "STOCK_OUT"
+  | "PURCHASE"
+  | "REPAIRED" // damaged -> ready to rent
+  | "FOUND" // missing -> ready to rent
+  | "SCRAP_DAMAGED" // damaged pieces thrown away: owned goes down
+  | "WRITE_OFF_MISSING"; // missing pieces given up: owned goes down
+
+/** Types staff can pick on the Stock Entry screen (PURCHASE is made by Purchases). */
+export const MANUAL_STOCK_ENTRY_TYPES = ["STOCK_IN", "STOCK_OUT", "REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING"] as const;
+export type ManualStockEntryType = (typeof MANUAL_STOCK_ENTRY_TYPES)[number];
+
+/** How one piece of each entry type changes the product counts (owned, ready to rent, damaged, missing). */
+export const STOCK_ENTRY_EFFECT: Record<StockEntryType, { owned: number; available: number; damaged: number; missing: number }> = {
+  STOCK_IN: { owned: 1, available: 1, damaged: 0, missing: 0 },
+  PURCHASE: { owned: 1, available: 1, damaged: 0, missing: 0 },
+  STOCK_OUT: { owned: -1, available: -1, damaged: 0, missing: 0 },
+  REPAIRED: { owned: 0, available: 1, damaged: -1, missing: 0 },
+  FOUND: { owned: 0, available: 1, damaged: 0, missing: -1 },
+  SCRAP_DAMAGED: { owned: -1, available: 0, damaged: -1, missing: 0 },
+  WRITE_OFF_MISSING: { owned: -1, available: 0, damaged: 0, missing: -1 },
+};
+
+/** Plain names shown to staff in the stock history. */
+export const STOCK_ENTRY_LABEL: Record<StockEntryType, string> = {
+  STOCK_IN: "Stock in",
+  STOCK_OUT: "Stock out",
+  PURCHASE: "Purchase",
+  REPAIRED: "Repaired",
+  FOUND: "Found",
+  SCRAP_DAMAGED: "Scrapped (damaged)",
+  WRITE_OFF_MISSING: "Written off (missing)",
+};
 
 export interface StockEntry {
   id: string;
@@ -151,6 +184,7 @@ export const ALLOWED_ATTACHMENT_TYPES = [
 export type PaidThrough = "CASH" | "UPI" | "BANK_TRANSFER" | "CHEQUE" | "CARD";
 
 export interface Expense {
+  moneyAccountId?: string | null;
   id: string;
   expenseNumber: string;
   expenseDate: string;
@@ -169,6 +203,7 @@ export interface Expense {
 }
 
 export interface VendorPayment {
+  moneyAccountId?: string | null;
   id: string;
   paymentNumber: string;
   vendorId?: string | null;

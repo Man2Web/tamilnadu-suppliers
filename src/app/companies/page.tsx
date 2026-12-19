@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Building2,
@@ -24,6 +24,12 @@ export default function CompaniesPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [alertMessage, setAlertMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+
+  // The message box is at the top of the page and the buttons are further down: bring it into view
+  useEffect(() => {
+    if (alertMessage) alertRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [alertMessage]);
 
   const loadCompanies = () => {
     setLoading(true);
@@ -42,22 +48,24 @@ export default function CompaniesPage() {
 
   const showAlert = (text: string, type: "success" | "error") => {
     setAlertMessage({ text, type });
-    setTimeout(() => setAlertMessage(null), 6000);
+    // Errors stay until closed so they are not missed; success messages go away by themselves
+    if (type === "success") setTimeout(() => setAlertMessage(null), 6000);
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) return;
+    if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
 
     try {
       const res = await fetchWithAuth(`/api/companies?id=${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        showAlert("Company deleted successfully.", "success");
+        showAlert("Company deleted.", "success");
         loadCompanies();
       } else {
-        showAlert(data.error || "Failed to delete company.", "error");
+        // e.g. "This company has bills, quotations or payments, so it cannot be deleted. Switch it off instead."
+        showAlert(data.error || "Could not delete the company. Please try again.", "error");
       }
     } catch (e: any) {
       showAlert(e.message, "error");
@@ -114,6 +122,8 @@ export default function CompaniesPage() {
       {/* Alert Banner */}
       {alertMessage && (
         <div
+          ref={alertRef}
+          role={alertMessage.type === "error" ? "alert" : "status"}
           className={`p-4 rounded-lg flex items-center justify-between text-xs font-semibold shadow-xs ${
             alertMessage.type === "success"
               ? "bg-emerald-50 text-emerald-800 border border-emerald-300"
@@ -220,7 +230,7 @@ export default function CompaniesPage() {
                     className={`p-1.5 rounded-md transition ${
                       c.isActive ? "text-amber-600 hover:bg-amber-50" : "text-emerald-600 hover:bg-emerald-50"
                     }`}
-                    title={c.isActive ? "Deactivate Company" : "Activate Company"}
+                    title={c.isActive ? "Switch off (stop using this company)" : "Switch on"}
                   >
                     <Power className="w-4 h-4" />
                   </button>

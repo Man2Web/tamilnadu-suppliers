@@ -22,7 +22,8 @@ const has = (q: string, ...values: (string | null | undefined)[]) =>
   values.some((v) => v && String(v).toLowerCase().includes(q));
 
 // GET ?q=... searches bills, quotations, customers, products, vendors, purchases and e-way bills
-// that the signed-in account is allowed to see.
+// that the signed-in account is allowed to see. Each kind is searched only when the account can open the page
+// its results link to (same checks as those pages), so no result leads to an "Access denied" screen.
 export async function GET(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.globalSearch]);
   if (denied) return denied;
@@ -87,7 +88,8 @@ export async function GET(req: Request) {
       );
     }
 
-    if (can(ROUTE_PERMISSIONS.customerRead)) {
+    // Results open the Customers page, which needs customers:view
+    if (actor.hasPermission("customers:view")) {
       tasks.push(
         store.getCustomers().then((customers) => {
           customers
@@ -109,7 +111,8 @@ export async function GET(req: Request) {
       );
     }
 
-    if (can(ROUTE_PERMISSIONS.catalogRead)) {
+    // Results open the Products page, which needs products:view
+    if (actor.hasPermission("products:view")) {
       tasks.push(
         store.getProducts().then((products) => {
           products

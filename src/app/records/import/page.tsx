@@ -19,6 +19,7 @@ interface ImportResult {
   paymentsCreated: number;
   skipped: number;
   failures: Array<{ kind: string; ref: string; error: string }>;
+  notes?: string[];
 }
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -164,6 +165,13 @@ export default function ImportRecordsPage() {
             <li>Products updated: <b>{result.productsUpdated}</b></li>
             <li>Skipped: <b>{result.skipped}</b></li>
           </ul>
+          {result.notes && result.notes.length > 0 && (
+            <ul className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3 list-disc ml-0 pl-8 space-y-1">
+              {result.notes.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          )}
           {result.failures.length > 0 && (
             <div className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">
               <p className="font-semibold">{result.failures.length} record(s) could not be saved:</p>

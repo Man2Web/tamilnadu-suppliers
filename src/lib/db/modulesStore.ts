@@ -17,14 +17,22 @@ import type {
   FinancialYear,
   Purchase,
   PurchaseItem,
+  ManualStockEntryType,
   StockEntry,
   StockEntryType,
   Vendor,
 } from "@/lib/types/modules";
-import { ALLOWED_ATTACHMENT_TYPES, MAX_ATTACHMENT_BYTES } from "@/lib/types/modules";
+import {
+  ALLOWED_ATTACHMENT_TYPES,
+  MAX_ATTACHMENT_BYTES,
+  MANUAL_STOCK_ENTRY_TYPES,
+  STOCK_ENTRY_EFFECT,
+  STOCK_ENTRY_LABEL,
+} from "@/lib/types/modules";
 import type { VendorPayment } from "@/lib/types/modules";
 import { insertVendorPayment } from "./booksStore";
 import { computePayables } from "@/lib/books/payables";
+import { indiaToday } from "@/lib/utils/indiaDate";
 
 type Exec = any;
 
@@ -39,7 +47,7 @@ async function inTransaction<T>(fn: (exec: Exec) => Promise<T>): Promise<T> {
 }
 
 const now = () => new Date().toISOString();
-const today = () => new Date().toISOString().split("T")[0];
+const today = () => indiaToday();
 const num = (v: any) => (v === null || v === undefined || v === "" ? 0 : Number(v) || 0);
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const text = (v: any): string | null => {
@@ -113,15 +121,22 @@ const mapPurchase = (r: any): Purchase => ({
   updatedAt: r.updated_at,
 });
 
+/** Damaged / missing entry types. Before migration 20261219_stock_fixes.sql the database only takes
+ *  STOCK_IN / STOCK_OUT / PURCHASE, so these are then saved as STOCK_IN or STOCK_OUT with the real
+ *  type in reference_type; mapStock reads both forms back the same way. */
+const DAMAGE_MISSING_TYPES = new Set<string>(["REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING"]);
+const savedAsOlderType = (r: { entry_type?: unknown; reference_type?: unknown }) =>
+  DAMAGE_MISSING_TYPES.has(String(r.reference_type)) && (r.entry_type === "STOCK_IN" || r.entry_type === "STOCK_OUT");
+
 const mapStock = (r: any): StockEntry => ({
   id: r.id,
   productId: r.product_id,
   productName: r.product_name,
-  entryType: r.entry_type,
+  entryType: savedAsOlderType(r) ? r.reference_type : r.entry_type,
   quantity: num(r.quantity),
   stockBefore: num(r.stock_before),
   stockAfter: num(r.stock_after),
-  referenceType: r.reference_type,
+  referenceType: savedAsOlderType(r) ? null : r.reference_type,
   referenceId: r.reference_id,
   referenceLabel: r.reference_label,
   notes: r.notes,
@@ -192,48 +207,112 @@ async function applyStockMovement(
   if (error) fail("reading the product", error);
   if (!product) throw new Error("Product not found.");
 
+  const effect = STOCK_ENTRY_EFFECT[input.entryType];
+  if (!effect) throw new Error("Choose what kind of stock entry this is.");
+  const name = product.name;
   const owned = num(product.total_owned_quantity);
   const available = num(product.available_quantity);
-  const isOut = input.entryType === "STOCK_OUT";
-  if (isOut && qty > available) {
+  const damaged = num(product.damaged_quantity);
+  const missing = num(product.missing_quantity);
+  if (effect.available < 0 && qty > available) {
     throw new Error(
-      `Only ${available} ${product.name} are in the godown (the rest are out on rent or damaged). You can remove at most ${available}.`
+      `Only ${available} ${name} are in the godown (the rest are out on rent or damaged). You can remove at most ${available}.`
     );
   }
-  const delta = isOut ? -qty : qty;
-  const ownedAfter = Math.max(0, owned + delta);
+  if (effect.damaged < 0 && qty > damaged) {
+    throw new Error(damaged === 0 ? `No ${name} are marked damaged.` : `Only ${damaged} ${name} are marked damaged. You can enter at most ${damaged}.`);
+  }
+  if (effect.missing < 0 && qty > missing) {
+    throw new Error(missing === 0 ? `No ${name} are marked missing.` : `Only ${missing} ${name} are marked missing. You can enter at most ${missing}.`);
+  }
+  const ownedAfter = owned + effect.owned * qty;
+  if (ownedAfter < 0) throw new Error(`Only ${owned} ${name} are owned. You can remove at most ${owned}.`);
+  const availableAfter = available + effect.available * qty;
+  const damagedAfter = damaged + effect.damaged * qty;
+  const missingAfter = missing + effect.missing * qty;
 
   const { error: updError } = await exec
     .from("products")
     .update({
       total_owned_quantity: ownedAfter,
-      available_quantity: Math.max(0, available + delta),
+      available_quantity: availableAfter,
+      damaged_quantity: damagedAfter,
+      missing_quantity: missingAfter,
       updated_at: now(),
     })
     .eq("id", input.productId);
   if (updError) fail("updating product stock", updError);
 
-  const { data: entry, error: insError } = await exec
-    .from("stock_entries")
-    .insert({
-      id: crypto.randomUUID(),
-      product_id: input.productId,
-      product_name: product.name,
-      entry_type: input.entryType,
-      quantity: qty,
-      stock_before: owned,
-      stock_after: ownedAfter,
-      reference_type: input.referenceType || null,
-      reference_id: input.referenceId || null,
-      reference_label: input.referenceLabel || null,
-      notes: text(input.notes),
-      created_by: input.createdBy || null,
-      created_at: now(),
-    })
-    .select()
-    .single();
-  if (insError) fail("saving the stock entry", insError);
+  const row = {
+    id: crypto.randomUUID(),
+    product_id: input.productId,
+    product_name: name,
+    entry_type: input.entryType,
+    quantity: qty,
+    stock_before: owned,
+    stock_after: ownedAfter,
+    reference_type: input.referenceType || null,
+    reference_id: input.referenceId || null,
+    reference_label: input.referenceLabel || null,
+    notes: text(input.notes),
+    created_by: input.createdBy || null,
+    created_at: now(),
+  };
+  const entry = await insertStockEntry(exec, row);
+
+  // Same stock history that dispatch and returns write to.
+  const changes = [
+    `owned ${owned} → ${ownedAfter}`,
+    `ready to rent ${available} → ${availableAfter}`,
+    damagedAfter !== damaged ? `damaged ${damaged} → ${damagedAfter}` : "",
+    missingAfter !== missing ? `missing ${missing} → ${missingAfter}` : "",
+  ].filter(Boolean).join(", ");
+  const { error: moveError } = await exec.from("inventory_movements").insert({
+    product_id: input.productId,
+    movement_type: input.entryType === "REPAIRED" ? "REPAIR_RESTORE" : "MANUAL_ADJUSTMENT",
+    quantity_change: effect.available !== 0 ? effect.available * qty : effect.owned * qty,
+    reference_type: "STOCK_ENTRY",
+    reference_id: row.id,
+    balance_after: availableAfter,
+    notes:
+      `${STOCK_ENTRY_LABEL[input.entryType]} ${qty}${input.referenceLabel ? ` (${input.referenceLabel})` : ""}` +
+      `${input.createdBy ? ` by ${input.createdBy}` : ""}: ${changes}.${row.notes ? ` ${row.notes}` : ""}`,
+  });
+  if (moveError) fail("saving the stock history", moveError);
   return mapStock(entry);
+}
+
+/** Saves a stock_entries row. A damaged / missing type the database does not take yet (migration
+ *  20261219_stock_fixes.sql not run) is saved in the older form instead; see savedAsOlderType. */
+type StockEntryRow = Record<string, unknown> & { entry_type: StockEntryType };
+
+async function insertStockEntry(exec: Exec, row: StockEntryRow): Promise<Record<string, unknown>> {
+  type Refused = { dbError?: { code?: unknown; message?: unknown } } | null;
+  const insert = async (e: Exec, r: StockEntryRow) => {
+    const { data, error } = await e.from("stock_entries").insert(r).select().single();
+    if (error) throw Object.assign(new Error("The stock entry was not saved."), { dbError: error });
+    return data;
+  };
+  const insertNewType = async () => {
+    try {
+      // Inside a PostgreSQL transaction a refused insert must be undone to a savepoint before trying again.
+      return exec.inTransaction && typeof exec.transaction === "function"
+        ? await exec.transaction((sp: Exec) => insert(sp, row))
+        : await insert(exec, row);
+    } catch (err) {
+      const dbError = (err as Refused)?.dbError;
+      if (!dbError || String(dbError.code) !== "23514" || !/entry_type/.test(String(dbError.message || ""))) throw err;
+      const olderType = STOCK_ENTRY_EFFECT[row.entry_type].available > 0 ? "STOCK_IN" : "STOCK_OUT";
+      return insert(exec, { ...row, entry_type: olderType, reference_type: row.entry_type });
+    }
+  };
+  try {
+    return DAMAGE_MISSING_TYPES.has(row.entry_type) ? await insertNewType() : await insert(exec, row);
+  } catch (err) {
+    const dbError = (err as Refused)?.dbError;
+    if (dbError) fail("saving the stock entry", dbError);
+    throw err;
+  }
 }
 
 // ===========================================================================
@@ -629,14 +708,18 @@ export const modulesStore = {
 
   async createStockEntry(input: {
     productId: string;
-    entryType: "STOCK_IN" | "STOCK_OUT";
+    entryType: ManualStockEntryType;
     quantity: number;
     notes?: string | null;
     createdBy?: string | null;
   }): Promise<StockEntry> {
-    if (input.entryType !== "STOCK_IN" && input.entryType !== "STOCK_OUT") throw new Error("Choose Stock In or Stock Out.");
+    if (!(MANUAL_STOCK_ENTRY_TYPES as readonly string[]).includes(input.entryType)) {
+      throw new Error("Choose what kind of stock entry this is.");
+    }
     if (input.entryType === "STOCK_OUT" && !text(input.notes)) throw new Error("Enter a reason for removing stock.");
-    return inTransaction((exec) => applyStockMovement(exec, input));
+    // Only these fields: a request cannot set purchase references on a manual entry.
+    const { productId, entryType, quantity, notes, createdBy } = input;
+    return inTransaction((exec) => applyStockMovement(exec, { productId, entryType, quantity, notes, createdBy }));
   },
 
   // -------------------------------------------------------------------------

@@ -113,10 +113,8 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // If user already changed password but tries to visit /change-password directly without flag
-  if (isChangePasswordPage && !session?.mustChangePassword) {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
-  }
+  // /change-password stays open to every signed-in user (My Account -> Change Password); the API asks for the
+  // current password, so no extra check is needed here.
 
   // If already authenticated and visits /login, redirect to /dashboard
   if (isLoginPage) {
@@ -129,7 +127,13 @@ export async function proxy(req: NextRequest) {
   }
 
   // 5. Role and module access enforcement at middleware level for Super Admin pages
-  if (pathname.startsWith("/companies") || pathname.startsWith("/admin/users")) {
+  // (account pages too: creating and changing accounts is Super Admin only on the server as well)
+  if (
+    pathname.startsWith("/companies") ||
+    pathname.startsWith("/admin/") ||
+    pathname.startsWith("/accounts/") ||
+    pathname === "/users"
+  ) {
     if (session?.role !== "SUPER_ADMIN") {
       // Forbidden for non-Super Admin
       return NextResponse.redirect(new URL("/dashboard?error=access_denied", req.url));

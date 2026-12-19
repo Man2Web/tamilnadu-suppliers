@@ -33,6 +33,8 @@ interface MenuLink {
   /** Shown when the account has ANY of these permissions. */
   anyOf: string[];
   hint?: string;
+  /** Super Admin only (these pages and their APIs refuse every other role, whatever its permissions). */
+  superAdminOnly?: boolean;
 }
 
 interface MenuGroup {
@@ -70,9 +72,9 @@ const MENU: TopItem[] = [
         links: [
           { name: "Home", href: "/dashboard", anyOf: [] },
           { name: "Business overview", href: "/overview", anyOf: ["dashboard:view"] },
-          { name: "Login Activity", href: "/admin/sessions", anyOf: ["users:manage"] },
-          { name: "Account Management", href: "/admin/users", anyOf: ["users:manage"] },
-          { name: "Company Management", href: "/companies", anyOf: ["companies:manage"] },
+          { name: "Login Activity", href: "/admin/sessions", anyOf: [], superAdminOnly: true },
+          { name: "Account Management", href: "/admin/users", anyOf: [], superAdminOnly: true },
+          { name: "Company Management", href: "/companies", anyOf: [], superAdminOnly: true },
           { name: "Financial Years for Billing", href: "/settings/financial-years", anyOf: ["companies:manage", "bills:view"] },
         ],
       },
@@ -158,12 +160,12 @@ const MENU: TopItem[] = [
 ];
 
 function useVisibleMenu(): TopItem[] {
-  const { hasPermission } = useAuth();
+  const { hasPermission, isSuperAdmin } = useAuth();
   const allowed = (perms?: string[]) => !perms || perms.length === 0 || perms.some((p) => hasPermission(p as Parameters<typeof hasPermission>[0]));
   return MENU.map((item) => {
     if (!item.groups) return allowed(item.anyOf) ? item : null;
     const groups = item.groups
-      .map((g) => ({ ...g, links: g.links.filter((l) => allowed(l.anyOf)) }))
+      .map((g) => ({ ...g, links: g.links.filter((l) => (l.superAdminOnly ? isSuperAdmin : allowed(l.anyOf))) }))
       .filter((g) => g.links.length > 0);
     return groups.length > 0 ? { ...item, groups } : null;
   }).filter(Boolean) as TopItem[];

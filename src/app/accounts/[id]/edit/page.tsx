@@ -36,7 +36,9 @@ export default function EditAccountPage({
   const resolvedParams = use(params);
   const userId = resolvedParams.id;
   const router = useRouter();
-  const { currentUser, isSuperAdmin, hasPermission, fetchWithAuth, refreshUsers } = useAuth();
+  const { currentUser, isSuperAdmin, fetchWithAuth, refreshUsers } = useAuth();
+  // Editing your own account: role, status and password are not shown, so the owner cannot lock themselves out
+  const isSelf = currentUser?.id === userId;
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -117,7 +119,7 @@ export default function EditAccountPage({
       setError("Full Name is required.");
       return;
     }
-    if (changePassword && (!newPassword || newPassword.length < 6)) {
+    if (!isSelf && changePassword && (!newPassword || newPassword.length < 6)) {
       setError("New password must be at least 6 characters.");
       return;
     }
@@ -132,13 +134,15 @@ export default function EditAccountPage({
         username: username.trim() || undefined,
         email: email.trim().toLowerCase(),
         phone: phone.trim() || undefined,
-        role,
-        status,
-        permissions: role === "SUPER_ADMIN" ? [...SUPER_ADMIN_PERMISSIONS] : selectedPermissions,
       };
 
-      if (changePassword && newPassword) {
-        payload.password = newPassword;
+      if (!isSelf) {
+        payload.role = role;
+        payload.status = status;
+        payload.permissions = role === "SUPER_ADMIN" ? [...SUPER_ADMIN_PERMISSIONS] : selectedPermissions;
+        if (changePassword && newPassword) {
+          payload.password = newPassword;
+        }
       }
 
       const res = await fetchWithAuth(`/api/users/${userId}`, {
@@ -184,7 +188,7 @@ export default function EditAccountPage({
     );
   }
 
-  if (!isSuperAdmin && !hasPermission("users:manage")) {
+  if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
@@ -301,7 +305,17 @@ export default function EditAccountPage({
               />
             </div>
 
-            {/* Role & Status */}
+            {/* Role & Status (not for your own account) */}
+            {isSelf ? (
+              <div className="md:col-span-2 p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-600">
+                This is your own account. Your role and status cannot be changed here. To change your password, use{" "}
+                <Link href="/change-password" className="font-semibold text-blue-700 hover:underline">
+                  Change Password
+                </Link>
+                .
+              </div>
+            ) : (
+            <>
             <div>
               <label className="block text-slate-700 font-semibold mb-1">Account Role *</label>
               <select
@@ -372,15 +386,18 @@ export default function EditAccountPage({
                     </button>
                   </div>
                   <p className="text-xs text-slate-500">
-                    Passwords are never displayed in tables or stored in plaintext.
+                    The person must choose their own new password the next time they sign in.
                   </p>
                 </div>
               )}
             </div>
+            </>
+            )}
           </div>
         </div>
 
-        {/* Section 2: Permission Assignments */}
+        {/* Section 2: Permission Assignments (not for your own account) */}
+        {!isSelf && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
             <div>
@@ -470,6 +487,7 @@ export default function EditAccountPage({
             })}
           </div>
         </div>
+        )}
 
         {/* Bottom Actions */}
         <div className="flex items-center justify-between pt-4 border-t border-slate-200">

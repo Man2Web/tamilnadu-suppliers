@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { createSessionToken, SESSION_COOKIE_OPTIONS, isCookieSecureForRequest } from "@/lib/auth/session";
+import { friendlyApiError } from "@/lib/db/friendlyError";
 
 export async function POST(req: NextRequest) {
   try {
@@ -47,18 +48,28 @@ export async function POST(req: NextRequest) {
 
     if (currentPassword === newPassword) {
       return NextResponse.json(
-        { error: "New password must be different from the temporary password." },
+        { error: "New password must be different from the current password." },
         { status: 400 }
       );
     }
 
-    // Attempt password change in store
-    const result = await store.changePassword(actor.userId, currentPassword, newPassword);
+    // Attempt password change in store (it checks the current password first)
+    let result;
+    try {
+      result = await store.changePassword(actor.userId, currentPassword, newPassword);
+    } catch (err: unknown) {
+      const raw = err instanceof Error ? err.message : "";
+      const message = /verification failed|credentials invalid/i.test(raw)
+        ? "Current password is wrong. Please type it again."
+        : friendlyApiError(err, "Could not change the password. Please try again.");
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
 
     // Re-issue updated JWT session token with mustChangePassword = false
     // Keep the current server-side session id; a token with a new id would be rejected as an unknown session
     const updatedToken = await createSessionToken(result.user, actor.sessionId || undefined);
 
+    // Same user shape as the login route: without status + permissions the menu stays empty until the next refresh
     const response = NextResponse.json({
       success: true,
       message: "Password changed successfully.",
@@ -66,7 +77,10 @@ export async function POST(req: NextRequest) {
         id: result.user.id,
         name: result.user.name,
         email: result.user.email,
+        phone: result.user.phone,
         role: result.user.role,
+        status: result.user.status,
+        permissions: result.user.permissions,
         mustChangePassword: false,
       },
     });
@@ -79,9 +93,8 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to update password.";
     return NextResponse.json(
-      { error: message },
+      { error: friendlyApiError(err, "Could not change the password. Please try again.") },
       { status: 400 }
     );
   }

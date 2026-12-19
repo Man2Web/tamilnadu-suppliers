@@ -16,7 +16,7 @@ import {
 import { useAuth } from "@/lib/auth/AuthContext";
 
 export default function MyAccountPage() {
-  const { currentUser, isSuperAdmin, fetchWithAuth, refreshUsers } = useAuth();
+  const { currentUser, isSuperAdmin, fetchWithAuth, refreshUser } = useAuth();
 
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
@@ -62,8 +62,9 @@ export default function MyAccountPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update profile");
 
-      setSuccess("Profile details saved successfully!");
-      refreshUsers();
+      setSuccess("Your details are saved.");
+      // Reload the signed-in user so the new name shows at once (top bar and this page)
+      refreshUser();
       setTimeout(() => setSuccess(null), 4000);
     } catch (err: any) {
       setError(err.message);

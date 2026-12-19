@@ -100,10 +100,17 @@ export default function ProductsPage() {
     if (!editingProduct) return;
     setSaving(true);
     try {
+      // Send only what this form edits; the server keeps rented / missing / available counts itself.
       const res = await fetchWithAuth("/api/products", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editingProduct),
+        body: JSON.stringify({
+          id: editingProduct.id,
+          name: editingProduct.name,
+          defaultRentalRate: editingProduct.defaultRentalRate,
+          totalOwnedQuantity: editingProduct.totalOwnedQuantity,
+          damagedQuantity: editingProduct.damagedQuantity,
+        }),
       });
       if (res.ok) {
         alert("Product updated successfully!");
@@ -119,6 +126,16 @@ export default function ProductsPage() {
       setSaving(false);
     }
   };
+
+  // Preview of "Available" in the edit form: owned minus everything that is not in the godown ready to rent.
+  const editTiedUp = editingProduct
+    ? (editingProduct.reservedQuantity || 0) +
+      (editingProduct.rentedQuantity || 0) +
+      (editingProduct.damagedQuantity || 0) +
+      (editingProduct.missingQuantity || 0) +
+      (editingProduct.maintenanceQuantity || 0)
+    : 0;
+  const editAvailable = editingProduct ? (editingProduct.totalOwnedQuantity || 0) - editTiedUp : 0;
 
   // Permission Guard: products:view required to view products catalog
   if (!isSuperAdmin && !hasPermission("products:view")) {
@@ -357,6 +374,7 @@ export default function ProductsPage() {
                   <label className="block text-slate-700 font-medium mb-1">Total Owned Quantity</label>
                   <input
                     type="number"
+                    min={0}
                     value={formData.totalOwnedQuantity}
                     onChange={(e) => setFormData({ ...formData, totalOwnedQuantity: parseInt(e.target.value) || 0 })}
                     className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -428,6 +446,7 @@ export default function ProductsPage() {
                   <label className="block text-slate-700 font-medium mb-1">Total Owned Physical Stock</label>
                   <input
                     type="number"
+                    min={0}
                     value={editingProduct.totalOwnedQuantity}
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, totalOwnedQuantity: parseInt(e.target.value) || 0 })
@@ -446,6 +465,7 @@ export default function ProductsPage() {
                   <label className="block text-slate-500 text-2xs font-semibold">Damaged</label>
                   <input
                     type="number"
+                    min={0}
                     value={editingProduct.damagedQuantity}
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, damagedQuantity: parseInt(e.target.value) || 0 })
@@ -455,9 +475,16 @@ export default function ProductsPage() {
                 </div>
                 <div>
                   <label className="block text-slate-500 text-2xs font-semibold">Available</label>
-                  <div className="font-mono text-emerald-600 text-sm font-semibold">{editingProduct.availableQuantity}</div>
+                  <div className={`font-mono text-sm font-semibold ${editAvailable < 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                    {editAvailable}
+                  </div>
                 </div>
               </div>
+              {editAvailable < 0 && (
+                <p className="text-rose-700 font-medium">
+                  Total owned cannot be less than the pieces out on rent, damaged or missing ({editTiedUp}).
+                </p>
+              )}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
                 <button
@@ -469,8 +496,8 @@ export default function ProductsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm"
+                  disabled={saving || editAvailable < 0}
+                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm disabled:opacity-60"
                 >
                   {saving ? "Saving..." : "Update Product"}
                 </button>

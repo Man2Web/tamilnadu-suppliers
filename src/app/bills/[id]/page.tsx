@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { Bill, IncidentChargeStatus } from "@/lib/types";
 import { otherChargeLines } from "@/lib/extraCharges";
-import { formatINR } from "@/lib/calculations/financial";
+import { additionsGst, billTaxRatePercent, formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { DocumentActivityHistory } from "@/components/history/DocumentActivityHistory";
 import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
@@ -488,6 +488,7 @@ export default function BillWorkspacePage({
   // A cancelled bill is read-only, like a closed one
   const isCancelled = bill.status === "CANCELLED";
   const isLocked = bill.status === "CLOSED" || isCancelled;
+  const depositHeld = Math.max(0, Number(bill.securityDepositHeld || 0));
   const canCancelBill =
     (isSuperAdmin || hasPermission("bills:amend") || hasPermission("bills:close")) &&
     !["CANCELLED", "CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
@@ -915,10 +916,43 @@ export default function BillWorkspacePage({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "The payment could not be saved.");
 
-      setActionSuccess(`Payment of ${formatINR(paymentAmount)} saved.`);
+      setActionSuccess(
+        paymentType === "DEPOSIT_REFUND"
+          ? `Deposit of ${formatINR(paymentAmount)} given back. Saved.`
+          : `Payment of ${formatINR(paymentAmount)} saved.`
+      );
+      if (paymentType === "DEPOSIT_REFUND") setPaymentType("RENTAL_PAYMENT");
       setShowPaymentPanel(false);
       setReferenceNumber("");
       setPaymentNotes("");
+      fetchBill();
+    } catch (e: any) {
+      setActionError(e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // TAKE BACK A PAYMENT typed wrongly (owner / admin only)
+  const handleReversePayment = async (paymentId: string, label: string) => {
+    const reason = window.prompt(`Take back ${label}? It stays on record as "taken back" and the balance goes up again.\n\nWhy? (for example: typed wrong amount)`);
+    if (reason === null) return;
+    if (!reason.trim()) {
+      setActionError("Please write why the payment is being taken back.");
+      return;
+    }
+    setActionError(null);
+    setActionSuccess(null);
+    setSubmitting(true);
+    try {
+      const res = await fetchWithAuth(`/api/payments/${paymentId}/reverse`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "The payment could not be taken back.");
+      setActionSuccess(`${label} taken back. The balance is updated.`);
       fetchBill();
     } catch (e: any) {
       setActionError(e.message);
@@ -1040,7 +1074,7 @@ export default function BillWorkspacePage({
     setActionSuccess(null);
     setSubmitting(true);
     try {
-      const gpRes = await fetchWithAuth("/api/operations/gate-passes");
+      const gpRes = await fetchWithAuth(`/api/operations/gate-passes?billId=${encodeURIComponent(bill.id)}`);
       const gpData = await gpRes.json();
       const gatePasses = (Array.isArray(gpData) ? gpData : gpData.gatePasses || []).filter((g: any) => g.billId === bill.id);
       const gpItems: any[] = gatePasses.flatMap((g: any) => g.items || []);
@@ -1171,6 +1205,8 @@ export default function BillWorkspacePage({
   // The "Finish bill" form sits in the main flow once the goods are back; before that it is kept under "More options"
   const finishInMain = !isLocked && !isFinished && stepIndex >= 2;
   const canReopen = isSuperAdmin || isAdmin;
+  // Taking back a wrongly typed payment is for the owner / admin, and not on a cancelled bill
+  const canTakeBack = (isSuperAdmin || isAdmin) && !isCancelled;
 
   const stepHint =
     bill.status === "PARTIALLY_RETURNED"
@@ -1195,6 +1231,11 @@ export default function BillWorkspacePage({
     (bill.totalDispatched || 0) > 0 ||
     ["OUT_ON_RENT", "PARTIALLY_RETURNED", "RETURN_INSPECTION", "PENDING_SETTLEMENT", "CLOSED", "SETTLED", "PAID"].includes(bill.status);
   const gatePassHref = `/api/documents/bill/${bill.id}/gate-pass`;
+  // A bill with goods on it can only be finished after the goods were sent (the server checks this too)
+  const hasGoodsLines = (bill.branches || []).some((b) =>
+    (b.items || []).some((it) => (it.entryType || "product") !== "note" && it.productId && Number(it.quantity || 0) > 0)
+  );
+  const canFinishEarly = goodsSent || !hasGoodsLines;
 
   // One main action for the current step. Each runs the same handler, with the same enabled/disabled rule, as before.
   type NextKind = "send" | "returns" | "decide" | "pay" | "finish";
@@ -2222,13 +2263,43 @@ export default function BillWorkspacePage({
             <p className="text-sm text-slate-600 mt-0.5">Money received for this bill. Security deposits are kept separately.</p>
           </div>
 
-          {!isLocked && (
-            <button type="button" onClick={() => setShowPaymentPanel(!showPaymentPanel)} className={smallBtnCls}>
-              <PlusCircle className="w-4 h-4" aria-hidden="true" />
-              {showPaymentPanel ? "Close payment form" : "Take payment"}
-            </button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {depositHeld > 0 && !isCancelled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentType("DEPOSIT_REFUND");
+                  setPaymentAmount(depositHeld);
+                  setShowPaymentPanel(true);
+                }}
+                className={smallBtnCls}
+              >
+                <Wallet className="w-4 h-4" aria-hidden="true" />
+                Give deposit back
+              </button>
+            )}
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!showPaymentPanel && paymentType === "DEPOSIT_REFUND") setPaymentType("RENTAL_PAYMENT");
+                  setShowPaymentPanel(!showPaymentPanel);
+                }}
+                className={smallBtnCls}
+              >
+                <PlusCircle className="w-4 h-4" aria-hidden="true" />
+                {showPaymentPanel ? "Close payment form" : "Take payment"}
+              </button>
+            )}
+          </div>
         </div>
+
+        {depositHeld > 0 && (
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="text-amber-900">Security deposit held. Give it back when the goods come back in good condition.</span>
+            <span className="font-semibold text-amber-900 tabular-nums">Deposit held: {formatINR(depositHeld)}</span>
+          </div>
+        )}
 
         {/* Money summary */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
@@ -2273,6 +2344,20 @@ export default function BillWorkspacePage({
           <div className="p-4 bg-white rounded-lg border border-slate-200">
             <div className="text-slate-600">Total</div>
             <div className="text-xl font-semibold text-slate-900 mt-0.5 tabular-nums">{formatINR(bill.grandTotal)}</div>
+            {/* So the tiles above add up to this total */}
+            {(() => {
+              const gst =
+                Number(bill.totalTax || 0) +
+                additionsGst(bill.additionalRentalCharges || 0, bill.lateFeeCharges || 0, billTaxRatePercent(bill));
+              const discount = Number(bill.discountAmount || 0);
+              const extra = Number(bill.additionalRentalCharges || 0) + Number(bill.lateFeeCharges || 0);
+              const parts = [
+                extra > 0 ? `extra days ${formatINR(extra)}` : null,
+                gst > 0 ? `GST ${formatINR(gst)}` : null,
+                discount > 0 ? `less discount ${formatINR(discount)}` : null,
+              ].filter(Boolean);
+              return parts.length > 0 ? <div className="text-xs text-slate-500 mt-0.5">Includes {parts.join(", ")}</div> : null;
+            })()}
           </div>
           <div className="p-4 bg-white rounded-lg border border-slate-200">
             <div className="text-slate-600">Paid so far</div>
@@ -2305,7 +2390,7 @@ export default function BillWorkspacePage({
         {/* Take payment form */}
         {showPaymentPanel && (
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
-            <div className="text-base font-semibold text-slate-900">Take payment</div>
+            <div className="text-base font-semibold text-slate-900">{paymentType === "DEPOSIT_REFUND" ? "Give deposit back" : "Take payment"}</div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div>
@@ -2324,10 +2409,15 @@ export default function BillWorkspacePage({
               <div>
                 <label htmlFor="pay-type" className={labelCls}>Payment for</label>
                 <select id="pay-type" value={paymentType} onChange={(e) => setPaymentType(e.target.value)} className={inputCls}>
-                  <option value="RENTAL_PAYMENT">Rent</option>
-                  <option value="ADVANCE">Advance</option>
-                  <option value="SECURITY_DEPOSIT">Security deposit</option>
-                  <option value="DAMAGE_SETTLEMENT">Damage charges</option>
+                  {!isLocked && (
+                    <>
+                      <option value="RENTAL_PAYMENT">Rent</option>
+                      <option value="ADVANCE">Advance</option>
+                      <option value="SECURITY_DEPOSIT">Security deposit</option>
+                      <option value="DAMAGE_SETTLEMENT">Damage charges</option>
+                    </>
+                  )}
+                  {depositHeld > 0 && <option value="DEPOSIT_REFUND">Deposit given back</option>}
                 </select>
               </div>
 
@@ -2381,6 +2471,7 @@ export default function BillWorkspacePage({
                 <th className="py-2.5 px-3 font-medium">Paid by</th>
                 <th className="py-2.5 px-3 font-medium text-right">Amount</th>
                 <th className="py-2.5 px-3 font-medium">Status</th>
+                {canTakeBack && <th className="py-2.5 px-3 font-medium sr-only">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -2400,12 +2491,28 @@ export default function BillWorkspacePage({
                           {PAYMENT_STATUS_LABELS[statusCode] || statusCode}
                         </span>
                       </td>
+                      {canTakeBack && (
+                        <td className="py-2.5 px-3 text-right">
+                          {statusCode !== "REVERSED" && (
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() =>
+                                handleReversePayment(p.id, `${formatINR(p.amount)} (${PAYMENT_TYPE_LABELS[typeCode] || "payment"})`)
+                              }
+                              className="text-xs text-rose-700 hover:underline disabled:opacity-50"
+                            >
+                              Take back
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-5 text-center text-slate-500">
+                  <td colSpan={canTakeBack ? 7 : 6} className="py-5 text-center text-slate-500">
                     No payments yet.
                   </td>
                 </tr>
@@ -2483,7 +2590,7 @@ export default function BillWorkspacePage({
             <span className="hidden sm:inline">
               {[
                 "Change bill",
-                !finishInMain && !isLocked ? "finish bill" : "",
+                !finishInMain && !isLocked && canFinishEarly ? "finish bill" : "",
                 !isCancelled ? "checklist" : "",
                 bill.status === "CLOSED" ? "open again" : "",
                 canCancelBill ? "cancel bill" : "",
@@ -2593,7 +2700,7 @@ export default function BillWorkspacePage({
           </div>
 
           {/* Finish bill early (before the goods are back) */}
-          {!finishInMain && renderFinishBill(true)}
+          {!finishInMain && canFinishEarly && renderFinishBill(true)}
 
           {/* Ready to finish? checklist (not for a cancelled bill) */}
           {!isCancelled && (

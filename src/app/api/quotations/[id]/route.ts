@@ -37,8 +37,7 @@ export async function PUT(
     const quote = await store.getQuotation(id);
     if (!quote) return NextResponse.json({ error: "Quotation not found" }, { status: 404 });
 
-    const allBills = await store.getBills();
-    const openBill = allBills.find((b) => b.sourceQuotationId === quote.id && b.status !== "CANCELLED");
+    const openBill = await store.getOpenBillForQuotation(quote.id);
     const isConverted = quote.status === "CONVERTED" || Boolean(quote.convertedBillId) || Boolean(openBill);
 
     const body = await req.json();

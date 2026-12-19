@@ -16,9 +16,11 @@ export default function ReportsPage() {
     fetch("/api/products").then((res) => res.json()).then((d) => Array.isArray(d) && setProducts(d));
   }, []);
 
-  const totalRevenue = bills.reduce((sum, b) => sum + (b.grandTotal || 0), 0);
-  const totalBalanceDue = bills.reduce((sum, b) => sum + (b.balanceDue || 0), 0);
-  const totalDeposits = bills.reduce((sum, b) => sum + (b.securityDepositHeld || 0), 0);
+  // Cancelled bills are not sales and are not owed
+  const liveBills = bills.filter((b) => b.status !== "CANCELLED");
+  const totalRevenue = liveBills.reduce((sum, b) => sum + (b.grandTotal || 0), 0);
+  const totalBalanceDue = liveBills.reduce((sum, b) => sum + (b.balanceDue || 0), 0);
+  const totalDeposits = liveBills.reduce((sum, b) => sum + (b.securityDepositHeld || 0), 0);
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
@@ -77,7 +79,7 @@ export default function ReportsPage() {
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-l-4 border-l-emerald-500">
           <div className="text-xs text-slate-500 font-semibold">Total Invoiced Sales</div>
           <div className="text-2xl font-semibold text-slate-900 font-mono mt-1">{formatINR(totalRevenue)}</div>
-          <div className="text-xs text-slate-500 mt-1">{bills.length} bills generated</div>
+          <div className="text-xs text-slate-500 mt-1">{liveBills.length} bills (cancelled not counted)</div>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm border-l-4 border-l-amber-500">

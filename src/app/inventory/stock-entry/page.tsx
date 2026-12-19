@@ -7,14 +7,35 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import type { Product } from "@/lib/types";
-import type { StockEntry } from "@/lib/types/modules";
+import type { ManualStockEntryType, StockEntry, StockEntryType } from "@/lib/types/modules";
+import { STOCK_ENTRY_EFFECT, STOCK_ENTRY_LABEL } from "@/lib/types/modules";
 
-type EntryType = "STOCK_IN" | "STOCK_OUT";
+type EntryType = ManualStockEntryType;
 
-const TYPE_BADGE: Record<string, { label: string; cls: string }> = {
-  STOCK_IN: { label: "Stock in", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  STOCK_OUT: { label: "Stock out", cls: "bg-rose-50 text-rose-700 border-rose-200" },
-  PURCHASE: { label: "Purchase", cls: "bg-blue-50 text-blue-700 border-blue-200" },
+const TYPE_BADGE: Record<StockEntryType, string> = {
+  STOCK_IN: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  STOCK_OUT: "bg-rose-50 text-rose-700 border-rose-200",
+  PURCHASE: "bg-blue-50 text-blue-700 border-blue-200",
+  REPAIRED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  FOUND: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  SCRAP_DAMAGED: "bg-amber-50 text-amber-800 border-amber-200",
+  WRITE_OFF_MISSING: "bg-amber-50 text-amber-800 border-amber-200",
+};
+
+/** The choices on the form: button text, note box text and the main button. */
+const CHOICES: Record<EntryType, { button: string; noteLabel: string; placeholder: string; save: string }> = {
+  STOCK_IN: { button: "Stock in (add)", noteLabel: "Note", placeholder: "e.g. Opening stock, new pieces", save: "Add stock" },
+  STOCK_OUT: { button: "Stock out (remove)", noteLabel: "Reason *", placeholder: "e.g. Sold, given back to vendor", save: "Remove stock" },
+  REPAIRED: { button: "Repaired (damaged → ready)", noteLabel: "Note", placeholder: "e.g. Welded, repainted", save: "Mark as repaired" },
+  FOUND: { button: "Found (missing → ready)", noteLabel: "Note", placeholder: "e.g. Came back from site", save: "Mark as found" },
+  SCRAP_DAMAGED: { button: "Scrap damaged", noteLabel: "Note", placeholder: "e.g. Broken beyond repair", save: "Scrap pieces" },
+  WRITE_OFF_MISSING: { button: "Write off missing", noteLabel: "Note", placeholder: "e.g. Lost, customer paid for it", save: "Write off pieces" },
+};
+
+/** + when the entry puts pieces back to ready / adds stock, − when pieces leave. */
+const entrySign = (t: StockEntryType) => {
+  const fx = STOCK_ENTRY_EFFECT[t] || STOCK_ENTRY_EFFECT.STOCK_IN;
+  return (fx.available !== 0 ? fx.available : fx.owned) < 0 ? -1 : 1;
 };
 
 const formatDateTime = (iso: string) =>
@@ -78,7 +99,10 @@ export default function StockEntryPage() {
         .map((p) => ({
           value: p.id,
           label: p.name,
-          hint: `Owned ${p.totalOwnedQuantity} · In godown ${p.availableQuantity}`,
+          hint:
+            `Owned ${p.totalOwnedQuantity} · In godown ${p.availableQuantity}` +
+            (p.damagedQuantity > 0 ? ` · Damaged ${p.damagedQuantity}` : "") +
+            (p.missingQuantity > 0 ? ` · Missing ${p.missingQuantity}` : ""),
           searchText: `${p.alias || ""} ${p.sku || ""} ${p.categoryName || ""}`,
         })),
     [products]
@@ -86,8 +110,32 @@ export default function StockEntryPage() {
 
   const product = products.find((p) => p.id === productId);
   const qty = Math.floor(Number(quantity) || 0);
-  const tooMany = entryType === "STOCK_OUT" && product ? qty > product.availableQuantity : false;
-  const sign = entryType === "STOCK_OUT" ? -1 : 1;
+  const effect = STOCK_ENTRY_EFFECT[entryType];
+  const choice = CHOICES[entryType];
+  const goesDown = entrySign(entryType) < 0;
+  // Most pieces this entry can take: ready pieces for Stock out, damaged / missing pieces for those choices.
+  const limit = !product
+    ? null
+    : effect.available < 0
+      ? product.availableQuantity
+      : effect.damaged < 0
+        ? product.damagedQuantity || 0
+        : effect.missing < 0
+          ? product.missingQuantity || 0
+          : null;
+  const tooMany = limit !== null && qty > limit;
+  const limitMessage = !product
+    ? ""
+    : effect.available < 0
+      ? `Only ${limit} ${product.name} are in the godown (the rest are out on rent or damaged). You can remove at most ${limit}.`
+      : effect.damaged < 0
+        ? limit === 0
+          ? `No ${product.name} are marked damaged.`
+          : `Only ${limit} ${product.name} are marked damaged. You can enter at most ${limit}.`
+        : limit === 0
+          ? `No ${product.name} are marked missing.`
+          : `Only ${limit} ${product.name} are marked missing. You can enter at most ${limit}.`;
+  const after = (now: number, perPiece: number) => Math.max(0, now + perPiece * qty);
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -109,11 +157,11 @@ export default function StockEntryPage() {
       return;
     }
     if (entryType === "STOCK_OUT" && !notes.trim()) {
-      setError("Enter a reason for removing stock (for example: sold, scrapped, returned to vendor).");
+      setError("Enter a reason for removing stock (for example: sold, given back to vendor).");
       return;
     }
     if (tooMany) {
-      setError(`Only ${product.availableQuantity} ${product.name} are in the godown. You can remove at most ${product.availableQuantity}.`);
+      setError(limitMessage);
       return;
     }
     setSaving(true);
@@ -127,9 +175,16 @@ export default function StockEntryPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not save the stock entry.");
-      setNotice(
-        `${entryType === "STOCK_IN" ? "Added" : "Removed"} ${qty} ${data.productName || product.name}. Owned stock is now ${data.stockAfter}.`
-      );
+      const itemName = data.productName || product.name;
+      const doneText: Record<EntryType, string> = {
+        STOCK_IN: `Added ${qty} ${itemName}. Owned stock is now ${data.stockAfter}.`,
+        STOCK_OUT: `Removed ${qty} ${itemName}. Owned stock is now ${data.stockAfter}.`,
+        REPAIRED: `${qty} ${itemName} moved from damaged to ready to rent.`,
+        FOUND: `${qty} ${itemName} moved from missing to ready to rent.`,
+        SCRAP_DAMAGED: `${qty} damaged ${itemName} scrapped. Owned stock is now ${data.stockAfter}.`,
+        WRITE_OFF_MISSING: `${qty} missing ${itemName} written off. Owned stock is now ${data.stockAfter}.`,
+      };
+      setNotice(doneText[entryType]);
       setQuantity("");
       setNotes("");
       setReloadKey((k) => k + 1);
@@ -161,7 +216,7 @@ export default function StockEntryPage() {
             Stock Entry
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Add new stock or remove stock that is sold, scrapped or returned. Purchases added to stock also appear here.
+            Add or remove stock, and sort out damaged or missing pieces. Purchases added to stock also appear here.
           </p>
         </div>
         <Link
@@ -191,29 +246,40 @@ export default function StockEntryPage() {
 
       {canEnter && (
         <form onSubmit={save} className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3 text-xs">
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Entry type">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={entryType === "STOCK_IN"}
-              onClick={() => setEntryType("STOCK_IN")}
-              className={`px-4 py-2 rounded-lg font-semibold border flex items-center gap-1.5 ${
-                entryType === "STOCK_IN" ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <ArrowDownToLine className="w-3.5 h-3.5" /> Stock in (add)
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={entryType === "STOCK_OUT"}
-              onClick={() => setEntryType("STOCK_OUT")}
-              className={`px-4 py-2 rounded-lg font-semibold border flex items-center gap-1.5 ${
-                entryType === "STOCK_OUT" ? "bg-rose-600 text-white border-rose-600" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <ArrowUpFromLine className="w-3.5 h-3.5" /> Stock out (remove)
-            </button>
+          <div className="space-y-2" role="radiogroup" aria-label="Entry type">
+            {(
+              [
+                ["New or removed stock", ["STOCK_IN", "STOCK_OUT"]],
+                ["Damaged or missing pieces", ["REPAIRED", "FOUND", "SCRAP_DAMAGED", "WRITE_OFF_MISSING"]],
+              ] as [string, EntryType[]][]
+            ).map(([groupLabel, types]) => (
+              <div key={groupLabel} className="flex flex-wrap items-center gap-2">
+                <span className="w-full sm:w-44 text-slate-500 font-semibold">{groupLabel}</span>
+                {types.map((t) => {
+                  const down = entrySign(t) < 0;
+                  const on = entryType === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setEntryType(t)}
+                      className={`px-4 py-2 rounded-lg font-semibold border flex items-center gap-1.5 ${
+                        on
+                          ? down
+                            ? "bg-rose-600 text-white border-rose-600"
+                            : "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      {down ? <ArrowUpFromLine className="w-3.5 h-3.5" /> : <ArrowDownToLine className="w-3.5 h-3.5" />}
+                      {CHOICES[t].button}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -235,57 +301,56 @@ export default function StockEntryPage() {
                 type="number"
                 min={1}
                 step="1"
-                max={entryType === "STOCK_OUT" && product ? product.availableQuantity : undefined}
+                max={limit !== null ? limit : undefined}
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 className={`w-full bg-white border rounded-lg px-3 py-2 text-slate-900 ${tooMany ? "border-rose-400" : "border-slate-300"}`}
               />
             </label>
             <label className="space-y-1">
-              <span className="font-semibold text-slate-700">{entryType === "STOCK_OUT" ? "Reason *" : "Note"}</span>
+              <span className="font-semibold text-slate-700">{choice.noteLabel}</span>
               <input
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder={entryType === "STOCK_OUT" ? "e.g. Broken beyond repair, scrapped" : "e.g. Opening stock, found in godown"}
+                placeholder={choice.placeholder}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
               />
             </label>
           </div>
+          {entryType === "STOCK_OUT" && (
+            <p className="text-slate-500">
+              Broken or lost pieces? Use <span className="font-semibold">Scrap damaged</span> or{" "}
+              <span className="font-semibold">Write off missing</span> instead, so good pieces stay in stock.
+            </p>
+          )}
 
           {product && (
             <div className={`p-3 rounded-lg border ${tooMany ? "bg-rose-50 border-rose-200 text-rose-800" : "bg-slate-50 border-slate-200 text-slate-700"}`}>
               <div className="flex flex-wrap gap-x-6 gap-y-1">
-                <span>
-                  Owned: <span className="font-semibold font-mono">{product.totalOwnedQuantity}</span>
-                  {qty > 0 && !tooMany && (
-                    <>
-                      {" "}
-                      → <span className="font-semibold font-mono">{Math.max(0, product.totalOwnedQuantity + sign * qty)}</span>
-                    </>
-                  )}
-                </span>
-                <span>
-                  In godown: <span className="font-semibold font-mono">{product.availableQuantity}</span>
-                  {qty > 0 && !tooMany && (
-                    <>
-                      {" "}
-                      → <span className="font-semibold font-mono">{Math.max(0, product.availableQuantity + sign * qty)}</span>
-                    </>
-                  )}
-                </span>
-                {(product.rentedQuantity > 0 || product.damagedQuantity > 0) && (
-                  <span className="text-slate-500">
-                    (On rent {product.rentedQuantity}
-                    {product.damagedQuantity > 0 ? `, damaged ${product.damagedQuantity}` : ""})
-                  </span>
-                )}
+                {(
+                  [
+                    ["Owned", product.totalOwnedQuantity || 0, effect.owned, true],
+                    ["In godown", product.availableQuantity || 0, effect.available, true],
+                    ["Damaged", product.damagedQuantity || 0, effect.damaged, (product.damagedQuantity || 0) > 0 || effect.damaged !== 0],
+                    ["Missing", product.missingQuantity || 0, effect.missing, (product.missingQuantity || 0) > 0 || effect.missing !== 0],
+                  ] as [string, number, number, boolean][]
+                )
+                  .filter(([, , , show]) => show)
+                  .map(([label, nowCount, perPiece]) => (
+                    <span key={label}>
+                      {label}: <span className="font-semibold font-mono">{nowCount}</span>
+                      {qty > 0 && !tooMany && perPiece !== 0 && (
+                        <>
+                          {" "}
+                          → <span className="font-semibold font-mono">{after(nowCount, perPiece)}</span>
+                        </>
+                      )}
+                    </span>
+                  ))}
+                {product.rentedQuantity > 0 && <span className="text-slate-500">(On rent {product.rentedQuantity})</span>}
               </div>
-              {tooMany && (
-                <div className="mt-1 font-semibold">
-                  Only {product.availableQuantity} are in the godown (the rest are out on rent or damaged). You can remove at most {product.availableQuantity}.
-                </div>
-              )}
+              {tooMany && <div className="mt-1 font-semibold">{limitMessage}</div>}
             </div>
           )}
 
@@ -294,11 +359,11 @@ export default function StockEntryPage() {
               type="submit"
               disabled={saving || tooMany}
               className={`text-xs font-semibold px-4 py-2 rounded-lg text-white flex items-center gap-1.5 disabled:opacity-60 ${
-                entryType === "STOCK_OUT" ? "bg-rose-600 hover:bg-rose-500" : "bg-emerald-600 hover:bg-emerald-500"
+                goesDown ? "bg-rose-600 hover:bg-rose-500" : "bg-emerald-600 hover:bg-emerald-500"
               }`}
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {entryType === "STOCK_OUT" ? "Remove stock" : "Add stock"}
+              {choice.save}
             </button>
           </div>
         </form>
@@ -320,12 +385,16 @@ export default function StockEntryPage() {
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value)}
           aria-label="Filter by entry type"
-          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs md:w-40"
+          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs md:w-48"
         >
           <option value="">All entries</option>
           <option value="STOCK_IN">Stock in</option>
           <option value="STOCK_OUT">Stock out</option>
           <option value="PURCHASE">Purchases</option>
+          <option value="REPAIRED">Repaired</option>
+          <option value="FOUND">Found</option>
+          <option value="SCRAP_DAMAGED">Scrapped (damaged)</option>
+          <option value="WRITE_OFF_MISSING">Written off (missing)</option>
         </select>
         <div className="relative flex-1">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -367,8 +436,11 @@ export default function StockEntryPage() {
               </tr>
             ) : (
               visible.map((e) => {
-                const badge = TYPE_BADGE[e.entryType] || TYPE_BADGE.STOCK_IN;
-                const out = e.entryType === "STOCK_OUT";
+                const badge = {
+                  label: STOCK_ENTRY_LABEL[e.entryType] || e.entryType,
+                  cls: TYPE_BADGE[e.entryType] || TYPE_BADGE.STOCK_IN,
+                };
+                const out = entrySign(e.entryType) < 0;
                 return (
                   <tr key={e.id} className="hover:bg-slate-50">
                     <td className="py-3 px-3 text-slate-600 whitespace-nowrap">{formatDateTime(e.createdAt)}</td>

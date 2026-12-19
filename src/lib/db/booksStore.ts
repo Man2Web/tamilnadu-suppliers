@@ -13,7 +13,7 @@ import type { Payment } from "@/lib/types";
 import type { Expense, MoneyAccount, MoneyEntry, MoneyEntryType, MoneyMethod, Purchase, VendorPayment } from "@/lib/types/modules";
 import { isExpenseCategory, isPaidThrough } from "@/lib/books/expenseCategories";
 import { computePayables, type Payables } from "@/lib/books/payables";
-import { ENTRY_TYPES, buildLedger, isMoneyMethod, type LedgerLine } from "@/lib/books/banking";
+import { ENTRY_TYPES, accountForMethod, buildLedger, isMoneyMethod, type LedgerLine } from "@/lib/books/banking";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Exec = any;
@@ -27,6 +27,40 @@ function db(): Exec {
 async function inTransaction<T>(fn: (exec: Exec) => Promise<T>): Promise<T> {
   if (resolveDbProvider() === "postgres") return postgresExecutor.transaction((tx: Exec) => fn(tx));
   return fn(getSupabaseAdminClient());
+}
+
+/**
+ * Before the accounts change (a new account, a payment type moved, an account
+ * switched off), pin every payment and spend to the account it sits in now, so
+ * past money stays where it was instead of moving to (or vanishing from) an
+ * account. Only rows not pinned yet are touched.
+ */
+async function pinMoneyToAccounts(exec: Exec): Promise<void> {
+  const { data: accRows, error: accErr } = await exec.from("money_accounts").select("*");
+  if (accErr) fail("reading the accounts", accErr);
+  const accounts = (accRows || []).map(mapAccount);
+  if (accounts.length === 0) return;
+  const tables: Array<[string, string]> = [
+    ["payments", "payment_method"],
+    ["expenses", "paid_through"],
+    ["vendor_payments", "paid_through"],
+  ];
+  for (const [table, methodCol] of tables) {
+    const { data, error } = await exec.from(table).select(`id, ${methodCol}`).is("money_account_id", null);
+    if (error) fail("reading money records", error);
+    const byAccount = new Map<string, string[]>();
+    for (const r of (data || []) as Row[]) {
+      const acc = accountForMethod(accounts, r[methodCol]);
+      if (!acc) continue;
+      byAccount.set(acc, [...(byAccount.get(acc) || []), String(r.id)]);
+    }
+    for (const [accId, ids] of byAccount) {
+      for (let i = 0; i < ids.length; i += 500) {
+        const { error: upErr } = await exec.from(table).update({ money_account_id: accId }).in("id", ids.slice(i, i + 500));
+        if (upErr) fail("keeping past money in its account", upErr);
+      }
+    }
+  }
 }
 
 const now = () => new Date().toISOString();
@@ -60,6 +94,7 @@ const mapExpense = (r: Row): Expense => ({
   amount: num(r.amount),
   gstAmount: num(r.gst_amount),
   paidThrough: r.paid_through,
+  moneyAccountId: r.money_account_id || null,
   vendorId: r.vendor_id,
   paidTo: r.paid_to,
   vendorGstin: r.vendor_gstin,
@@ -79,6 +114,7 @@ const mapVendorPayment = (r: Row): VendorPayment => ({
   paymentDate: r.payment_date,
   amount: num(r.amount),
   paidThrough: r.paid_through,
+  moneyAccountId: r.money_account_id || null,
   reference: r.reference,
   notes: r.notes,
   createdBy: r.created_by,
@@ -379,6 +415,7 @@ export const booksStore = {
     const openingDate = input.openingDate ? pickDate(input.openingDate, "opening balance") : todayInIndia();
 
     return inTransaction(async (exec) => {
+      await pinMoneyToAccounts(exec);
       const { data: all, error: allErr } = await exec.from("money_accounts").select("*");
       if (allErr) fail("checking accounts", allErr);
       const others = (all || []).map(mapAccount).filter((a: MoneyAccount) => a.id !== id);
@@ -414,13 +451,20 @@ export const booksStore = {
 
   /** Removes an account; one with money moved in or out of it by hand is only switched off, so the books stay right. */
   async removeMoneyAccount(id: string): Promise<{ deleted: boolean; message: string }> {
+    await inTransaction((exec) => pinMoneyToAccounts(exec));
     const { data: entries, error } = await db().from("money_entries").select("*");
     if (error) fail("checking money entries", error);
-    const used = (entries || []).some((e: Row) => e.from_account_id === id || e.to_account_id === id);
+    let used = (entries || []).some((e: Row) => e.from_account_id === id || e.to_account_id === id);
+    for (const table of ["payments", "expenses", "vendor_payments"]) {
+      if (used) break;
+      const { data: pinned, error: pinErr } = await db().from(table).select("id").eq("money_account_id", id).limit(1);
+      if (pinErr) fail("checking money records", pinErr);
+      used = (pinned || []).length > 0;
+    }
     if (used) {
       const { error: offErr } = await db().from("money_accounts").update({ is_active: false, used_for: [], updated_at: now() }).eq("id", id);
       if (offErr) fail("switching off the account", offErr);
-      return { deleted: false, message: "This account has money moved in or out of it, so it was switched off instead of deleted." };
+      return { deleted: false, message: "This account has money in its book, so it was switched off instead of deleted. Its past entries stay in the books." };
     }
     const { data, error: delErr } = await db().from("money_accounts").delete().eq("id", id).select();
     if (delErr) fail("deleting the account", delErr);
@@ -509,6 +553,7 @@ export const booksStore = {
       referenceNumber: r.reference_number,
       notes: r.notes,
       isReversed: Boolean(r.is_reversed),
+      moneyAccountId: r.money_account_id || null,
       createdAt: r.created_at,
     }));
     return { payments, billNumbers };

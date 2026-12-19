@@ -887,7 +887,7 @@ export default function QuotationDetailPage({
           {isAccepted && (
             <button
               onClick={() => {
-                setAdvancePaidInput(quotation.advanceRequired || 0);
+                setAdvancePaidInput(0);
                 setShowConvertModal(true);
               }}
               className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
@@ -1939,7 +1939,7 @@ export default function QuotationDetailPage({
 
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">
-                  Advance Paid Amount (₹)
+                  Advance paid now (₹)
                 </label>
                 <NumberInput
                   
@@ -1951,6 +1951,10 @@ export default function QuotationDetailPage({
                   placeholder="0.00"
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
+                <p className="text-xs text-slate-500 mt-1">
+                  Only money the customer has actually paid.
+                  {(quotation.advanceRequired || 0) > 0 ? ` Asked for: ₹${Number(quotation.advanceRequired).toLocaleString("en-IN")}.` : ""}
+                </p>
               </div>
 
               <div>

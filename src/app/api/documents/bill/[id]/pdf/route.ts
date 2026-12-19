@@ -21,22 +21,37 @@ export async function GET(
     const doc = generateBillPDF(bill);
     const pdfBuffer = Buffer.from(doc.output("arraybuffer"));
 
-    const actor = await getActorFromRequestAsync(req);
-    await store.recordAuditLog({
-      entityType: "BILL",
-      entityId: bill.id,
-      entityNumber: bill.billNumber,
-      customerName: bill.customerName,
-      action: "BILL_PDF_GENERATED",
-      actionLabel: "Bill PDF Generated",
-      actor,
-      details: {
-        summary: `Generated PDF for bill #${bill.billNumber}`,
-      },
-    });
+    // History and the "sent" mark must never stop the bill from opening
+    let actor: Awaited<ReturnType<typeof getActorFromRequestAsync>> | undefined;
+    try {
+      actor = await getActorFromRequestAsync(req);
+      await store.recordAuditLog({
+        entityType: "BILL",
+        entityId: bill.id,
+        entityNumber: bill.billNumber,
+        customerName: bill.customerName,
+        action: "BILL_PDF_GENERATED",
+        actionLabel: "Bill PDF Generated",
+        actor,
+        details: {
+          summary: `Generated PDF for bill #${bill.billNumber}`,
+        },
+      });
+    } catch (auditErr) {
+      console.error("[bill pdf] Could not record the print in history:", auditErr);
+    }
+
+    // Printing or downloading a bill counts as sending it: it is no longer a Draft
+    if (bill.status !== "CANCELLED" && !bill.sentAt) {
+      try {
+        await store.markBillSent(bill.id, actor);
+      } catch (markErr) {
+        console.error("[bill pdf] Could not mark the bill as sent:", markErr);
+      }
+    }
 
     return pdfFileResponse(req, pdfBuffer, `Bill_${bill.billNumber}`);
-  } catch (err: any) {
+  } catch (err) {
     return documentErrorResponse(req, 500, friendlyApiError(err));
   }
 }

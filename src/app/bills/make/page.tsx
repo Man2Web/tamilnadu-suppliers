@@ -86,7 +86,7 @@ function MakeBill() {
         let outRowsError: string | null = null;
         if (stageOf(bill) === "returns") {
           try {
-            const gpRes = await fetchWithAuth("/api/operations/gate-passes");
+            const gpRes = await fetchWithAuth(`/api/operations/gate-passes?billId=${encodeURIComponent(bill.id)}`);
             const gpData = await gpRes.json().catch(() => null);
             if (gpRes.status === 403) throw new Error("You do not have permission to see the goods sent for this bill.");
             if (!gpRes.ok) throw new Error(gpData?.error || "Could not load the goods sent for this bill.");

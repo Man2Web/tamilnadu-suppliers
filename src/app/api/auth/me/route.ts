@@ -63,6 +63,8 @@ export async function GET(req: NextRequest) {
         id: actor.user.id,
         name: actor.user.name,
         email: actor.user.email,
+        // My Account shows and saves the username; without it the box was always empty
+        username: actor.user.username,
         phone: actor.user.phone,
         role: actor.user.role,
         status: actor.user.status,

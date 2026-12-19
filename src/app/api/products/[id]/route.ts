@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
-import { checkPermissionGuardAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
+import { checkPermissionGuardAsync, checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 
@@ -32,7 +32,9 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await req.json();
-    const product = await store.updateProduct(id, body);
+    // Live stock counts are kept by the server; only details, total owned and damaged can change here.
+    const actor = await getActorFromRequestAsync(req);
+    const product = await store.updateProductDetails(id, body, actor.name || actor.username || null);
     return NextResponse.json(product);
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

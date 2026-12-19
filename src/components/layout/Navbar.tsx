@@ -144,7 +144,8 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
         .toUpperCase()
     : "SA";
 
-  const canManageAccounts = isSuperAdmin || currentUser?.role === "ADMIN" || hasPermission("users:manage");
+  // Account pages and their APIs are Super Admin only: never show a link that bounces back to the dashboard
+  const canManageAccounts = isSuperAdmin;
 
   return (
     <header className="h-14 bg-white sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-3 shrink-0 print:hidden">

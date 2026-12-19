@@ -182,6 +182,10 @@ async function runSuite() {
       address: "Guindy Industrial Estate, Chennai",
       state: "Tamil Nadu",
       stateCode: "33",
+      // A new company needs its own number prefixes (createCompany refuses blank or already-used ones)
+      invoicePrefix: `E2EG${RUN_ID.slice(-6)}-`,
+      quotationPrefix: `E2EG${RUN_ID.slice(-6)}Q-`,
+      gatePassPrefix: `E2EG${RUN_ID.slice(-6)}GP-`,
       isDefault: false,
     });
     assert(gstCompany && gstCompany.id, "GST Company created");
@@ -198,6 +202,9 @@ async function runSuite() {
       address: "Madurai Bye-pass Road, Madurai",
       state: "Tamil Nadu",
       stateCode: "33",
+      invoicePrefix: `E2EN${RUN_ID.slice(-6)}-`,
+      quotationPrefix: `E2EN${RUN_ID.slice(-6)}Q-`,
+      gatePassPrefix: `E2EN${RUN_ID.slice(-6)}GP-`,
       isDefault: false,
     });
     assert(nonGstCompany && nonGstCompany.id, "Non-GST Company created");
