@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import NumberInput from "@/components/ui/NumberInput";
 import AddItemDialog from "@/components/ui/AddItemDialog";
 import ChargesEditor, { chargeMissingAmount } from "@/components/ui/ChargesEditor";
@@ -106,6 +106,8 @@ export default function CreateQuotationPage() {
   const [securityDepositRequired, setSecurityDepositRequired] = useState(0);
 
   const [saving, setSaving] = useState(false);
+  // Set at once on the first press, so a double click cannot send the order twice
+  const savingRef = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -385,6 +387,8 @@ export default function CreateQuotationPage() {
       .filter((l) => l.entryType === "note" && (l.text || "").trim())
       .map((l) => (l.text || "").trim());
 
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const payload = {
@@ -435,6 +439,7 @@ export default function CreateQuotationPage() {
     } catch (e: any) {
       setFormError(e.message || "Could not save. Check the internet connection and try again.");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

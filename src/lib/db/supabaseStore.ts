@@ -918,7 +918,15 @@ export class SupabaseStore {
   }
 
   async createQuotation(data: any): Promise<Quotation> {
-    const company = await this.getCompany(data.companyId);
+    // All or nothing: a failed save (e.g. Save pressed twice) leaves no empty quotation and uses no number
+    if (this.executorOverride) {
+      return this.executeCreateQuotation(data);
+    }
+    return this.withTransaction((txStore) => txStore.executeCreateQuotation(data));
+  }
+
+  private async executeCreateQuotation(data: any): Promise<Quotation> {
+    const company = await this.getCompany(data.companyId, { forUpdate: Boolean(this.executorOverride) });
     if (!company) throw new Error("Issuing company required");
     const dateError = getRentalDateError(data.rentalStartDate, data.rentalEndDate);
     if (dateError) throw new Error(dateError); // checked before a quotation number is allocated
@@ -4273,10 +4281,30 @@ export class SupabaseStore {
           // 3d. Adjust product stock: all dispatched units become "rented"; available drops only by what was recorded
           const newAvail = currentAvail - Math.min(currentAvail, qty);
           const newRented = (prod.rentedQuantity || 0) + qty;
+          // Pieces sent beyond the recorded stock physically exist: raise "total owned"
+          // so owned always equals ready + on rent + damaged + missing + held + repair.
+          const oldOwned = prod.totalOwnedQuantity || 0;
+          const countedPieces =
+            newAvail + newRented + (prod.damagedQuantity || 0) + (prod.missingQuantity || 0) +
+            (prod.reservedQuantity || 0) + (prod.maintenanceQuantity || 0);
+          const newOwned = Math.max(oldOwned, countedPieces);
           await this.updateProduct(it.productId, {
             availableQuantity: newAvail,
             rentedQuantity: newRented,
+            ...(newOwned !== oldOwned ? { totalOwnedQuantity: newOwned } : {}),
           });
+          if (newOwned > oldOwned) {
+            const { error: ownErr } = await this.supabase.from("inventory_movements").insert({
+              product_id: it.productId,
+              movement_type: "MANUAL_ADJUSTMENT",
+              quantity_change: newOwned - oldOwned,
+              reference_type: "GATE_PASS",
+              reference_id: id,
+              balance_after: newAvail,
+              notes: `Total owned raised ${oldOwned} → ${newOwned}: Gate Pass ${gatePassNumber} sent more ${prod.name} than the stock showed`,
+            });
+            if (ownErr) throw new Error(friendlyDbError("inserting inventory movement", ownErr));
+          }
 
           // 3e. Insert inventory movement audit record
           const { error: moveErr } = await this.supabase.from("inventory_movements").insert({
@@ -4657,12 +4685,15 @@ export class SupabaseStore {
       throw new Error("Forbidden: Only Super Administrator can reset user passwords.");
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const pw = String(newPassword || "").trim();
+    if (pw.length < 6) throw new Error("Password must be at least 6 characters.");
+    const passwordHash = await bcrypt.hash(pw, 10);
     await this.updateUser(id, { passwordHash, mustChangePassword: true }, actorRole);
     return true;
   }
 
   async changePassword(userId: string, oldPass: string, newPass: string): Promise<{ success: boolean; user: User }> {
+    if (String(newPass || "").trim().length < 6) throw new Error("Password must be at least 6 characters.");
     const user = await this.getUser(userId, true);
     if (!user || !user.passwordHash) {
       throw new Error("User not found or credentials invalid.");

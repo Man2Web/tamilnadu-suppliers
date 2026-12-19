@@ -198,8 +198,8 @@ async function applyStockMovement(
     createdBy?: string | null;
   }
 ): Promise<StockEntry> {
-  const qty = Math.floor(num(input.quantity));
-  if (qty <= 0) throw new Error("Quantity must be at least 1.");
+  const qty = num(input.quantity);
+  if (!Number.isInteger(qty) || qty <= 0) throw new Error("Quantity must be a whole number, 1 or more.");
 
   let q = exec.from("products").select("*").eq("id", input.productId);
   if (typeof q.forUpdate === "function") q = q.forUpdate();

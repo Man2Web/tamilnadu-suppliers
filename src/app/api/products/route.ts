@@ -51,6 +51,12 @@ export async function POST(req: Request) {
     if (owned === null) return NextResponse.json({ error: "Total owned must be a whole number, 0 or more." }, { status: 400 });
     if (damaged === null) return NextResponse.json({ error: "Damaged must be a whole number, 0 or more." }, { status: 400 });
     if (damaged > owned) return NextResponse.json({ error: "Damaged cannot be more than total owned." }, { status: 400 });
+    // Same name and size twice would split stock across two items
+    const key = (n: unknown, sz: unknown) => `${String(n || "").trim().toLowerCase()}|${String(sz || "").trim().toLowerCase()}`;
+    const wanted = key(body.name, body.sizeSpec);
+    if ((await store.getProducts()).some((p) => key(p.name, p.sizeSpec) === wanted)) {
+      return NextResponse.json({ error: "An item with this name and size already exists. Add stock to it instead (Stock entry)." }, { status: 400 });
+    }
     const product = await store.createProduct({
       ...body,
       totalOwnedQuantity: owned,
