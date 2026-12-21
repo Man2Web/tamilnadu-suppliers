@@ -3683,14 +3683,14 @@ export class SupabaseStore {
    * on a gate pass can never be taken off the bill, and the new total can never be less than what the customer
    * has already paid. Extra days rent (from Change bill) follows the new rent per day.
    */
-  async changeBillItems(billId: string, input: { lines?: any[]; charges?: any; companyId?: string; allowFinished?: boolean }, actorId?: any): Promise<Bill> {
+  async changeBillItems(billId: string, input: { lines?: any[]; charges?: any; companyId?: string; supplyState?: string; allowFinished?: boolean }, actorId?: any): Promise<Bill> {
     if (this.executorOverride) return this.executeChangeBillItems(billId, input, actorId);
     return this.withTransaction((txStore) => txStore.executeChangeBillItems(billId, input, actorId));
   }
 
   private async executeChangeBillItems(
     billId: string,
-    input: { lines?: any[]; charges?: any; companyId?: string; allowFinished?: boolean },
+    input: { lines?: any[]; charges?: any; companyId?: string; supplyState?: string; allowFinished?: boolean },
     actorId?: any
   ): Promise<Bill> {
     const actor = this.resolveActor(actorId);
@@ -3834,9 +3834,13 @@ export class SupabaseStore {
       if ((eway || []).length > 0) throw new Error("An e-way bill was made for this bill, so the company cannot be changed.");
     }
     const taxType = (newCompany ? newCompany.gstType : bill.taxType) as any;
-    const isInterState = newCompany
-      ? isInterStateSupply(newCompany.state, bill.supplyState)
-      : Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0;
+    // State of the place of supply: same state as the company = CGST + SGST, another state = IGST
+    const placeSent = typeof input?.supplyState === "string" && input.supplyState.trim() !== "";
+    if (placeSent && input.supplyState === "__other_state__") throw new Error("You chose Other state (IGST). Choose the customer's state.");
+    const newPlace = placeSent ? String(input.supplyState).trim().slice(0, 60) : bill.supplyState || null;
+    const homeState = String((newCompany ? newCompany.state : (bill.companySnapshot as any)?.state) || "Tamil Nadu");
+    const wasInterState = Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0;
+    const isInterState = newCompany || placeSent ? isInterStateSupply(homeState, newPlace) : wasInterState;
 
     // Totals from the lines, the same way as a new bill
     const oldRentPerDay = round2(
@@ -3908,6 +3912,9 @@ export class SupabaseStore {
     if (Math.abs(oldCharges.other - other) > 0.004) changes.push(`Other charges ${formatINR(oldCharges.other)} → ${formatINR(other)}`);
     else if (oldCharges.names !== extraCharges.map((c) => `${c.label} ${c.amount}`).join("|")) changes.push("other charge names changed");
     moneyChange("Discount", oldCharges.discount, discount);
+    if (placeSent && (newPlace !== (bill.supplyState || null) || isInterState !== wasInterState)) {
+      changes.push(`state for GST ${bill.supplyState || "not set"} → ${newPlace} (${isInterState ? "IGST" : "CGST + SGST"})`);
+    }
     let newNumber: string | null = null;
     if (newCompany) {
       newNumber = await this.getNextDocumentNumber(newCompany.id, "INVOICE", String(bill.billDate || "").slice(0, 10) || undefined);
@@ -3941,6 +3948,7 @@ export class SupabaseStore {
       customerCredit: bill.customerCredit,
       amountPaid: bill.amountPaid,
       advancePaid: bill.advancePaid,
+      ...(placeSent ? { supplyState: newPlace } : {}),
       ...(newCompany && newNumber
         ? { companyId: newCompany.id, companySnapshot: newCompany, taxType: newCompany.gstType as any, billNumber: newNumber }
         : {}),

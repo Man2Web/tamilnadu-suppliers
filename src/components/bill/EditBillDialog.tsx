@@ -13,6 +13,7 @@ import {
 } from "@/lib/calculations/financial";
 import { otherChargeLines } from "@/lib/extraCharges";
 import { useAuth } from "@/lib/auth/AuthContext";
+import GstPlaceChoice, { OTHER_STATE_PENDING } from "@/components/documents/GstPlaceChoice";
 import type { Bill, Company, Product } from "@/lib/types";
 
 type Line = {
@@ -80,6 +81,13 @@ export default function EditBillDialog({
   // Billed by: another company can be chosen (its GST and its bill number then apply)
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyId, setCompanyId] = useState(String(bill.companyId || ""));
+  // State for GST (same state = CGST + SGST, other state = IGST). Sent only when changed here.
+  const billHomeState = String((bill.companySnapshot as { state?: string } | null)?.state || "Tamil Nadu");
+  const billWasIgst = Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0;
+  const [place, setPlace] = useState(bill.supplyState || (billWasIgst ? OTHER_STATE_PENDING : billHomeState));
+  const [placeTouched, setPlaceTouched] = useState(false);
+  // Enter in a box of an item line opens the "Add item" list
+  const [openAddList, setOpenAddList] = useState(0);
 
   useEffect(() => {
     fetchWithAuth("/api/companies")
@@ -129,10 +137,11 @@ export default function EditBillDialog({
   const addItem = (productId: string) => {
     const p = products.find((x) => x.id === productId);
     if (!p) return;
+    const key = `new-${productId}-${Date.now()}`;
     setRows((prev) => [
       ...prev,
       {
-        key: `new-${productId}-${Date.now()}`,
+        key,
         productId: p.id,
         itemName: p.name,
         sizeSpec: p.sizeSpec || "",
@@ -142,6 +151,12 @@ export default function EditBillDialog({
       },
     ]);
     setPicking("");
+    // Straight to "How many" of the new item
+    window.setTimeout(() => {
+      const q = document.getElementById(`edit-qty-${key}`) as HTMLInputElement | null;
+      q?.focus();
+      q?.select();
+    }, 50);
   };
 
   const update = (key: string, field: "quantity" | "unitPrice", value: string) =>
@@ -164,10 +179,13 @@ export default function EditBillDialog({
     laborCharges: num(labour) || 0,
     otherCharges: othersTotal,
     discountAmount: num(discount) || 0,
-    isInterState: chosenCompany
-      ? isInterStateSupply(chosenCompany.state, bill.supplyState)
-      : Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0,
+    isInterState:
+      chosenCompany || placeTouched
+        ? isInterStateSupply(chosenCompany?.state || billHomeState, placeTouched ? place : bill.supplyState)
+        : billWasIgst,
   });
+  const homeState = chosenCompany?.state || billHomeState;
+  const isGstNow = ["GST", "GST_REGISTERED"].includes(String(chosenCompany ? chosenCompany.gstType : bill.taxType));
   const oldRentPerDay = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
   const newRentPerDay = rows.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unitPrice) || 0), 0);
   const extraDays = Math.max(0, Number(bill.additionalRentalDays || 0));
@@ -222,6 +240,10 @@ export default function EditBillDialog({
         return;
       }
     }
+    if (placeTouched && isGstNow && place === OTHER_STATE_PENDING) {
+      setError("You chose Other state (IGST). Choose the customer's state under GST.");
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetchWithAuth(`/api/bills/${bill.id}/items`, {
@@ -234,6 +256,7 @@ export default function EditBillDialog({
               : { productId: r.productId, quantity: Number(r.quantity), unitPrice: Number(r.unitPrice) }
           ),
           ...(chosenCompany ? { companyId: chosenCompany.id } : {}),
+          ...(placeTouched && place !== OTHER_STATE_PENDING ? { supplyState: place } : {}),
           charges: {
             transportCharges: num(transport) || 0,
             loadingCharges: num(loading) || 0,
@@ -303,6 +326,19 @@ export default function EditBillDialog({
               )}
             </div>
           )}
+          {isGstNow && (
+            <div className="mb-5 max-w-xl">
+              <GstPlaceChoice
+                idPrefix="edit-bill"
+                companyState={homeState}
+                value={place}
+                onChange={(v) => {
+                  setPlace(v);
+                  setPlaceTouched(true);
+                }}
+              />
+            </div>
+          )}
           <h3 className="text-base font-semibold text-slate-900 mb-1">Items</h3>
           <table className="w-full text-left text-base">
             <thead>
@@ -323,7 +359,14 @@ export default function EditBillDialog({
                 const canRemove = sent === 0 || onBill(r.productId, r.key) >= sent;
                 const amount = (Number(r.quantity) || 0) * (Number(r.unitPrice) || 0) * r.days;
                 return (
-                  <tr key={r.key}>
+                  <tr
+                    key={r.key}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" || e.defaultPrevented || !(e.target instanceof HTMLInputElement)) return;
+                      e.preventDefault();
+                      setOpenAddList(Date.now());
+                    }}
+                  >
                     <td className="py-2 pr-3">
                       <div className="font-medium text-slate-900">{r.itemName}</div>
                       <div className="text-sm text-slate-500">
@@ -334,7 +377,7 @@ export default function EditBillDialog({
                       </div>
                     </td>
                     <td className="py-2 px-2">
-                      <NumberInput value={r.quantity} min={sent > 0 ? sent : 1} onChange={(e) => update(r.key, "quantity", e.target.value)} className={fieldCls} aria-label={`How many ${r.itemName}`} />
+                      <NumberInput id={`edit-qty-${r.key}`} value={r.quantity} min={sent > 0 ? sent : 1} onChange={(e) => update(r.key, "quantity", e.target.value)} className={fieldCls} aria-label={`How many ${r.itemName}`} />
                     </td>
                     <td className="py-2 px-2">
                       <NumberInput value={r.unitPrice} step="0.01" min={0} onChange={(e) => update(r.key, "unitPrice", e.target.value)} className={fieldCls} aria-label={`Rate for ${r.itemName}`} />
@@ -365,6 +408,7 @@ export default function EditBillDialog({
             <div className="flex-1 max-w-xl">
               <SearchableSelect
                 ariaLabel="Add item"
+                openSignal={openAddList}
                 value={picking}
                 onChange={(v) => (v ? addItem(v) : setPicking(""))}
                 placeholder="Choose item to add"

@@ -1063,7 +1063,7 @@ export default function QuotationDetailPage({
             </div>
 
             <div>
-              <label className="block text-slate-500 font-medium">Supply State</label>
+              <label className="block text-slate-500 font-medium">State for GST (other state = IGST)</label>
               {canEdit ? (
                 <select
                   value={supplyState}

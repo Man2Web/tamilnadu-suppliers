@@ -7,6 +7,7 @@ import ChargesEditor, { chargeMissingAmount } from "@/components/ui/ChargesEdito
 import { cleanExtraCharges, extraChargesTotal, type ExtraCharge } from "@/lib/extraCharges";
 import { enterMovesToNextField } from "@/lib/utils/formKeys";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import GstPlaceChoice, { OTHER_STATE_PENDING } from "@/components/documents/GstPlaceChoice";
 import CustomerNameInput from "@/components/ui/CustomerNameInput";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, ArrowUp, ArrowDown, ChevronRight, Loader2, StickyNote, X } from "lucide-react";
@@ -16,7 +17,6 @@ import {
   isGstRegistered,
   formatINR,
   isInterStateSupply,
-  INDIAN_STATES,
 } from "@/lib/calculations/financial";
 import { generateUuid } from "@/lib/utils/uuid";
 import { phoneDigits } from "@/lib/utils/phone";
@@ -213,10 +213,11 @@ export default function CreateQuotationPage() {
   };
 
   const handleAddItem = () => {
+    const id = generateUuid();
     setLines((prev) => [
       ...prev,
       {
-        id: generateUuid(),
+        id,
         entryType: "product",
         position: prev.length + 1,
         productId: "",
@@ -228,6 +229,21 @@ export default function CreateQuotationPage() {
         amount: 0,
       },
     ]);
+    return id;
+  };
+
+  // Enter in a box of an item line goes to the next item line (a new one is added after the last), and opens its item list
+  const [openPickerFor, setOpenPickerFor] = useState<{ id: string; n: number } | null>(null);
+  const goToNextLine = (lineId: string) => {
+    const at = lines.findIndex((l) => l.id === lineId);
+    const next = lines.slice(at + 1).find((l) => l.entryType === "product");
+    setOpenPickerFor({ id: next ? next.id : handleAddItem(), n: Date.now() });
+  };
+  const enterGoesToNextLine = (lineId: string) => (e: React.KeyboardEvent<HTMLTableRowElement>) => {
+    if (e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (!(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    goToNextLine(lineId);
   };
 
   const handleAddNote = () => {
@@ -344,6 +360,11 @@ export default function CreateQuotationPage() {
       return;
     }
 
+    if (isGstRegistered(selectedCompany?.gstType) && supplyState === OTHER_STATE_PENDING) {
+      setFormError("You chose Other state (IGST). Choose the customer's state under GST.");
+      return;
+    }
+
     if (!customerName.trim()) {
       setFormError("Type the customer name.");
       return;
@@ -451,8 +472,7 @@ export default function CreateQuotationPage() {
   const isGst = isGstRegistered(selectedCompany?.gstType);
   const productCount = lines.filter((l) => l.entryType === "product").length;
   const extrasFilled =
-    !!customerAddress || !!customerGstin || !!eventName || quotationDate !== rentalStartDate || securityDepositRequired > 0 ||
-    (!!supplyState && supplyState !== selectedCompany?.state);
+    !!customerAddress || !!customerGstin || !!eventName || quotationDate !== rentalStartDate || securityDepositRequired > 0;
   const showItemHall = lines.some((l) => l.entryType === "product" && !!l.deliveryLocation);
   const [itemHallOn, setItemHallOn] = useState(false);
   const hallColumn = showItemHall || itemHallOn;
@@ -629,13 +649,18 @@ export default function CreateQuotationPage() {
                   }
 
                   return (
-                    <tr key={line.id}>
+                    <tr key={line.id} onKeyDown={enterGoesToNextLine(line.id)}>
                       <td className="py-2 text-center text-sm text-slate-500 tabular-nums">{idx + 1}</td>
                       <td className="py-2 px-2">
                         <SearchableSelect
                           ariaLabel="Item"
-                          required
                           value={line.productId}
+                          openSignal={openPickerFor?.id === line.id ? openPickerFor.n : 0}
+                          onChosen={() => {
+                            const q = document.getElementById(`qty-${line.id}`) as HTMLInputElement | null;
+                            q?.focus();
+                            q?.select();
+                          }}
                           onChange={(v) => handleProductSelect(line.id, v)}
                           onCreate={(typed) => setAddItemFor({ lineId: line.id, name: typed })}
                           placeholder="Choose item"
@@ -653,13 +678,13 @@ export default function CreateQuotationPage() {
                         </td>
                       )}
                       <td className="py-2 px-2">
-                        <NumberInput min="1" value={line.quantity || ""} onChange={(e) => handleItemChange(line.id, "quantity", e.target.value)} className={`${fieldCls} text-center tabular-nums font-medium`} aria-label="Quantity" required />
+                        <NumberInput id={`qty-${line.id}`} min="1" value={line.quantity || ""} onChange={(e) => handleItemChange(line.id, "quantity", e.target.value)} className={`${fieldCls} text-center tabular-nums font-medium`} aria-label="Quantity" required={!!line.productId} />
                       </td>
                       <td className="py-2 px-2">
-                        <NumberInput min="1" value={line.days || ""} onChange={(e) => handleItemChange(line.id, "days", e.target.value)} className={`${fieldCls} text-center tabular-nums`} aria-label="Days" required />
+                        <NumberInput min="1" value={line.days || ""} onChange={(e) => handleItemChange(line.id, "days", e.target.value)} className={`${fieldCls} text-center tabular-nums`} aria-label="Days" required={!!line.productId} />
                       </td>
                       <td className="py-2 px-2">
-                        <NumberInput min="0" step="0.01" value={line.unitPrice || ""} onChange={(e) => handleItemChange(line.id, "unitPrice", e.target.value)} className={`${fieldCls} text-right tabular-nums`} aria-label="Rate" required />
+                        <NumberInput min="0" step="0.01" value={line.unitPrice || ""} onChange={(e) => handleItemChange(line.id, "unitPrice", e.target.value)} className={`${fieldCls} text-right tabular-nums`} aria-label="Rate" required={!!line.productId} />
                       </td>
                       <td className="py-2 px-2 text-right tabular-nums text-slate-900">{formatINR(line.amount || 0)}</td>
                       <td className="py-2">{moveButtons}</td>
@@ -674,6 +699,7 @@ export default function CreateQuotationPage() {
             <button type="button" onClick={handleAddItem} className="inline-flex items-center gap-2 h-11 px-5 rounded-lg border-2 border-blue-700 text-blue-800 bg-white hover:bg-blue-50 text-base font-medium transition-colors">
               <Plus className="w-5 h-5" /> Add another item
             </button>
+            <span className="self-center text-sm text-slate-500">Tip: press Enter in a line to go to the next item.</span>
             <button type="button" onClick={handleAddNote} className="inline-flex items-center gap-2 h-11 px-4 rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 text-base transition-colors">
               <StickyNote className="w-4 h-4" /> Add a note line
             </button>
@@ -728,7 +754,16 @@ export default function CreateQuotationPage() {
               </div>
             </div>
 
-            <dl className="space-y-2 text-base text-slate-700 md:border-l md:border-slate-100 md:pl-6">
+            <div className="space-y-4 md:border-l md:border-slate-100 md:pl-6">
+            {isGst && (
+              <GstPlaceChoice
+                idPrefix="ord"
+                companyState={selectedCompany?.state}
+                value={effectiveSupplyState}
+                onChange={setSupplyState}
+              />
+            )}
+            <dl className="space-y-2 text-base text-slate-700">
               <div className="flex justify-between">
                 <dt>Items</dt>
                 <dd className="tabular-nums">{formatINR(itemsSubtotal)}</dd>
@@ -770,6 +805,7 @@ export default function CreateQuotationPage() {
                 <dd className="tabular-nums font-semibold">{formatINR(financials.grandTotal)}</dd>
               </div>
             </dl>
+            </div>
           </div>
         </section>
 
@@ -778,7 +814,7 @@ export default function CreateQuotationPage() {
           <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-5 py-4">
             <span>
               <span className="block text-lg font-semibold text-slate-900">More details</span>
-              <span className="block text-sm text-slate-500">Function name, address, GST no., quotation date, state</span>
+              <span className="block text-sm text-slate-500">Function name, address, GST no., quotation date</span>
             </span>
             <ChevronRight className="w-5 h-5 text-slate-400 transition-transform group-open:rotate-90" />
           </summary>
@@ -801,19 +837,6 @@ export default function CreateQuotationPage() {
                 <input id="ord-gstin" type="text" value={customerGstin} onChange={(e) => setCustomerGstin(e.target.value)} className={`${fieldCls} font-mono uppercase`} />
               </div>
             )}
-            <div>
-              <label className={labelCls} htmlFor="ord-state">State of the place</label>
-              <select id="ord-state" value={effectiveSupplyState} onChange={(e) => setSupplyState(e.target.value)} className={fieldCls}>
-                {!effectiveSupplyState && <option value="">Choose state</option>}
-                {effectiveSupplyState && !INDIAN_STATES.includes(effectiveSupplyState) && <option value={effectiveSupplyState}>{effectiveSupplyState}</option>}
-                {INDIAN_STATES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-              {isGst && interState && <p className="mt-1 text-sm text-amber-800">Other state, so IGST is charged.</p>}
-            </div>
           </div>
         </details>
 

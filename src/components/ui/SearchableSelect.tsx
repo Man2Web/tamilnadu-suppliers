@@ -28,6 +28,10 @@ interface SearchableSelectProps {
   /** Shows "+ Add new item" at the bottom of the list; called with what was typed in the search box */
   onCreate?: (typed: string) => void;
   createLabel?: string;
+  /** Change this number to open the list from outside (e.g. Enter on the line above) */
+  openSignal?: number;
+  /** Called after an item is chosen (e.g. to move to the quantity box) */
+  onChosen?: () => void;
 }
 
 const MAX_VISIBLE = 100; // keeps very large lists responsive; the search narrows them
@@ -50,6 +54,8 @@ export default function SearchableSelect({
   ariaLabel,
   onCreate,
   createLabel = "Add new item",
+  openSignal,
+  onChosen,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -93,7 +99,20 @@ export default function SearchableSelect({
   const choose = (v: string) => {
     onChange(v);
     close();
+    onChosen?.();
   };
+
+  // Opened from outside: bring it into view first (scrolling closes an open list), then open it
+  useEffect(() => {
+    if (!openSignal) return;
+    buttonRef.current?.scrollIntoView({ block: "center" });
+    const t = window.setTimeout(() => {
+      buttonRef.current?.focus();
+      openPopup();
+    }, 150);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSignal]);
 
   useEffect(() => {
     if (open) searchRef.current?.focus();
