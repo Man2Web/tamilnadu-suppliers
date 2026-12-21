@@ -3,7 +3,8 @@ import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
-import { findCustomerByPhone } from "@/lib/utils/phone";
+import { findCustomerByPhone, phoneDigits } from "@/lib/utils/phone";
+import { checkCustomerFields } from "@/lib/utils/customerFields";
 
 export async function GET(
   req: Request,
@@ -47,19 +48,23 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await req.json();
+    const saved = await store.getCustomer(id);
+    if (!saved) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
 
-    // One phone, one customer: changing the phone to one saved for someone else is refused
-    if (body.mobile !== undefined) {
-      if (!String(body.mobile || "").trim()) {
-        return NextResponse.json({ error: "Type the customer's phone." }, { status: 400 });
-      }
-      const owner = findCustomerByPhone(await store.getCustomers(), body.mobile, id);
+    // Only the name is needed; a phone, WhatsApp number, GST no. or email that is typed (or changed) must be right
+    const checked = checkCustomerFields(body && typeof body === "object" ? body : {}, saved);
+    if ("error" in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
+    const fields = checked.fields;
+
+    // One phone, one customer: changing the phone to one saved for someone else is refused (an empty phone is fine)
+    if (typeof fields.mobile === "string" && phoneDigits(fields.mobile) && phoneDigits(fields.mobile) !== phoneDigits(saved.mobile)) {
+      const owner = findCustomerByPhone(await store.getCustomers(), fields.mobile, id);
       if (owner) {
         return NextResponse.json({ error: `This phone number is already saved for ${owner.name}.` }, { status: 400 });
       }
     }
 
-    const updated = await store.updateCustomer(id, body);
+    const updated = await store.updateCustomer(id, fields);
     return NextResponse.json(updated);
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

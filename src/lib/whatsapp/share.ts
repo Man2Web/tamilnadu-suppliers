@@ -16,9 +16,10 @@ export interface WhatsAppShareOptions {
   customNote?: string;
 }
 
-export function formatWhatsAppPhone(phone: string): string {
-  // Normalize phone number to 91XXXXXXXXXX
-  let cleaned = phone.replace(/[^0-9]/g, "");
+export function formatWhatsAppPhone(phone?: string | null): string {
+  // Normalize phone number to 91XXXXXXXXXX. No phone: empty, so WhatsApp asks whom to send to.
+  let cleaned = String(phone ?? "").replace(/[^0-9]/g, "");
+  if (/^0*$/.test(cleaned)) return "";
   if (cleaned.length === 10) {
     cleaned = "91" + cleaned;
   }
@@ -76,7 +77,7 @@ export function buildBillWhatsAppMessage(
  * Generates WhatsApp Click-to-Chat Web Handoff Link
  */
 export function generateWhatsAppHandoffUrl(
-  phone: string,
+  phone: string | null | undefined,
   message: string
 ): string {
   const cleanPhone = formatWhatsAppPhone(phone);

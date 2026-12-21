@@ -1,28 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { ModulePermissionId } from "@/lib/types/permissions";
-
-export interface AppShortcut {
-  key: string;
-  label: string;
-  href: string;
-  permission: ModulePermissionId;
-}
-
-// Routes are the same ones the sidebar and list pages link to.
-export const APP_SHORTCUTS: AppShortcut[] = [
-  { key: "b", label: "New bill entry", href: "/bills/create", permission: "bills:create" },
-  { key: "q", label: "New quotation", href: "/quotations/create", permission: "quotations:create" },
-  { key: "c", label: "Customers", href: "/customers", permission: "customers:view" },
-];
-
-export function shortcutHint(key: string): string {
-  // Always Ctrl: on a Mac, ⌘Q would quit the browser instead of opening a new quotation.
-  return `Ctrl+${key.toUpperCase()}`;
-}
+import { BROWSER_KEYS } from "@/lib/shortcuts";
+import { shortcutTargets } from "./menuLinks";
+import { useMyShortcuts } from "./useMyShortcuts";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -42,31 +25,47 @@ function isDialogOpen(): boolean {
   );
 }
 
+/** The letter pressed, also when the keyboard is set to another language (then the key's place is used). */
+function pressedLetter(e: KeyboardEvent): string {
+  const k = (e.key || "").toLowerCase();
+  if (/^[a-z]$/.test(k)) return k;
+  return /^Key([A-Z])$/.exec(e.code || "")?.[1].toLowerCase() || "";
+}
+
 /**
- * Ctrl/Cmd + B / Q / C navigation. Mounted once (in AppShell). Does nothing while typing, while a dialog is open,
- * or when the user lacks the permission for the target page. Ctrl/Cmd+C is left to the browser whenever text is selected,
- * so copying still works.
+ * Ctrl/Cmd + letter opens the page this person set in Settings -> Shortcuts (the standard ones are
+ * Ctrl+Q New quotation, Ctrl+B New bill entry and Ctrl+C Customers; Ctrl+C still copies selected text). Mounted once (in AppShell). Does nothing while typing,
+ * while a dialog is open, or when the page is not in this person's menu (no permission).
  */
 export function useGlobalShortcuts() {
   const router = useRouter();
-  const { hasPermission } = useAuth();
-  const permRef = useRef(hasPermission);
+  const { hasPermission, isAdmin, isSuperAdmin } = useAuth();
+  const { shortcuts } = useMyShortcuts();
+
+  // Letter -> page, only for pages this person can open from their own menu
+  const keyMap = useMemo(() => {
+    const allowed = new Set(shortcutTargets({ isAdmin, isSuperAdmin, hasPermission: (p) => hasPermission(p) }).map((t) => t.href));
+    const map = new Map<string, string>();
+    for (const s of shortcuts) if (allowed.has(s.href) && !BROWSER_KEYS[s.key] && !map.has(s.key)) map.set(s.key, s.href);
+    return map;
+  }, [shortcuts, hasPermission, isAdmin, isSuperAdmin]);
+  const keyMapRef = useRef(keyMap);
   useEffect(() => {
-    permRef.current = hasPermission;
-  }, [hasPermission]);
+    keyMapRef.current = keyMap;
+  }, [keyMap]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.altKey || e.shiftKey) return;
       if (!(e.ctrlKey || e.metaKey) || (e.ctrlKey && e.metaKey)) return;
-      const shortcut = APP_SHORTCUTS.find((s) => s.key === e.key.toLowerCase());
-      if (!shortcut) return;
+      const letter = pressedLetter(e);
+      const href = keyMapRef.current.get(letter);
+      if (!href) return;
+      if (letter === "c" && String(window.getSelection?.() || "").length > 0) return; // keep normal copy
       if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) return;
       if (isDialogOpen()) return;
-      if (e.key.toLowerCase() === "c" && String(window.getSelection?.() || "").length > 0) return; // keep native copy
-      if (!permRef.current(shortcut.permission)) return;
       e.preventDefault();
-      router.push(shortcut.href);
+      router.push(href);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

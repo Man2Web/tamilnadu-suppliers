@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -19,134 +19,38 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { visibleTopMenu, type TopItemData } from "./menuLinks";
+import { useMyShortcuts } from "./useMyShortcuts";
 
 // ============================================================================
 // Staff top menu, in the order of the client's handwritten notes:
 // Home | Bill Entry | Make bill | Quotations | Deliveries due | Reprint |
 // Finished bills | Money to collect | Shortage list | Take payment | Search
 // Each page has one name, the same here, in the owner's sidebar and on the page itself.
-// Owner screens (Business overview, reports, settings, imports) are in the owner's sidebar only.
+// Owner screens (Business overview, reports, settings, imports) are in the owner's sidebar only;
+// staff get Settings -> Shortcuts under Home.
 // ============================================================================
 
-interface MenuLink {
-  name: string;
-  href: string;
-  /** Shown when the account has ANY of these permissions. */
-  anyOf: string[];
-  hint?: string;
-}
+type TopItem = TopItemData & { icon: React.ComponentType<{ className?: string; strokeWidth?: number }> };
 
-interface MenuGroup {
-  title: string;
-  links: MenuLink[];
-}
-
-interface TopItem {
-  key: string;
-  name: string;
-  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-  href?: string;
-  anyOf?: string[];
-  /** Paths (prefixes) that light up this item as active. */
-  activeOn: string[];
-  groups?: MenuGroup[];
-  badgeKey?: "alerts";
-}
-
-const BILL_VIEW = ["bills:view", "bills:create", "bills:amend"];
-const QUOTE_VIEW = ["quotations:view", "quotations:create", "quotations:edit"];
-
-const MENU: TopItem[] = [
-  {
-    key: "home",
-    name: "Home",
-    icon: Home,
-    activeOn: ["/dashboard", "/inventory", "/purchases", "/vendors", "/customers", "/gst-search", "/eway-bills", "/my-account"],
-    groups: [
-      {
-        title: "Home",
-        links: [{ name: "Home", href: "/dashboard", anyOf: [] }],
-      },
-      {
-        title: "Stock and purchase",
-        links: [
-          { name: "Stock count", href: "/inventory/stock-count", anyOf: ["products:edit", "products:write", "stock:adjust"] },
-          { name: "Stock entry", href: "/inventory/stock-entry", anyOf: ["products:edit", "products:write", "stock:adjust"] },
-          { name: "Products and stock", href: "/inventory/products", anyOf: ["products:view", "inventory:availability"] },
-          { name: "Purchase entry", href: "/purchases", anyOf: ["products:view", "products:edit", "inventory:availability"] },
-          { name: "Vendors", href: "/vendors", anyOf: ["products:view", "products:edit", "inventory:availability"] },
-        ],
-      },
-      {
-        title: "Customers and GST",
-        links: [
-          { name: "Customers", href: "/customers", anyOf: ["customers:view"] },
-          { name: "Regular customer rates", href: "/customers/rates", anyOf: ["customers:view", "customers:edit"] },
-          { name: "GST search", href: "/gst-search", anyOf: ["customers:view", "customers:create", "quotations:create", "bills:create"] },
-          { name: "E-way bills", href: "/eway-bills", anyOf: ["bills:view", "bills:create", "bills:amend"] },
-        ],
-      },
-    ],
-  },
-  {
-    key: "bill-entry",
-    name: "Bill Entry",
-    icon: FilePlus2,
-    activeOn: ["/bills/create", "/bills/attachments", "/bills/cancelled"],
-    groups: [
-      {
-        title: "Bill Entry",
-        links: [
-          { name: "New bill entry", href: "/bills/create", anyOf: ["bills:create"], hint: "Ctrl+B" },
-          { name: "Bills", href: "/bills", anyOf: BILL_VIEW },
-          { name: "Cancelled bills", href: "/bills/cancelled", anyOf: BILL_VIEW },
-          { name: "Attachments", href: "/bills/attachments", anyOf: BILL_VIEW },
-        ],
-      },
-    ],
-  },
-  { key: "make-bill", name: "Make bill", icon: FileCheck2, href: "/bills/make", anyOf: BILL_VIEW, activeOn: ["/bills/make"] },
-  {
-    key: "quotations",
-    name: "Quotations",
-    icon: ClipboardList,
-    activeOn: ["/quotations"],
-    groups: [
-      {
-        title: "Quotations",
-        links: [
-          { name: "Quotations", href: "/quotations", anyOf: QUOTE_VIEW },
-          { name: "New quotation", href: "/quotations/create", anyOf: ["quotations:create"], hint: "Ctrl+Q" },
-        ],
-      },
-    ],
-  },
-  { key: "alerts", name: "Deliveries due", icon: BellRing, href: "/alerts", anyOf: [...QUOTE_VIEW, ...BILL_VIEW], activeOn: ["/alerts"], badgeKey: "alerts" },
-  { key: "reprint", name: "Reprint", icon: Printer, href: "/reprint", anyOf: ["bills:pdf", "bills:view", "quotations:pdf", "quotations:view"], activeOn: ["/reprint"] },
-  { key: "finished", name: "Finished bills", icon: CheckCircle2, href: "/bills/finished", anyOf: BILL_VIEW, activeOn: ["/bills/finished"] },
-  { key: "pending", name: "Money to collect", icon: Wallet, href: "/bills/pending", anyOf: [...BILL_VIEW, "payments:record"], activeOn: ["/bills/pending"] },
-  { key: "shortage", name: "Shortage list", icon: PackageX, href: "/shortages", anyOf: [...BILL_VIEW, "returns:process"], activeOn: ["/shortages"] },
-  { key: "account", name: "Take payment", icon: IndianRupee, href: "/finance/payments", anyOf: ["payments:record"], activeOn: ["/finance"] },
-  {
-    key: "search",
-    name: "Search",
-    icon: Search,
-    href: "/search",
-    anyOf: ["bills:view", "quotations:view", "customers:view", "products:view", "bills:create", "quotations:create"],
-    activeOn: ["/search"],
-  },
-];
+// The links themselves are in menuLinks.ts (the Shortcuts page and the server read them too).
+const ICONS: Record<string, TopItem["icon"]> = {
+  home: Home,
+  "bill-entry": FilePlus2,
+  "make-bill": FileCheck2,
+  quotations: ClipboardList,
+  alerts: BellRing,
+  reprint: Printer,
+  finished: CheckCircle2,
+  pending: Wallet,
+  shortage: PackageX,
+  account: IndianRupee,
+  search: Search,
+};
 
 function useVisibleMenu(): TopItem[] {
   const { hasPermission } = useAuth();
-  const allowed = (perms?: string[]) => !perms || perms.length === 0 || perms.some((p) => hasPermission(p as Parameters<typeof hasPermission>[0]));
-  return MENU.map((item) => {
-    if (!item.groups) return allowed(item.anyOf) ? item : null;
-    const groups = item.groups
-      .map((g) => ({ ...g, links: g.links.filter((l) => allowed(l.anyOf)) }))
-      .filter((g) => g.links.length > 0);
-    return groups.length > 0 ? { ...item, groups } : null;
-  }).filter(Boolean) as TopItem[];
+  return useMemo(() => visibleTopMenu((p) => hasPermission(p)).map((item) => ({ ...item, icon: ICONS[item.key] || Home })), [hasPermission]);
 }
 
 function isItemActive(item: TopItem, pathname: string): boolean {
@@ -185,6 +89,8 @@ export default function TopMenu({ mobileOpen, onCloseMobile }: { mobileOpen: boo
   const setOpenKey = (key: string | null) => setOpenMenu(key ? { key, path: pathname } : null);
   const barRef = useRef<HTMLDivElement>(null);
   const alertCount = useAlertCount(items.some((i) => i.badgeKey === "alerts"));
+  // This person's own keys (Settings -> Shortcuts), shown beside the pages they open
+  const { hint } = useMyShortcuts();
 
   // Close dropdowns on outside click and Escape.
   useEffect(() => {
@@ -263,6 +169,7 @@ export default function TopMenu({ mobileOpen, onCloseMobile }: { mobileOpen: boo
                       )}
                       {group.links.map((link) => {
                         const linkActive = pathname === link.href;
+                        const keys = hint(link.href);
                         return (
                           <Link
                             key={link.href}
@@ -274,8 +181,8 @@ export default function TopMenu({ mobileOpen, onCloseMobile }: { mobileOpen: boo
                             }`}
                           >
                             <span>{link.name}</span>
-                            {link.hint && (
-                              <kbd className="text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">{link.hint}</kbd>
+                            {keys && (
+                              <kbd className="text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">{keys}</kbd>
                             )}
                           </Link>
                         );

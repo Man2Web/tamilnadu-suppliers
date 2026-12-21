@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { shortcutHint } from "./useGlobalShortcuts";
+import { useMyShortcuts } from "./useMyShortcuts";
 import {
   Plus,
   Menu,
@@ -28,6 +28,10 @@ interface NavbarProps {
 
 export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) {
   const { currentUser, hasPermission, logout, isSuperAdmin } = useAuth();
+  // This person's own keys (Settings -> Shortcuts); no key, no hint
+  const { hint } = useMyShortcuts();
+  const quoteKeys = hint("/quotations/create");
+  const billKeys = hint("/bills/create");
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -186,7 +190,9 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
           >
             <Plus className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
             <span className="hidden sm:inline">New quotation</span>
-            <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">{shortcutHint("q")}</kbd>
+            {quoteKeys && (
+              <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">{quoteKeys}</kbd>
+            )}
             <span className="sm:hidden">Quotation</span>
           </Link>
         )}
@@ -198,7 +204,9 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
           >
             <Plus className="w-4 h-4" strokeWidth={1.75} />
             <span className="hidden sm:inline">New bill entry</span>
-            <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-white/25 text-blue-100">{shortcutHint("b")}</kbd>
+            {billKeys && (
+              <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-white/25 text-blue-100">{billKeys}</kbd>
+            )}
             <span className="sm:hidden">Bill</span>
           </Link>
         )}

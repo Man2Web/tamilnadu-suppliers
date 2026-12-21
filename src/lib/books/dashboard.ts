@@ -124,9 +124,11 @@ export function depositsHeldOn(bills: Array<Pick<Bill, "status" | "securityDepos
 }
 // Received = money paid against bills. A security deposit is held to give
 // back, not earned, so it shows under "Security deposits held" instead.
+// TDS cut by a customer is not money received. Money given back (REFUND) comes off what was received.
 const moneyIn = (p: Payment) =>
-  !p.isReversed && p.paymentType !== "DEPOSIT_REFUND" && p.paymentType !== "SECURITY_DEPOSIT";
+  !p.isReversed && !["DEPOSIT_REFUND", "SECURITY_DEPOSIT", "TDS", "REFUND"].includes(p.paymentType);
 const moneyOut = (p: Payment) => !p.isReversed && p.paymentType === "DEPOSIT_REFUND";
+const givenBack = (p: Payment) => !p.isReversed && p.paymentType === "REFUND";
 
 export interface BooksExtras {
   expenses?: Expense[];
@@ -170,6 +172,7 @@ export function buildBooksDashboard(
     const m = byKey.get(monthKey(p.paymentDate));
     if (!m) continue;
     if (moneyIn(p)) m.received += num(p.amount);
+    else if (givenBack(p)) m.received -= num(p.amount);
     else if (moneyOut(p)) m.refunded += num(p.amount);
   }
   for (const e of expenses) {
@@ -200,7 +203,11 @@ export function buildBooksDashboard(
   const prevKey = shiftMonth(thisKey, -1);
   const billedIn = (key: string) => round2(liveBills.filter((b) => monthKey(b.billDate) === key).reduce((s, b) => s + num(b.grandTotal), 0));
   const receivedIn = (key: string) =>
-    round2(payments.filter((p) => moneyIn(p) && monthKey(p.paymentDate) === key).reduce((s, p) => s + num(p.amount), 0));
+    round2(
+      payments
+        .filter((p) => (moneyIn(p) || givenBack(p)) && monthKey(p.paymentDate) === key)
+        .reduce((s, p) => s + (givenBack(p) ? -num(p.amount) : num(p.amount)), 0)
+    );
 
   const spentIn = (key: string) =>
     round2(
@@ -263,7 +270,7 @@ export function buildBooksDashboard(
   // Payment rows carry no customer name; take it from the bill.
   const billCustomer = new Map(bills.map((b) => [b.id, b.customerName]));
   const recentPayments = payments
-    .filter((p) => !p.isReversed)
+    .filter((p) => !p.isReversed && p.paymentType !== "TDS")
     .slice()
     .sort((a, b) => String(b.paymentDate).localeCompare(String(a.paymentDate)))
     .slice(0, 6)

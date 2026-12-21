@@ -18,8 +18,13 @@ export const EXPENSE_CATEGORIES = [
   { key: "OFFICE", label: "Office and stationery" },
   { key: "BANK", label: "Bank charges" },
   { key: "TAX", label: "Taxes and fees" },
+  // GST paid to the government (from the GST report's "GST to pay"). Not spending: the reports take it off the GST owed.
+  { key: "GST_PAID", label: "GST paid to government" },
   { key: "OTHER", label: "Other" },
 ] as const;
+
+/** The expense category for GST paid to the government. Reports never count it as spending. */
+export const GST_PAID_CATEGORY = "GST_PAID";
 
 export type ExpenseCategoryKey = (typeof EXPENSE_CATEGORIES)[number]["key"];
 

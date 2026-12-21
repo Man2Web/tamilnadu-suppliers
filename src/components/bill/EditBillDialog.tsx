@@ -4,10 +4,16 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Trash2, X } from "lucide-react";
 import NumberInput from "@/components/ui/NumberInput";
 import SearchableSelect from "@/components/ui/SearchableSelect";
-import { billTaxRatePercent, calculateDocumentFinancials, calculateFinalSettlement, formatINR } from "@/lib/calculations/financial";
+import {
+  billTaxRatePercent,
+  calculateDocumentFinancials,
+  calculateFinalSettlement,
+  formatINR,
+  isInterStateSupply,
+} from "@/lib/calculations/financial";
 import { otherChargeLines } from "@/lib/extraCharges";
 import { useAuth } from "@/lib/auth/AuthContext";
-import type { Bill, Product } from "@/lib/types";
+import type { Bill, Company, Product } from "@/lib/types";
 
 type Line = {
   key: string;
@@ -71,8 +77,15 @@ export default function EditBillDialog({
   const [picking, setPicking] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Billed by: another company can be chosen (its GST and its bill number then apply)
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [companyId, setCompanyId] = useState(String(bill.companyId || ""));
 
   useEffect(() => {
+    fetchWithAuth("/api/companies")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setCompanies(Array.isArray(d) ? d : []))
+      .catch(() => setCompanies([]));
     fetchWithAuth("/api/products")
       .then((r) => (r.ok ? r.json() : []))
       .then((d) => setProducts(Array.isArray(d) ? d : []))
@@ -134,19 +147,26 @@ export default function EditBillDialog({
   const update = (key: string, field: "quantity" | "unitPrice", value: string) =>
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
 
+  // Companies that can be chosen: the ones switched on, and the bill's own company
+  const companyChoices = companies.filter((c) => c.isActive !== false || c.id === bill.companyId);
+  const chosenCompany = companyId !== bill.companyId ? companies.find((c) => c.id === companyId) || null : null;
+  const gstWord = (t?: string | null) => (t === "GST" || t === "GST_REGISTERED" ? "with GST" : "without GST");
+
   // The new total, worked out the same way as the server (items and charges with GST, then extra days rent and damage charges)
   const itemsTotal = round2(rows.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unitPrice) || 0) * r.days, 0));
   const othersTotal = round2(others.reduce((s, c) => s + (num(c.amount) || 0), 0));
   const chargesTotal = round2((num(transport) || 0) + (num(loading) || 0) + (num(labour) || 0) + othersTotal);
   const fin = calculateDocumentFinancials({
-    taxType: bill.taxType,
+    taxType: (chosenCompany ? chosenCompany.gstType : bill.taxType) as any,
     itemsSubtotal: itemsTotal,
     transportCharges: num(transport) || 0,
     loadingCharges: num(loading) || 0,
     laborCharges: num(labour) || 0,
     otherCharges: othersTotal,
     discountAmount: num(discount) || 0,
-    isInterState: Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0,
+    isInterState: chosenCompany
+      ? isInterStateSupply(chosenCompany.state, bill.supplyState)
+      : Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0,
   });
   const oldRentPerDay = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
   const newRentPerDay = rows.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unitPrice) || 0), 0);
@@ -161,7 +181,7 @@ export default function EditBillDialog({
     approvedDamageCharges: Number(bill.approvedDamageCharges || 0),
     approvedMissingCharges: Number(bill.approvedMissingCharges || 0),
     lateFeeCharges: Number(bill.lateFeeCharges || 0),
-    taxRatePercent: billTaxRatePercent(bill),
+    taxRatePercent: billTaxRatePercent(chosenCompany ? fin : bill),
     discountAmount: Number((bill as any).settlementDiscountAmount || 0),
   });
   const newTotal = settlement.revisedGrandTotal;
@@ -202,10 +222,6 @@ export default function EditBillDialog({
         return;
       }
     }
-    if (finished && moreToPay < -0.005) {
-      setError(`The customer has already paid ${formatINR(paid)}, and the new total ${formatINR(newTotal)} is less than that. Take back a payment first (Payments → Take back), then edit the bill.`);
-      return;
-    }
     setSaving(true);
     try {
       const res = await fetchWithAuth(`/api/bills/${bill.id}/items`, {
@@ -217,6 +233,7 @@ export default function EditBillDialog({
               ? { id: r.id, quantity: Number(r.quantity), unitPrice: Number(r.unitPrice) }
               : { productId: r.productId, quantity: Number(r.quantity), unitPrice: Number(r.unitPrice) }
           ),
+          ...(chosenCompany ? { companyId: chosenCompany.id } : {}),
           charges: {
             transportCharges: num(transport) || 0,
             loadingCharges: num(loading) || 0,
@@ -253,7 +270,7 @@ export default function EditBillDialog({
             </h2>
             <p className="text-base text-slate-600 mt-1">
               {finished
-                ? "This bill is finished. Change items, rates, charges or discount, then press Save changes. If the customer has to pay more, the bill opens again so you can take the payment."
+                ? "This bill is finished. Change items, rates, charges or discount, then press Save changes. If the customer has to pay more, or get money back, the bill opens again for that."
                 : "Change items, rates, charges or discount, then press Save changes. The total is worked out again for you."}
             </p>
           </div>
@@ -263,6 +280,29 @@ export default function EditBillDialog({
         </div>
 
         <div className="px-6 py-4 overflow-x-auto">
+          {companyChoices.length > 1 && (
+            <div className="mb-5">
+              <label htmlFor="edit-bill-company" className={labelCls}>Billed by (company)</label>
+              <select
+                id="edit-bill-company"
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+                className={`${textCls} max-w-xl`}
+              >
+                {companyChoices.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({gstWord(c.gstType)})
+                  </option>
+                ))}
+              </select>
+              {chosenCompany && (
+                <p className="mt-2 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 max-w-xl">
+                  The bill moves to {chosenCompany.name} and is worked out {gstWord(chosenCompany.gstType)}. It gets the next bill
+                  number of {chosenCompany.name}; the number {bill.billNumber} is not used again. Send the new bill to the customer.
+                </p>
+              )}
+            </div>
+          )}
           <h3 className="text-base font-semibold text-slate-900 mb-1">Items</h3>
           <table className="w-full text-left text-base">
             <thead>
@@ -438,7 +478,7 @@ export default function EditBillDialog({
                 >
                   Paid so far {formatINR(paid)}.{" "}
                   {moreToPay < -0.005
-                    ? "The new total is less than this. Take back a payment first."
+                    ? `${formatINR(-moreToPay)} paid more than the new total. After saving, give it back (Payments → Give money back).`
                     : moreToPay > 0.005
                     ? `${formatINR(moreToPay)} more to pay.${finished ? " The bill will open again for the payment." : ""}`
                     : finished

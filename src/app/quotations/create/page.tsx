@@ -12,8 +12,6 @@ import { useRouter } from "next/navigation";
 import { Plus, Trash2, ArrowUp, ArrowDown, ChevronRight, Loader2, StickyNote, X } from "lucide-react";
 import { Company, Product, Customer } from "@/lib/types";
 import {
-  calculateRentalDays,
-  getRentalDateError,
   calculateDocumentFinancials,
   isGstRegistered,
   formatINR,
@@ -21,9 +19,16 @@ import {
   INDIAN_STATES,
 } from "@/lib/calculations/financial";
 import { generateUuid } from "@/lib/utils/uuid";
+import { phoneDigits } from "@/lib/utils/phone";
+import { longestLineDays, quoteEndDate } from "@/lib/calculations/quoteDates";
 
 // Today's date in India (the server and browser clocks may be in UTC).
 const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+// "2026-12-23" -> "23 Dec 2026"
+const showDate = (d: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(d)
+    ? new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+    : d;
 
 const fieldCls =
   "w-full h-11 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100";
@@ -70,15 +75,14 @@ export default function CreateQuotationPage() {
   const [supplyState, setSupplyState] = useState("");
   const [eventName, setEventName] = useState("");
   const [deliveryDate, setDeliveryDate] = useState(todayInIndia);
-  // Delivery date follows the From date until staff pick a delivery date themselves
+  // Delivery date follows the Date until staff pick a delivery date themselves
   const [deliveryDateTouched, setDeliveryDateTouched] = useState(false);
   const [deliveryTime, setDeliveryTime] = useState("");
   // Special rates agreed with the picked customer (productId -> rate)
   const [customerRates, setCustomerRates] = useState<Record<string, number>>({});
   const [quotationDate, setQuotationDate] = useState(todayInIndia);
+  // The Date: first day of the rental. There is no To date: the Days are typed on each item line.
   const [rentalStartDate, setRentalStartDate] = useState(todayInIndia);
-  const [rentalEndDate, setRentalEndDate] = useState(todayInIndia);
-  const [rentalDays, setRentalDays] = useState(1);
 
   // Single unified ordered sequence of products and document notes
   const [lines, setLines] = useState<FormLine[]>([
@@ -137,21 +141,9 @@ export default function CreateQuotationPage() {
       });
   }, []);
 
-  useEffect(() => {
-    const days = Math.max(1, calculateRentalDays(rentalStartDate, rentalEndDate)); // a same-day rental is billed as 1 day
-    setRentalDays(days);
-    setLines((prev) =>
-      prev.map((l) =>
-        l.entryType === "product"
-          ? {
-              ...l,
-              days,
-              amount: Math.round((l.quantity || 1) * days * (l.unitPrice || 0) * 100) / 100,
-            }
-          : l
-      )
-    );
-  }, [rentalStartDate, rentalEndDate]);
+  // The rental runs for the longest Days on the item lines; it ends on Date + longest Days - 1
+  const rentalDays = longestLineDays(lines) || 1;
+  const rentalEndDate = quoteEndDate(rentalStartDate, rentalDays);
 
   const productOptions = useMemo(
     () =>
@@ -352,14 +344,18 @@ export default function CreateQuotationPage() {
       return;
     }
 
-    if (!customerName.trim() || !customerPhone.trim()) {
-      setFormError("Type the customer name and phone number.");
+    if (!customerName.trim()) {
+      setFormError("Type the customer name.");
+      return;
+    }
+    // The phone can be left empty, but a typed phone must be a real 10-digit number
+    if (customerPhone.trim() && phoneDigits(customerPhone).length !== 10) {
+      setFormError("Type a 10-digit phone number, or leave the phone empty.");
       return;
     }
 
-    const dateError = getRentalDateError(rentalStartDate, rentalEndDate);
-    if (dateError) {
-      setFormError("The \"To date\" cannot be before the \"From date\".");
+    if (!rentalStartDate) {
+      setFormError("Choose the Date.");
       return;
     }
 
@@ -411,8 +407,8 @@ export default function CreateQuotationPage() {
         deliveryDate: deliveryDate || rentalStartDate || null,
         deliveryTime: deliveryTime || null,
         quotationDate,
+        // The server works out the To date from the Date and the longest Days on the item lines
         rentalStartDate,
-        rentalEndDate,
         rentalDays,
         placeOfSupply: placeOfSupply.trim() || null,
         supplyState: effectiveSupplyState || null,
@@ -465,7 +461,7 @@ export default function CreateQuotationPage() {
     <div className="max-w-[1200px] mx-auto pb-32">
       <div className="mb-6">
         <h1 className="text-2xl font-semibold text-slate-900">New quotation</h1>
-        <p className="text-sm text-slate-600 mt-1">Fill in the customer, function dates and items. Then press &ldquo;Save quotation&rdquo; at the bottom.</p>
+        <p className="text-sm text-slate-600 mt-1">Fill in the customer, the date and the items. Then press &ldquo;Save quotation&rdquo; at the bottom.</p>
       </div>
 
       <form onSubmit={handleSubmit} onKeyDown={enterMovesToNextField} className="space-y-5">
@@ -509,7 +505,7 @@ export default function CreateQuotationPage() {
               )}
             </div>
             <div>
-              <label className={labelCls} htmlFor="ord-phone">Phone</label>
+              <label className={labelCls} htmlFor="ord-phone">Phone {optional}</label>
               <input
                 id="ord-phone"
                 type="tel"
@@ -518,7 +514,6 @@ export default function CreateQuotationPage() {
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="10-digit mobile"
                 className={`${fieldCls} tabular-nums`}
-                required
               />
             </div>
             <div>
@@ -541,16 +536,17 @@ export default function CreateQuotationPage() {
             <h2 className="text-lg font-semibold text-slate-900">Dates</h2>
             <span className="text-base text-slate-700">
               Rent for <span className="font-semibold tabular-nums text-slate-900">{rentalDays}</span> {rentalDays === 1 ? "day" : "days"}
+              {rentalDays > 1 && rentalStartDate && (
+                <>
+                  , till <span className="font-semibold text-slate-900">{showDate(rentalEndDate)}</span>
+                </>
+              )}
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className={labelCls} htmlFor="ord-from">From date</label>
+              <label className={labelCls} htmlFor="ord-from">Date</label>
               <input id="ord-from" type="date" value={rentalStartDate} onChange={(e) => { setRentalStartDate(e.target.value); if (!deliveryDateTouched && e.target.value) setDeliveryDate(e.target.value); }} className={fieldCls} required />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="ord-to">To date</label>
-              <input id="ord-to" type="date" value={rentalEndDate} onChange={(e) => setRentalEndDate(e.target.value)} className={fieldCls} required />
             </div>
             <div>
               <label className={labelCls} htmlFor="ord-deliv">Delivery date</label>
@@ -561,6 +557,7 @@ export default function CreateQuotationPage() {
               <input id="ord-time" type="time" value={deliveryTime} onChange={(e) => setDeliveryTime(e.target.value)} className={fieldCls} />
             </div>
           </div>
+          <p className="text-sm text-slate-500">Type the number of days on each item below.</p>
         </section>
 
         {/* Items */}

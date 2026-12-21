@@ -139,9 +139,12 @@ const PAYMENT_TYPE_LABELS: Record<string, string> = {
   SECURITY_DEPOSIT: "Security deposit",
   DEPOSIT_REFUND: "Deposit given back",
   DAMAGE_SETTLEMENT: "Damage charges",
+  REFUND: "Money given back",
+  TDS: "TDS cut by customer",
 };
 // The four ways money is taken. Older records may show another word.
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  TDS: "TDS (no money)",
   CASH: "Cash",
   UPI: "UPI",
   BANK_TRANSFER: "Bank transfer",
@@ -294,6 +297,8 @@ export default function BillWorkspacePage({
   const [paymentDate, setPaymentDate] = useState(todayInIndia());
   const [referenceNumber, setReferenceNumber] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
+  // TDS a company customer cut from this rent payment (optional)
+  const [tdsAmount, setTdsAmount] = useState<number>(0);
 
   // Finish bill: only a closing note (money is taken in Payments, never here)
   const [closureNotes, setClosureNotes] = useState("");
@@ -444,9 +449,14 @@ export default function BillWorkspacePage({
     if (hash === "payments" && bill.status !== "CANCELLED") {
       const due = Number(bill.balanceDue || 0);
       const held = Number(bill.securityDepositHeld || 0);
+      const extra = Number(bill.customerCredit || 0);
       if (bill.status !== "CLOSED" && due > 0) {
         setPaymentType("RENTAL_PAYMENT");
         setPaymentAmount(due);
+        setShowPaymentPanel(true);
+      } else if (extra > 0) {
+        setPaymentType("REFUND");
+        setPaymentAmount(extra);
         setShowPaymentPanel(true);
       } else if (held > 0) {
         setPaymentType("DEPOSIT_REFUND");
@@ -543,6 +553,9 @@ export default function BillWorkspacePage({
   const canCancelBill =
     (isSuperAdmin || hasPermission("bills:amend") || hasPermission("bills:close")) &&
     !["CANCELLED", "CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
+  // A finished bill: only the owner or an admin can delete it (it moves to Cancelled bills, payments taken back)
+  const isFinishedBill = ["CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
+  const canDeleteBill = isFinishedBill && (isSuperAdmin || isAdmin);
   const canEditAttachments =
     (isSuperAdmin || hasPermission("bills:amend") || hasPermission("bills:create") || hasPermission("dispatch:manage")) && !isCancelled;
   const canRecordReturn =
@@ -853,7 +866,7 @@ export default function BillWorkspacePage({
     if (!bill) return;
     const reason = cancelReasonText.trim();
     if (reason.length < 3) {
-      setCancelError("Please write why this bill is being cancelled.");
+      setCancelError(isFinishedBill ? "Please write why this bill is being deleted." : "Please write why this bill is being cancelled.");
       return;
     }
     setCancelling(true);
@@ -879,13 +892,27 @@ export default function BillWorkspacePage({
   };
 
   const handleRecordPayment = async () => {
-    if (!paymentAmount || paymentAmount <= 0) {
-      setActionError("Please type the amount received.");
+    const tds = paymentType === "RENTAL_PAYMENT" ? Math.max(0, Number(tdsAmount) || 0) : 0;
+    // Only TDS (no money now): saved as a TDS line
+    const tdsOnly = paymentType === "RENTAL_PAYMENT" && (!paymentAmount || paymentAmount <= 0) && tds > 0;
+    if (!tdsOnly && (!paymentAmount || paymentAmount <= 0)) {
+      setActionError(paymentType === "REFUND" || paymentType === "DEPOSIT_REFUND" ? "Please type the amount given back." : "Please type the amount received.");
       return;
     }
-    // Rent, advance and damage charges cannot be more than what is left to pay (the server checks this too)
-    if (["RENTAL_PAYMENT", "ADVANCE", "DAMAGE_SETTLEMENT"].includes(paymentType) && paymentAmount > Number(bill.balanceDue || 0) + 0.005) {
-      setActionError(`The balance is only ${formatINR(Math.max(0, Number(bill.balanceDue || 0)))}. Type that much or less.`);
+    // Rent, advance and damage charges (and TDS) cannot be more than what is left to pay (the server checks this too)
+    if (
+      ["RENTAL_PAYMENT", "ADVANCE", "DAMAGE_SETTLEMENT"].includes(paymentType) &&
+      (Number(paymentAmount) || 0) + tds > Number(bill.balanceDue || 0) + 0.005
+    ) {
+      setActionError(
+        tds > 0
+          ? `The balance is only ${formatINR(Math.max(0, Number(bill.balanceDue || 0)))}. The amount and the TDS together must be that much or less.`
+          : `The balance is only ${formatINR(Math.max(0, Number(bill.balanceDue || 0)))}. Type that much or less.`
+      );
+      return;
+    }
+    if (paymentType === "REFUND" && paymentAmount > Number(bill.customerCredit || 0) + 0.005) {
+      setActionError(`The customer paid only ${formatINR(Number(bill.customerCredit || 0))} more than the bill. Give back that much or less.`);
       return;
     }
     if (paymentDate && paymentDate > todayInIndia()) {
@@ -901,28 +928,38 @@ export default function BillWorkspacePage({
       const res = await fetchWithAuth(`/api/bills/${bill.id}/payments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: paymentAmount,
-          paymentType,
-          paymentMethod,
-          paymentDate,
-          referenceNumber,
-          notes: paymentNotes,
-        }),
+        body: JSON.stringify(
+          tdsOnly
+            ? { amount: tds, paymentType: "TDS", paymentDate, referenceNumber, notes: paymentNotes }
+            : {
+                amount: paymentAmount,
+                paymentType,
+                paymentMethod,
+                paymentDate,
+                referenceNumber,
+                notes: paymentNotes,
+                ...(tds > 0 ? { tdsAmount: tds } : {}),
+              }
+        ),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "The payment could not be saved.");
 
       setActionSuccess(
-        paymentType === "DEPOSIT_REFUND"
+        tdsOnly
+          ? `TDS of ${formatINR(tds)} noted. Saved.`
+          : paymentType === "DEPOSIT_REFUND"
           ? `Deposit of ${formatINR(paymentAmount)} given back. Saved.`
-          : `Payment of ${formatINR(paymentAmount)} saved.`
+          : paymentType === "REFUND"
+          ? `${formatINR(paymentAmount)} given back to the customer. Saved as credit note ${data.payment?.paymentNumber || ""}.`
+          : `Payment of ${formatINR(paymentAmount)} saved${tds > 0 ? `, with TDS of ${formatINR(tds)}` : ""}.`
       );
-      if (paymentType === "DEPOSIT_REFUND") setPaymentType("RENTAL_PAYMENT");
+      if (paymentType === "DEPOSIT_REFUND" || paymentType === "REFUND") setPaymentType("RENTAL_PAYMENT");
       setShowPaymentPanel(false);
       setReferenceNumber("");
       setPaymentNotes("");
+      setTdsAmount(0);
       fetchBill();
     } catch (e: any) {
       setActionError(e.message);
@@ -1213,6 +1250,12 @@ export default function BillWorkspacePage({
       text: "Some goods came back damaged or missing. For each one, choose Charge customer or No charge.",
       kind: "decide",
     };
+  } else if (stepIndex >= 2 && !isLocked && Number(bill.customerCredit || 0) > 0.005) {
+    nextStep = {
+      title: "Give money back",
+      text: `The customer paid ${formatINR(Number(bill.customerCredit || 0))} more than the bill. Give it back, then finish the bill.`,
+      kind: "pay",
+    };
   } else if (stepIndex >= 2 && !isLocked && bill.balanceDue > 0) {
     nextStep = {
       title: "Take payment",
@@ -1238,7 +1281,12 @@ export default function BillWorkspacePage({
     returns: { label: "Record returned goods", icon: <PackageCheck className="w-5 h-5" aria-hidden="true" />, busyBlocks: false },
     decide: { label: "Decide damage charges", icon: <Scale className="w-5 h-5" aria-hidden="true" />, busyBlocks: false },
     pay: {
-      label: !isLocked && bill.balanceDue > 0 ? "Take payment" : "Give deposit back",
+      label:
+        !isLocked && bill.balanceDue > 0
+          ? "Take payment"
+          : Number(bill.customerCredit || 0) > 0.005
+          ? "Give money back"
+          : "Give deposit back",
       icon: <Wallet className="w-5 h-5" aria-hidden="true" />,
       busyBlocks: false,
     },
@@ -1251,6 +1299,9 @@ export default function BillWorkspacePage({
     if (!isLocked && bill.balanceDue > 0) {
       setPaymentType("RENTAL_PAYMENT");
       setPaymentAmount(bill.balanceDue);
+    } else if (Number(bill.customerCredit || 0) > 0.005) {
+      setPaymentType("REFUND");
+      setPaymentAmount(Number(bill.customerCredit || 0));
     } else if (depositHeld > 0) {
       setPaymentType("DEPOSIT_REFUND");
       setPaymentAmount(depositHeld);
@@ -1272,6 +1323,7 @@ export default function BillWorkspacePage({
     (bill.payments as unknown as PaymentRow[] | undefined) ||
     (bill as unknown as { paymentRecords?: PaymentRow[] }).paymentRecords ||
     [];
+  const livePayments = payments.filter((p) => !p.isReversed && p.status !== "REVERSED");
   const totalPaidSoFar = (bill.amountPaid || 0) + (bill.advancePaid || 0) + (bill.depositAdjustment || 0);
   const incidentCharges =
     (bill.approvedDamageCharges || 0) + (bill.approvedMissingCharges || 0) || liveIncidentCharges;
@@ -1577,6 +1629,14 @@ export default function BillWorkspacePage({
             )}
             {bill.customerAddress && <div className="text-slate-600">{bill.customerAddress}</div>}
             {bill.customerGstin && <div className="text-xs text-slate-600 font-mono">GSTIN: {bill.customerGstin}</div>}
+            {bill.customerId && (isSuperAdmin || (hasPermission("customers:view") && hasPermission("bills:view"))) && (
+              <Link
+                href={`/customers/${bill.customerId}/statement`}
+                className="inline-block pt-1 text-sm font-medium text-blue-700 hover:underline"
+              >
+                Statement of all bills
+              </Link>
+            )}
           </div>
 
           {/* Place and event (saved automatically) */}
@@ -1709,12 +1769,19 @@ export default function BillWorkspacePage({
             if (saved) {
               const due = Number(saved.balanceDue || 0);
               const stillFinished = bill.status === "CLOSED" && due <= 0.005;
+              const movedTo =
+                saved.billNumber && saved.billNumber !== bill.billNumber
+                  ? ` Now billed by ${(saved.companySnapshot as { name?: string } | null)?.name || "the new company"} as bill ${saved.billNumber}.`
+                  : "";
               setActionSuccess(
                 `Bill saved. New total ${formatINR(Number(saved.grandTotal || 0))}.` +
-                  (stillFinished
+                  movedTo +
+                  (stillFinished && Number(saved.customerCredit || 0) <= 0.005
                     ? " It is still fully paid, so it stays finished."
                     : due > 0.005
                     ? ` ${formatINR(due)} is still to pay.${bill.status === "CLOSED" ? " The bill is open again: take the payment, then press Finish bill." : ""}`
+                    : Number(saved.customerCredit || 0) > 0.005
+                    ? ` The customer paid ${formatINR(Number(saved.customerCredit || 0))} more than this. Press Give money back under Payments${bill.status === "CLOSED" ? ", then Finish bill" : ""}.`
                     : "")
               );
             }
@@ -2086,6 +2153,20 @@ export default function BillWorkspacePage({
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {Number(bill.customerCredit || 0) > 0.005 && !isCancelled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentType("REFUND");
+                  setPaymentAmount(Number(bill.customerCredit || 0));
+                  setShowPaymentPanel(true);
+                }}
+                className={smallBtnCls}
+              >
+                <Wallet className="w-4 h-4" aria-hidden="true" />
+                Give money back
+              </button>
+            )}
             {depositHeld > 0 && !isCancelled && (
               <button
                 type="button"
@@ -2206,7 +2287,7 @@ export default function BillWorkspacePage({
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-wrap items-center justify-between gap-2 text-sm">
             <div className="flex items-center gap-2 text-emerald-900">
               <CheckCircle2 className="w-5 h-5 text-emerald-600" aria-hidden="true" />
-              <span>The customer paid more than the bill. Give the extra back or use it on the next bill.</span>
+              <span>The customer paid more than the bill. Press Give money back to return the extra.</span>
             </div>
             <div className="font-semibold text-emerald-800 tabular-nums">Extra paid: {formatINR(bill.customerCredit || 0)}</div>
           </div>
@@ -2215,7 +2296,9 @@ export default function BillWorkspacePage({
         {/* Take payment form */}
         {showPaymentPanel && (
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
-            <div className="text-base font-semibold text-slate-900">{paymentType === "DEPOSIT_REFUND" ? "Give deposit back" : "Take payment"}</div>
+            <div className="text-base font-semibold text-slate-900">
+              {paymentType === "DEPOSIT_REFUND" ? "Give deposit back" : paymentType === "REFUND" ? "Give money back" : "Take payment"}
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div>
@@ -2236,6 +2319,8 @@ export default function BillWorkspacePage({
                 {paymentType === "DEPOSIT_REFUND" ? (
                   // Opened with "Give deposit back": nothing to choose
                   <div id="pay-type" className={`${inputCls} flex items-center bg-slate-100`}>Deposit given back</div>
+                ) : paymentType === "REFUND" ? (
+                  <div id="pay-type" className={`${inputCls} flex items-center bg-slate-100`}>Extra paid, given back</div>
                 ) : (
                   <select id="pay-type" value={paymentType} onChange={(e) => setPaymentType(e.target.value)} className={inputCls}>
                     <option value="RENTAL_PAYMENT">Rent</option>
@@ -2250,10 +2335,29 @@ export default function BillWorkspacePage({
                 {paymentType === "DEPOSIT_REFUND" && (
                   <p className="text-xs text-slate-500 mt-1">Deposit held: {formatINR(depositHeld)}</p>
                 )}
+                {paymentType === "REFUND" && (
+                  <p className="text-xs text-slate-500 mt-1">Extra paid: {formatINR(Number(bill.customerCredit || 0))}</p>
+                )}
               </div>
 
+              {paymentType === "RENTAL_PAYMENT" && (
+                <div>
+                  <label htmlFor="pay-tds" className={labelCls}>TDS cut by customer (₹)</label>
+                  <NumberInput
+                    id="pay-tds"
+                    min="0"
+                    step="0.01"
+                    value={tdsAmount || ""}
+                    onChange={(e) => setTdsAmount(Number(e.target.value) || 0)}
+                    placeholder="0"
+                    className={inputCls}
+                  />
+                  <p className="text-xs text-slate-500 mt-1">Only if a company paid less after cutting TDS.</p>
+                </div>
+              )}
+
               <div>
-                <label htmlFor="pay-method" className={labelCls}>{paymentType === "DEPOSIT_REFUND" ? "Given by" : "Paid by"}</label>
+                <label htmlFor="pay-method" className={labelCls}>{paymentType === "DEPOSIT_REFUND" || paymentType === "REFUND" ? "Given by" : "Paid by"}</label>
                 <select id="pay-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={inputCls}>
                   <option value="CASH">Cash</option>
                   <option value="UPI">UPI</option>
@@ -2343,7 +2447,7 @@ export default function BillWorkspacePage({
                           </span>
                         ) : (
                           <span className="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded">
-                            {typeCode === "DEPOSIT_REFUND" ? "Given back" : "Received"}
+                            {typeCode === "DEPOSIT_REFUND" || typeCode === "REFUND" ? "Given back" : typeCode === "TDS" ? "Noted" : "Received"}
                           </span>
                         )}
                         {takenBack && p.reversalReason && <div className="text-xs text-slate-500 mt-0.5">{p.reversalReason}</div>}
@@ -2705,6 +2809,30 @@ export default function BillWorkspacePage({
             </div>
           )}
 
+          {/* Delete a finished bill (owner / admin) */}
+          {canDeleteBill && (
+            <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                  <Trash2 className="w-5 h-5 text-rose-600" aria-hidden="true" />
+                  Delete bill
+                </h2>
+                <p className="text-sm text-slate-600 mt-0.5">Only for a bill made by mistake. It moves to Cancelled bills.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelError(null);
+                  setShowCancelDialog(true);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-sm font-medium transition-colors"
+              >
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                Delete bill
+              </button>
+            </div>
+          )}
+
           {/* Cancel bill */}
           {canCancelBill && (
             <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2820,21 +2948,34 @@ export default function BillWorkspacePage({
         >
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4 text-sm" onClick={(e) => e.stopPropagation()}>
             <h2 id="cancel-bill-title" className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <Ban className="w-5 h-5 text-rose-600" aria-hidden="true" /> Cancel bill {bill.billNumber}?
+              <Ban className="w-5 h-5 text-rose-600" aria-hidden="true" /> {isFinishedBill ? "Delete" : "Cancel"} bill {bill.billNumber}?
             </h2>
-            <p className="text-slate-700">
-              You can cancel a bill only if no goods have gone out and no money has been received. The bill stays in the
-              records as cancelled, and its quotation can be used again.
-            </p>
+            {isFinishedBill ? (
+              <div className="text-slate-700 space-y-2">
+                <p>The bill moves to Cancelled bills. Its number is not used again.</p>
+                {livePayments.length > 0 && (
+                  <p>
+                    All {livePayments.length} payment entr{livePayments.length === 1 ? "y" : "ies"} on this bill will be taken back, so they no
+                    longer count as money received. If the customer really paid, enter that money on the right bill.
+                  </p>
+                )}
+                <p>Stock does not change: the goods went out and came back.</p>
+              </div>
+            ) : (
+              <p className="text-slate-700">
+                You can cancel a bill only if no goods have gone out and no money has been received. The bill stays in the
+                records as cancelled, and its quotation can be used again.
+              </p>
+            )}
             <div>
-              <label htmlFor="cancel-reason" className={labelCls}>Why is this bill being cancelled?</label>
+              <label htmlFor="cancel-reason" className={labelCls}>{isFinishedBill ? "Why is this bill being deleted?" : "Why is this bill being cancelled?"}</label>
               <textarea
                 id="cancel-reason"
                 autoFocus
                 rows={3}
                 value={cancelReasonText}
                 onChange={(e) => setCancelReasonText(e.target.value)}
-                placeholder="e.g. Customer called off the function"
+                placeholder={isFinishedBill ? "e.g. Same bill made twice" : "e.g. Customer called off the function"}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
               />
             </div>
@@ -2854,7 +2995,7 @@ export default function BillWorkspacePage({
                 onClick={handleCancelBill}
                 className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-base font-medium transition-colors disabled:opacity-60"
               >
-                {cancelling ? "Cancelling…" : "Cancel this bill"}
+                {cancelling ? (isFinishedBill ? "Deleting…" : "Cancelling…") : isFinishedBill ? "Delete this bill" : "Cancel this bill"}
               </button>
             </div>
           </div>

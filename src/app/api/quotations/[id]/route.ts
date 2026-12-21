@@ -3,6 +3,7 @@ import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { phoneDigits } from "@/lib/utils/phone";
 
 /** Fields only the app sets: the quotation's status, its bill link, and who OK'd or sent it. */
 const SYSTEM_FIELDS = new Set(["status", "convertedBillId", "convertedBillNumber", "convertedAt", "acceptedAt", "acceptedBy", "sentAt"]);
@@ -59,6 +60,19 @@ export async function PUT(
 
     // Saving the quotation's details never changes its status or bill link.
     const details = withoutSystemFields(body);
+
+    // Only the customer name is needed. The phone may be empty, but a newly typed phone must be a real
+    // 10-digit number (a phone saved earlier is left as it is).
+    if (details.customerName !== undefined && !String(details.customerName ?? "").trim()) {
+      return NextResponse.json({ error: "Type the customer name." }, { status: 400 });
+    }
+    if (details.customerPhone !== undefined) {
+      const typed = String(details.customerPhone ?? "").trim();
+      details.customerPhone = typed;
+      if (typed && phoneDigits(typed) !== phoneDigits(quote.customerPhone) && phoneDigits(typed).length !== 10) {
+        return NextResponse.json({ error: "Type a 10-digit phone number, or leave the phone empty." }, { status: 400 });
+      }
+    }
 
     if (details.action === "revise") {
       const revised = await store.reviseQuotation(id, details, actor);

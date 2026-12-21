@@ -91,6 +91,7 @@ const PAYMENT_WORDS: Record<string, string> = {
   SECURITY_DEPOSIT: "Deposit received",
   DAMAGE_SETTLEMENT: "Damage charge received",
   DEPOSIT_REFUND: "Deposit returned",
+  REFUND: "Money given back",
 };
 
 export function buildLedger(input: {
@@ -106,7 +107,9 @@ export function buildLedger(input: {
 
   for (const p of input.payments || []) {
     if (p.isReversed) continue;
-    const out = p.paymentType === "DEPOSIT_REFUND";
+    // TDS cut by the customer settles the bill, but no money came in, so it is not in cash or bank
+    if (p.paymentType === "TDS") continue;
+    const out = p.paymentType === "DEPOSIT_REFUND" || p.paymentType === "REFUND";
     const billNo = p.billId ? input.billNumbers?.[p.billId] : undefined;
     const amount = num(p.amount);
     lines.push({

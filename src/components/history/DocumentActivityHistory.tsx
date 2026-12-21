@@ -39,6 +39,25 @@ interface DocumentActivityHistoryProps {
   refreshTrigger?: any;
 }
 
+// Plain words for the payment codes kept in the history details
+const HISTORY_PAYMENT_WORDS: Record<string, string> = {
+  RENTAL_PAYMENT: "Rent",
+  ADVANCE: "Advance",
+  SECURITY_DEPOSIT: "Security deposit",
+  DEPOSIT_REFUND: "Deposit given back",
+  DAMAGE_SETTLEMENT: "Damage charges",
+  REFUND: "Money given back",
+  TDS: "TDS cut by customer",
+};
+const HISTORY_METHOD_WORDS: Record<string, string> = {
+  CASH: "Cash",
+  UPI: "UPI",
+  BANK_TRANSFER: "Bank transfer",
+  CHEQUE: "Cheque",
+  ONLINE: "Online",
+  TDS: "TDS (no money)",
+};
+
 export function DocumentActivityHistory({
   entityType,
   entityId,
@@ -492,7 +511,7 @@ export function DocumentActivityHistory({
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-2.5 rounded-lg border border-slate-100 font-mono text-xs">
                         <div>
                           <span className="text-slate-500 block text-2xs">
-                            Amount Paid
+                            Amount
                           </span>
                           <span className="font-semibold text-emerald-700 text-xs">
                             {formatINR(log.details.amount)}
@@ -501,13 +520,15 @@ export function DocumentActivityHistory({
                         <div>
                           <span className="text-slate-500 block text-2xs">Method</span>
                           <span className="font-semibold text-slate-800">
-                            {log.details.method || "CASH"}
+                            {HISTORY_METHOD_WORDS[String(log.details.method || log.details.paymentMethod || "CASH")] ||
+                              log.details.method ||
+                              log.details.paymentMethod}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block text-2xs">Payment Type</span>
+                          <span className="text-slate-500 block text-2xs">For</span>
                           <span className="font-semibold text-slate-800">
-                            {log.details.paymentType || "PAYMENT"}
+                            {HISTORY_PAYMENT_WORDS[String(log.details.paymentType || "")] || log.details.paymentType || "Payment"}
                           </span>
                         </div>
                         <div>

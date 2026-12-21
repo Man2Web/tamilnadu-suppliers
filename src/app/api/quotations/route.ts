@@ -3,6 +3,7 @@ import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkPermissionGuardAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { phoneDigits } from "@/lib/utils/phone";
 
 export async function GET(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.quotationRead]);
@@ -46,10 +47,16 @@ export async function POST(req: Request) {
     if (!body.companyId) {
       return NextResponse.json({ error: "Issuing company is required" }, { status: 400 });
     }
-    if (!body.customerName || !body.customerPhone) {
-      return NextResponse.json({ error: "Customer details are required" }, { status: 400 });
+    // Only the customer name is needed. The phone may be left empty, but a typed phone must be a real 10-digit number.
+    const customerName = String(body.customerName ?? "").trim();
+    const customerPhone = String(body.customerPhone ?? "").trim();
+    if (!customerName) {
+      return NextResponse.json({ error: "Type the customer name." }, { status: 400 });
     }
-    const quotation = await store.createQuotation({ ...body, actor });
+    if (customerPhone && phoneDigits(customerPhone).length !== 10) {
+      return NextResponse.json({ error: "Type a 10-digit phone number, or leave the phone empty." }, { status: 400 });
+    }
+    const quotation = await store.createQuotation({ ...body, customerName, customerPhone, actor });
     return NextResponse.json(quotation, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

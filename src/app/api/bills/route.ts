@@ -1,3 +1,4 @@
+import { phoneDigits } from "@/lib/utils/phone";
 import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
@@ -50,8 +51,12 @@ export async function POST(req: Request) {
     if (!body.companyId) {
       return NextResponse.json({ error: "Issuing company is required" }, { status: 400 });
     }
-    if (!body.customerName || !body.customerPhone) {
-      return NextResponse.json({ error: "Customer details are required" }, { status: 400 });
+    // Only the customer name is needed. A typed phone must be a real 10-digit number.
+    if (!String(body.customerName || "").trim()) {
+      return NextResponse.json({ error: "Type the customer name." }, { status: 400 });
+    }
+    if (String(body.customerPhone || "").trim() && phoneDigits(body.customerPhone).length !== 10) {
+      return NextResponse.json({ error: "Type a 10-digit phone number, or leave the phone empty." }, { status: 400 });
     }
     // A bill is linked to a quotation only by making it from an OK'd quotation, never from this form.
     // It also starts as a Draft until it is shared, printed or marked as sent, and its number always comes from the

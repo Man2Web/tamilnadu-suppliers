@@ -36,7 +36,6 @@ import {
 } from "lucide-react";
 import { Quotation, Product, Company, Customer, QuotationItem } from "@/lib/types";
 import {
-  calculateRentalDays,
   calculateDocumentFinancials,
   isGstRegistered,
   formatINR,
@@ -47,6 +46,9 @@ import {
 import { useAuth } from "@/lib/auth/AuthContext";
 import { DocumentActivityHistory } from "@/components/history/DocumentActivityHistory";
 import { isWaitingForOk, orderStatusLabel } from "@/lib/statusLabels";
+import { longestLineDays, quoteEndDate } from "@/lib/calculations/quoteDates";
+// No phone: the WhatsApp link opens without a number and WhatsApp asks whom to send to
+import { formatWhatsAppPhone } from "@/lib/whatsapp/share";
 
 export interface FormLine {
   id: string;
@@ -62,6 +64,16 @@ export interface FormLine {
   amount?: number;
   deliveryLocation?: string;
   notes?: string;
+}
+
+/** The dates a quotation was last saved with. */
+function savedDatesOf(q: Quotation | null) {
+  return { start: q?.rentalStartDate || "", end: q?.rentalEndDate || "", days: Number(q?.rentalDays) || 0 };
+}
+
+/** To date: the saved one while the Date and the Days are unchanged (older quotations had their own), else Date + Days - 1. */
+function endDateFrom(saved: ReturnType<typeof savedDatesOf>, start: string, days: number): string {
+  return saved.end && start === saved.start && days === saved.days ? saved.end : quoteEndDate(start, days);
 }
 
 export default function QuotationDetailPage({
@@ -93,9 +105,8 @@ export default function QuotationDetailPage({
   // Editable Form State
   const [quotationDate, setQuotationDate] = useState("");
   const [validUntil, setValidUntil] = useState("");
+  // The Date: first day of the rental. There is no To date to type: the Days are on each item line.
   const [rentalStartDate, setRentalStartDate] = useState("");
-  const [rentalEndDate, setRentalEndDate] = useState("");
-  const [rentalDays, setRentalDays] = useState(1);
   const [deliveryLocation, setDeliveryLocation] = useState("");
   const [eventName, setEventName] = useState("");
   const [placeOfSupply, setPlaceOfSupply] = useState("");
@@ -135,8 +146,6 @@ export default function QuotationDetailPage({
     quotationDate,
     validUntil,
     rentalStartDate,
-    rentalEndDate,
-    rentalDays,
     deliveryLocation,
     eventName,
     placeOfSupply,
@@ -162,8 +171,6 @@ export default function QuotationDetailPage({
       quotationDate,
       validUntil,
       rentalStartDate,
-      rentalEndDate,
-      rentalDays,
       deliveryLocation,
       eventName,
       placeOfSupply,
@@ -223,8 +230,6 @@ export default function QuotationDetailPage({
       setQuotationDate(data.quotationDate || "");
       setValidUntil(data.validUntil || data.expectedReturnDate || data.rentalEndDate || "");
       setRentalStartDate(data.rentalStartDate || "");
-      setRentalEndDate(data.rentalEndDate || "");
-      setRentalDays(data.rentalDays || 1);
       // "Delivery location" is now called Place of Supply: one field, saved to both columns.
       setDeliveryLocation(data.deliveryLocation || data.placeOfSupply || "");
       setEventName(data.eventName || "");
@@ -378,44 +383,22 @@ export default function QuotationDetailPage({
     }
   }, [quotation]);
 
-  // Recalculate duration when dates change
+  // The rental runs for the longest Days on the item lines and ends on Date + longest Days - 1.
+  // A quotation saved with its own To date (made before there was only a Date) keeps it until the Date or the
+  // Days are changed. The last saved dates are kept in a ref, because the auto-save runs from a timer.
+  const savedDatesRef = useRef(savedDatesOf(null));
+  useEffect(() => {
+    if (quotation) savedDatesRef.current = savedDatesOf(quotation);
+  }, [quotation]);
+  const lineDays = longestLineDays(lines) || 1;
+  // A locked quotation (bill made, or cancelled) shows the dates it was saved with
+  const rentalDays = canEdit ? lineDays : Math.max(1, Number(quotation?.rentalDays) || lineDays);
+  const rentalEndDate = canEdit
+    ? endDateFrom(savedDatesOf(quotation), rentalStartDate, rentalDays)
+    : quotation?.rentalEndDate || quoteEndDate(rentalStartDate, rentalDays);
+
   const handleStartDateChange = (val: string) => {
     setRentalStartDate(val);
-    if (val && rentalEndDate) {
-      const days = Math.max(1, calculateRentalDays(val, rentalEndDate)); // a same-day rental is billed as 1 day
-      setRentalDays(days);
-      setLines((prev) =>
-        prev.map((l) =>
-          l.entryType === "product"
-            ? {
-                ...l,
-                days,
-                amount: Math.round((l.quantity || 1) * days * (l.unitPrice || 0) * 100) / 100,
-              }
-            : l
-        )
-      );
-    }
-    triggerAutoSave();
-  };
-
-  const handleEndDateChange = (val: string) => {
-    setRentalEndDate(val);
-    if (rentalStartDate && val) {
-      const days = Math.max(1, calculateRentalDays(rentalStartDate, val)); // a same-day rental is billed as 1 day
-      setRentalDays(days);
-      setLines((prev) =>
-        prev.map((l) =>
-          l.entryType === "product"
-            ? {
-                ...l,
-                days,
-                amount: Math.round((l.quantity || 1) * days * (l.unitPrice || 0) * 100) / 100,
-              }
-            : l
-        )
-      );
-    }
     triggerAutoSave();
   };
 
@@ -469,6 +452,8 @@ export default function QuotationDetailPage({
       ...l,
       position: idx + 1,
     }));
+    const curDays = longestLineDays(cur.lines) || 1;
+    const curEndDate = endDateFrom(savedDatesRef.current, cur.rentalStartDate, curDays);
 
     const validItems = validLines
       .filter(
@@ -501,10 +486,10 @@ export default function QuotationDetailPage({
         action: "update",
         quotationDate: cur.quotationDate,
         validUntil: cur.validUntil,
-        rentalStartDate: cur.rentalStartDate,
-        rentalEndDate: cur.rentalEndDate,
-        rentalDays: cur.rentalDays,
-        expectedReturnDate: cur.rentalEndDate,
+        // A Date box cleared while typing keeps the saved dates (an empty date cannot be saved)
+        ...(cur.rentalStartDate
+          ? { rentalStartDate: cur.rentalStartDate, rentalEndDate: curEndDate, rentalDays: curDays, expectedReturnDate: curEndDate }
+          : {}),
         deliveryLocation: cur.deliveryLocation.trim() || null,
         eventName: cur.eventName.trim() || null,
         placeOfSupply: cur.deliveryLocation.trim() || null,
@@ -863,7 +848,7 @@ export default function QuotationDetailPage({
 
           {/* Share via WhatsApp */}
           <a
-            href={`https://wa.me/${quotation.customerPhone?.replace(/\D/g, "")}?text=${encodeURIComponent(
+            href={`https://wa.me/${formatWhatsAppPhone(quotation.customerPhone)}?text=${encodeURIComponent(
               `Hello ${quotation.customerName}, here is your rental quotation #${quotation.quotationNumber} from ${comp.displayName || "Tamilnadu Suppliers"}. Total Amount: ${formatINR(quotation.grandTotal)}. Valid for 7 days.`
             )}`}
             target="_blank"
@@ -1037,7 +1022,7 @@ export default function QuotationDetailPage({
             </div>
 
             <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Rental Start:</span>
+              <span className="text-slate-500 font-medium">Date:</span>
               {canEdit ? (
                 <input
                   type="date"
@@ -1050,26 +1035,14 @@ export default function QuotationDetailPage({
               )}
             </div>
 
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Rental End:</span>
-              {canEdit ? (
-                <input
-                  type="date"
-                  value={rentalEndDate}
-                  onChange={(e) => handleEndDateChange(e.target.value)}
-                  className="border border-slate-200 rounded px-2 py-0.5 text-xs text-slate-900 font-mono focus:ring-1 focus:ring-indigo-500"
-                />
-              ) : (
-                <span className="font-mono font-semibold text-slate-800">{rentalEndDate}</span>
-              )}
-            </div>
-
             <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-              <span className="text-slate-500 font-medium">Total Duration:</span>
+              <span className="text-slate-500 font-medium">Rent for:</span>
               <span className="font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-xs">
                 {rentalDays} {rentalDays === 1 ? "Day" : "Days"}
+                {rentalEndDate && rentalEndDate !== rentalStartDate && <span className="font-mono">, till {rentalEndDate}</span>}
               </span>
             </div>
+            {canEdit && <div className="text-2xs text-slate-500 -mt-1">From the longest Days on the items below.</div>}
 
             <div>
               <label className="block text-slate-500 font-medium">Place of Supply</label>
@@ -1204,20 +1177,21 @@ export default function QuotationDetailPage({
             </div>
 
             <div>
-              <label className="block text-slate-500 font-medium">Mobile Contact *</label>
+              <label className="block text-slate-500 font-medium">Mobile Contact (if any)</label>
               {canEdit ? (
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
                   value={customerPhone}
                   onChange={(e) => {
                     setCustomerPhone(e.target.value);
                     triggerAutoSave();
                   }}
+                  placeholder="10-digit mobile"
                   className="w-full mt-0.5 border border-slate-200 rounded px-2 py-1 font-mono text-slate-900 focus:ring-1 focus:ring-indigo-500"
-                  required
                 />
               ) : (
-                <div className="font-mono text-slate-800 mt-0.5">{customerPhone}</div>
+                <div className="font-mono text-slate-800 mt-0.5">{customerPhone || "—"}</div>
               )}
             </div>
 

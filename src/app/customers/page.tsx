@@ -23,6 +23,7 @@ import {
   MapPin,
   ExternalLink,
 } from "lucide-react";
+import Link from "next/link";
 import { Customer } from "@/lib/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 
@@ -35,6 +36,8 @@ interface EnrichedCustomer extends Customer {
 
 export default function CustomersPage() {
   const { currentUser, isSuperAdmin, hasPermission } = useAuth();
+  // A statement shows bills and payments, so it needs both "View customers" and "View bills"
+  const canSeeStatement = isSuperAdmin || (hasPermission("customers:view") && hasPermission("bills:view"));
   const [customers, setCustomers] = useState<EnrichedCustomer[]>([]);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState<"ALL" | "COMMERCIAL" | "DIRECT">("ALL");
@@ -310,7 +313,7 @@ export default function CustomersPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600 bg-slate-50/70 p-3 rounded-xl border border-slate-100">
                   <div className="flex items-center gap-1.5 truncate">
                     <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    <span className="font-medium text-slate-800">{c.mobile}</span>
+                    <span className={c.mobile ? "font-medium text-slate-800" : "text-slate-500"}>{c.mobile || "No phone"}</span>
                   </div>
                   {c.email ? (
                     <div className="flex items-center gap-1.5 truncate">
@@ -332,7 +335,7 @@ export default function CustomersPage() {
                   <div className="text-2xs font-semibold text-slate-500  mb-0.5">
                     Billing Address
                   </div>
-                  <p className="line-clamp-2 text-slate-700">{c.billingAddress}</p>
+                  <p className="line-clamp-2 text-slate-700">{c.billingAddress || "—"}</p>
                 </div>
 
                 {/* Transaction Stats */}
@@ -356,6 +359,15 @@ export default function CustomersPage() {
 
               {/* Quick Actions */}
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                {canSeeStatement && (
+                  <Link
+                    href={`/customers/${c.id}/statement`}
+                    className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 rounded-lg transition"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Statement</span>
+                  </Link>
+                )}
                 <button
                   onClick={() => setViewingCustomer(c)}
                   className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition"
@@ -405,7 +417,7 @@ export default function CustomersPage() {
                       )}
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
-                      {c.mobile}
+                      {c.mobile || "—"}
                     </td>
                     <td className="py-3 px-4 text-slate-600">
                       {c.email ? <span className="truncate max-w-[150px] block">{c.email}</span> : "—"}
@@ -447,6 +459,16 @@ export default function CustomersPage() {
                     </td>
                     <td className="py-3 px-4 text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5">
+                        {canSeeStatement && (
+                          <Link
+                            href={`/customers/${c.id}/statement`}
+                            title="Statement"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition"
+                          >
+                            <FileText className="w-4 h-4" />
+                            Statement
+                          </Link>
+                        )}
                         <button
                           onClick={() => setViewingCustomer(c)}
                           title="View Details"
@@ -529,7 +551,7 @@ export default function CustomersPage() {
                 </div>
                 <div>
                   <span className="text-2xs font-semibold text-slate-500 block">Phone</span>
-                  <span className="font-semibold text-slate-800">{viewingCustomer.mobile}</span>
+                  <span className="font-semibold text-slate-800">{viewingCustomer.mobile || "—"}</span>
                 </div>
                 <div>
                   <span className="text-2xs font-semibold text-slate-500 block">WhatsApp</span>
@@ -548,7 +570,7 @@ export default function CustomersPage() {
               <div>
                 <span className="text-2xs font-semibold text-slate-500 block mb-1">Billing Address</span>
                 <p className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-slate-700">
-                  {viewingCustomer.billingAddress}
+                  {viewingCustomer.billingAddress || "—"}
                 </p>
               </div>
 
@@ -573,6 +595,15 @@ export default function CustomersPage() {
               >
                 Close
               </button>
+              {canSeeStatement && (
+                <Link
+                  href={`/customers/${viewingCustomer.id}/statement`}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg border border-emerald-300 text-emerald-800 hover:bg-emerald-50 transition"
+                >
+                  <FileText className="w-4 h-4" />
+                  Statement
+                </Link>
+              )}
               {(isSuperAdmin || hasPermission("customers:edit")) && (
                 <button
                   onClick={() => {
@@ -608,8 +639,9 @@ export default function CustomersPage() {
             </div>
 
             <form onSubmit={handleUpdateCustomer} className="space-y-3.5 text-xs">
+              <p className="text-sm text-slate-600">Only the name is needed. Everything else can be left empty.</p>
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Customer / Organization Name *</label>
+                <label className="block text-slate-700 font-semibold mb-1">Name *</label>
                 <input
                   type="text"
                   value={editingCustomer.name}
@@ -621,13 +653,14 @@ export default function CustomersPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Phone *</label>
+                  <label className="block text-slate-700 font-semibold mb-1">Phone</label>
                   <input
-                    type="text"
-                    value={editingCustomer.mobile}
+                    type="tel"
+                    inputMode="tel"
+                    value={editingCustomer.mobile || ""}
                     onChange={(e) => setEditingCustomer({ ...editingCustomer, mobile: e.target.value })}
+                    placeholder="10-digit mobile"
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
                   />
                 </div>
                 <div>
@@ -673,13 +706,12 @@ export default function CustomersPage() {
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Billing Address *</label>
+                <label className="block text-slate-700 font-semibold mb-1">Billing Address</label>
                 <textarea
-                  value={editingCustomer.billingAddress}
+                  value={editingCustomer.billingAddress || ""}
                   onChange={(e) => setEditingCustomer({ ...editingCustomer, billingAddress: e.target.value })}
                   rows={2}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
                 />
               </div>
 
@@ -721,8 +753,9 @@ export default function CustomersPage() {
             </div>
 
             <form onSubmit={handleCreateCustomer} className="space-y-3.5 text-xs">
+              <p className="text-sm text-slate-600">Only the name is needed. Everything else can be left empty.</p>
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Customer / Organization Name *</label>
+                <label className="block text-slate-700 font-semibold mb-1">Name *</label>
                 <input
                   type="text"
                   value={customerForm.name}
@@ -735,14 +768,14 @@ export default function CustomersPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Phone *</label>
+                  <label className="block text-slate-700 font-semibold mb-1">Phone</label>
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="tel"
                     value={customerForm.mobile}
                     onChange={(e) => setCustomerForm({ ...customerForm, mobile: e.target.value })}
                     placeholder="10-digit mobile"
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
                   />
                 </div>
                 <div>
@@ -792,14 +825,13 @@ export default function CustomersPage() {
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Billing Address *</label>
+                <label className="block text-slate-700 font-semibold mb-1">Billing Address</label>
                 <textarea
                   value={customerForm.billingAddress}
                   onChange={(e) => setCustomerForm({ ...customerForm, billingAddress: e.target.value })}
                   placeholder="Registered billing address"
                   rows={2}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
                 />
               </div>
 

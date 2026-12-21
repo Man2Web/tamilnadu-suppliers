@@ -50,6 +50,8 @@ async function pinMoneyToAccounts(exec: Exec): Promise<void> {
     if (error) fail("reading money records", error);
     const byAccount = new Map<string, string[]>();
     for (const r of (data || []) as Row[]) {
+      // TDS cut by a customer is not money that moved, so it never sits in an account
+      if (String(r[methodCol] || "").toUpperCase() === "TDS") continue;
       const acc = accountForMethod(accounts, r[methodCol]);
       if (!acc) continue;
       byAccount.set(acc, [...(byAccount.get(acc) || []), String(r.id)]);

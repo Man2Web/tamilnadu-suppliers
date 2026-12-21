@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Quotation } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
+import { quoteDateSummary } from "@/lib/calculations/quoteDates";
 import { StatusPill, isWaitingForOk } from "@/lib/statusLabels";
 
 // Not billed yet: waiting for the customer's OK, or OK'd and waiting for a bill entry
@@ -75,7 +76,7 @@ export default function QuotationsPage() {
   };
 
   const handleWhatsApp = async (quote: Quotation) => {
-    const phone = prompt("Enter customer WhatsApp phone number:", quote.customerPhone);
+    const phone = prompt("Enter customer WhatsApp phone number:", quote.customerPhone || "");
     if (!phone) return;
 
     try {
@@ -167,7 +168,7 @@ export default function QuotationsPage() {
                 <th className="py-3 px-4">Quotation no.</th>
                 <th className="py-3 px-3">Company</th>
                 <th className="py-3 px-3">Customer</th>
-                <th className="py-3 px-3">From – to</th>
+                <th className="py-3 px-3">Date</th>
                 <th className="py-3 px-3 text-center">Items</th>
                 <th className="py-3 px-3 text-right">Total</th>
                 <th className="py-3 px-3 text-center">Status</th>
@@ -202,7 +203,7 @@ export default function QuotationsPage() {
                     </td>
                     <td className="py-3 px-3 font-medium text-slate-900">{q.customerName}</td>
                     <td className="py-3 px-3 text-slate-500 font-mono text-xs">
-                      {q.rentalStartDate} to {q.rentalEndDate} ({q.rentalDays}d)
+                      {quoteDateSummary(q).text}
                       {statusFilter === "OPEN" && deliveryDay(q) && (
                         <div className="mt-1 font-sans">
                           <DueBadge daysAway={daysBetween(today, deliveryDay(q))} />
@@ -333,7 +334,7 @@ export default function QuotationsPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-slate-200 text-xs">
                     <div>
                       <span className="text-slate-500 block">Dates</span>
-                      <span className="font-medium text-slate-700">{rev.rentalStartDate} to {rev.rentalEndDate} ({rev.rentalDays}d)</span>
+                      <span className="font-medium text-slate-700">{quoteDateSummary(rev).text}</span>
                     </div>
                     <div>
                       <span className="text-slate-500 block">Items</span>

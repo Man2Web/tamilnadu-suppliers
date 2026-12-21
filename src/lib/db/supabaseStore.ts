@@ -88,8 +88,10 @@ import {
   checkUserPermission,
 } from "../types/permissions";
 import { indiaToday, indiaDateIn } from "@/lib/utils/indiaDate";
+import { longestLineDays, quoteEndDate } from "@/lib/calculations/quoteDates";
 import { categoryOrDefault, cleanText, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE, productKey, productLabel } from "@/lib/inventory/productKey";
 import { checkGstin, GST_STATE_CODES } from "@/lib/utils/gstin";
+import { sacCodeProblem } from "@/lib/books/sacCode";
 import { phoneDigits, findCustomerByPhone } from "@/lib/utils/phone";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -229,6 +231,8 @@ export class SupabaseStore {
     const id = data.id || crypto.randomUUID();
     const prefixes = await this.checkNewCompanyPrefixes(data);
     const gstin = this.checkCompanyGstin(data);
+    const sacProblem = sacCodeProblem(data.sacCode);
+    if (sacProblem) throw new Error(sacProblem);
 
     // Address and bank details are left empty when not given: never put made-up details on a bill.
     const newCompany: Company = {
@@ -334,6 +338,8 @@ export class SupabaseStore {
     if (actorRole && actorRole !== "SUPER_ADMIN") {
       throw new Error("Forbidden: Only Super Administrator can update issuing companies.");
     }
+    const sacProblem = "sacCode" in updates ? sacCodeProblem(updates.sacCode) : null;
+    if (sacProblem) throw new Error(sacProblem);
 
     // Same checks as a new company, on the values the company will have after this change.
     // (Only fields that really change are checked, so an old saved value never blocks an unrelated edit.)
@@ -1156,12 +1162,6 @@ export class SupabaseStore {
     const quotationNumber = await this.getNextDocumentNumber(data.companyId, "QUOTATION");
     const quoteId = toValidUuid(data.id);
 
-    const calculatedDays =
-      data.rentalStartDate && data.rentalEndDate
-        ? calculateRentalDays(data.rentalStartDate, data.rentalEndDate)
-        : 1;
-    const rentalDuration = Math.max(1, (data.rentalDays !== undefined ? Number(data.rentalDays) : calculatedDays) || 1);
-
     const branchItems = data.branches && Array.isArray(data.branches)
       ? data.branches.flatMap((b: any) => b.items || [])
       : [];
@@ -1170,6 +1170,18 @@ export class SupabaseStore {
       : (data.items && data.items.length > 0)
       ? data.items
       : branchItems;
+
+    // The New quotation page sends one Date and the Days on each item line: the rental runs for the longest
+    // Days and its To date is worked out below (Date + longest Days - 1). A caller that sends its own To date
+    // (as older quotations did) keeps it, with the days counted as before.
+    const calculatedDays =
+      data.rentalStartDate && data.rentalEndDate
+        ? calculateRentalDays(data.rentalStartDate, data.rentalEndDate)
+        : longestLineDays(inputLines) || Number(data.rentalDays) || 1;
+    const rentalDuration = Math.max(
+      1,
+      (data.rentalEndDate && data.rentalDays !== undefined ? Number(data.rentalDays) : calculatedDays) || 1
+    );
 
     const flatItems: QuotationItem[] = [];
 
@@ -1248,7 +1260,8 @@ export class SupabaseStore {
       : [];
 
     const rentalStartDate = data.rentalStartDate || indiaToday();
-    const rentalEndDate = data.rentalEndDate || indiaDateIn(rentalDuration);
+    // No To date sent: the last day is the Date plus the longest Days, less one (a 1-day rental ends the same day)
+    const rentalEndDate = data.rentalEndDate || quoteEndDate(rentalStartDate, rentalDuration);
 
     const customerId = await this.ensureCustomerId({
       customerId: data.customerId,
@@ -1472,6 +1485,15 @@ export class SupabaseStore {
     if (isFinished) {
       const { status: _s, convertedBillId: _b, convertedBillNumber: _n, convertedAt: _a, ...rest } = updates as any;
       updates = rest;
+    }
+
+    // A new Date without a To date (the quotation page has only a Date): the rental runs for the longest Days
+    // on the item lines, so the To date is Date + longest Days - 1.
+    if (updates.rentalStartDate && updates.rentalEndDate === undefined) {
+      const dayLines =
+        [updates.documentLines, updates.items, existing.documentLines, existing.items].find((l) => Array.isArray(l) && l.length > 0) || [];
+      const days = longestLineDays(dayLines as any[]) || Number(updates.rentalDays ?? existing.rentalDays) || 1;
+      updates = { ...updates, rentalDays: days, rentalEndDate: quoteEndDate(updates.rentalStartDate, days) };
     }
 
     const dateError = getRentalDateError(
@@ -2355,7 +2377,7 @@ export class SupabaseStore {
       sourceQuotationId: data.sourceQuotationId || null,
       customerId,
       customerName: data.customerName,
-      customerPhone: data.customerPhone,
+      customerPhone: String(data.customerPhone || "").trim(), // the column needs a value; empty when no phone
       customerAddress: data.customerAddress || "",
       customerGstin: data.customerGstin || null,
       billDate: data.billDate || indiaToday(),
@@ -3148,6 +3170,14 @@ export class SupabaseStore {
       );
     }
 
+    // Money the customer paid above the bill is theirs: give it back before finishing
+    const extraPaid = round2(Number(bill.customerCredit || 0));
+    if (extraPaid > 0.005) {
+      throw new Error(
+        `The customer paid ${formatINR(extraPaid)} more than this bill. Give it back first (Payments → Give money back), then press Finish bill.`
+      );
+    }
+
     // Money is taken in the bill's Payments panel, never here. Only the owner or admin may finish with money still due
     // (the close route lets allowOutstandingClose / forceClose through for them only).
     if (bill.balanceDue > 0.005 && !payload.allowOutstandingClose && !payload.forceClose) {
@@ -3269,6 +3299,97 @@ export class SupabaseStore {
     return updated;
   }
 
+  /**
+   * Owner / admin: delete a finished bill. It moves to Cancelled bills with the reason (the bill number stays
+   * used, as GST needs), every payment on it is taken back so it no longer counts as money received, and
+   * stock is not changed (the goods went out and came back, and that stays in the stock history).
+   */
+  async deleteFinishedBill(billId: string, reason: string, actor?: any): Promise<Bill> {
+    return this.withTransaction((txStore) => txStore.executeDeleteFinishedBill(billId, reason, actor));
+  }
+
+  async executeDeleteFinishedBill(billId: string, reason: string, actor?: any): Promise<Bill> {
+    const why = String(reason || "").trim();
+    if (why.length < 3) throw new Error("Please write why this bill is being deleted.");
+    const bill = await this.getBill(billId);
+    if (!bill) throw new Error("Bill not found.");
+    if (bill.status === "CANCELLED") throw new Error("This bill is already deleted.");
+    if (!["CLOSED", "SETTLED", "PAID"].includes(String(bill.status))) {
+      throw new Error("Only a finished bill can be deleted. For an open bill, use Cancel bill.");
+    }
+    const resolvedActor = this.resolveActor(actor);
+
+    // Take back every payment on the bill (no "opened again": the bill is being deleted)
+    const live = (await this.getPayments(billId)).filter((p) => !p.isReversed);
+    if (live.length > 0) {
+      const { error: upErr } = await this.supabase
+        .from("payments")
+        .update({
+          is_reversed: true,
+          reversed_at: new Date().toISOString(),
+          reversal_reason: `Bill deleted: ${why} (by ${resolvedActor.name})`,
+        })
+        .in("id", live.map((p) => p.id));
+      if (upErr) throw new Error(friendlyDbError("taking back the payments", upErr));
+    }
+    this.recalculateBillFinancials(bill, await this.getPayments(billId));
+    const updated = await this.updateBill(
+      billId,
+      {
+        status: "CANCELLED",
+        cancelReason: `Deleted: ${why}`,
+        cancelledAt: new Date().toISOString(),
+        cancelledBy: resolvedActor?.name || null,
+        amountPaid: bill.amountPaid,
+        advancePaid: bill.advancePaid,
+        securityDepositHeld: bill.securityDepositHeld,
+        balanceDue: bill.balanceDue,
+        customerCredit: bill.customerCredit,
+        paymentStatus: bill.paymentStatus,
+      },
+      actor
+    );
+
+    if (bill.sourceQuotationId) {
+      const { error: quoteError } = await this.supabase
+        .from("quotations")
+        .update({
+          status: "ACCEPTED",
+          converted_bill_id: null,
+          converted_bill_number: null,
+          converted_at: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", bill.sourceQuotationId);
+      if (quoteError) console.error("[deleteFinishedBill] Could not reopen source quotation:", quoteError);
+    }
+
+    const moneyIn = round2(
+      live
+        .filter((p) => !["SECURITY_DEPOSIT", "DEPOSIT_REFUND", "TDS"].includes(String(p.paymentType)))
+        .reduce((sum, p) => sum + (p.paymentType === "REFUND" ? -1 : 1) * Number(p.amount || 0), 0)
+    );
+    await this.recordAuditLog({
+      entityType: "BILL",
+      entityId: bill.id,
+      entityNumber: bill.billNumber,
+      customerName: bill.customerName,
+      action: "BILL_DELETED",
+      actionLabel: "Finished bill deleted",
+      actor: resolvedActor,
+      details: {
+        summary:
+          `Bill #${bill.billNumber} (${formatINR(bill.grandTotal)}) deleted by ${resolvedActor.name} (${resolvedActor.role}).` +
+          (live.length > 0 ? ` ${live.length} payment entr${live.length === 1 ? "y" : "ies"} taken back (${formatINR(moneyIn)} received).` : "") +
+          " Stock not changed.",
+        reason: why,
+        grandTotal: bill.grandTotal,
+        paymentsTakenBack: live.map((p) => p.paymentNumber),
+      },
+    });
+    return updated;
+  }
+
   async reopenBill(billId: string, reason?: string, actor?: any): Promise<Bill> {
     const bill = await this.getBill(billId);
     if (!bill) throw new Error("Bill not found.");
@@ -3321,9 +3442,11 @@ export class SupabaseStore {
     const advancePayments = activePayments
       .filter((p) => p.paymentType === "ADVANCE")
       .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-    const notRent = (t: string) => t === "SECURITY_DEPOSIT" || t === "DEPOSIT_REFUND" || t === "ADVANCE";
+    // TDS cut by the customer settles the bill like a payment; money given back (REFUND) comes off what was paid
+    const notRent = (t: string) => t === "SECURITY_DEPOSIT" || t === "DEPOSIT_REFUND" || t === "ADVANCE" || t === "REFUND";
+    const givenBack = activePayments.filter((p) => p.paymentType === "REFUND").reduce((sum, p) => sum + Number(p.amount || 0), 0);
     const regularPayments = round2(
-      activePayments.filter((p) => !notRent(p.paymentType)).reduce((sum, p) => sum + Number(p.amount || 0), 0)
+      activePayments.filter((p) => !notRent(p.paymentType)).reduce((sum, p) => sum + Number(p.amount || 0), 0) - givenBack
     );
     const recordedDeposits = round2(
       activePayments.filter((p) => p.paymentType === "SECURITY_DEPOSIT").reduce((sum, p) => sum + Number(p.amount || 0), 0) -
@@ -3560,14 +3683,14 @@ export class SupabaseStore {
    * on a gate pass can never be taken off the bill, and the new total can never be less than what the customer
    * has already paid. Extra days rent (from Change bill) follows the new rent per day.
    */
-  async changeBillItems(billId: string, input: { lines?: any[]; charges?: any; allowFinished?: boolean }, actorId?: any): Promise<Bill> {
+  async changeBillItems(billId: string, input: { lines?: any[]; charges?: any; companyId?: string; allowFinished?: boolean }, actorId?: any): Promise<Bill> {
     if (this.executorOverride) return this.executeChangeBillItems(billId, input, actorId);
     return this.withTransaction((txStore) => txStore.executeChangeBillItems(billId, input, actorId));
   }
 
   private async executeChangeBillItems(
     billId: string,
-    input: { lines?: any[]; charges?: any; allowFinished?: boolean },
+    input: { lines?: any[]; charges?: any; companyId?: string; allowFinished?: boolean },
     actorId?: any
   ): Promise<Bill> {
     const actor = this.resolveActor(actorId);
@@ -3700,6 +3823,21 @@ export class SupabaseStore {
     }
     const discount = ch && ch.discountAmount !== undefined ? money(ch.discountAmount, "Discount") : oldCharges.discount;
 
+    // Billed by another company: its own GST type, its own state (CGST+SGST or IGST) and the next number in its series
+    const oldCompanyName = String((bill.companySnapshot as any)?.name || "the old company");
+    let newCompany: Company | null = null;
+    if (input?.companyId && String(input.companyId) !== String(bill.companyId)) {
+      newCompany = await this.getCompany(String(input.companyId), { forUpdate: Boolean(this.executorOverride) });
+      if (!newCompany) throw new Error("That company was not found. Choose it again.");
+      if (newCompany.isActive === false) throw new Error(`${newCompany.name} is switched off. Choose another company.`);
+      const { data: eway } = await this.supabase.from("eway_bills").select("id").eq("bill_id", billId).limit(1);
+      if ((eway || []).length > 0) throw new Error("An e-way bill was made for this bill, so the company cannot be changed.");
+    }
+    const taxType = (newCompany ? newCompany.gstType : bill.taxType) as any;
+    const isInterState = newCompany
+      ? isInterStateSupply(newCompany.state, bill.supplyState)
+      : Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0;
+
     // Totals from the lines, the same way as a new bill
     const oldRentPerDay = round2(
       prevLines.filter((l) => l?.entryType !== "note").reduce((x, l) => x + Math.max(0, Number(l.quantity) || 0) * Math.max(0, Number(l.unitPrice) || 0), 0)
@@ -3710,17 +3848,18 @@ export class SupabaseStore {
       throw new Error(`The discount ${formatINR(discount)} is more than the items and charges together. Check the discount.`);
     }
     const financials = calculateDocumentFinancials({
-      taxType: bill.taxType as any,
+      taxType,
       itemsSubtotal: subtotal,
       transportCharges: transport,
       loadingCharges: loading,
       laborCharges: labor,
       otherCharges: other,
       discountAmount: discount,
-      isInterState: Number(bill.igstRate || 0) > 0 || Number(bill.igstAmount || 0) > 0,
+      isInterState,
     });
 
-    const before = { grandTotal: bill.grandTotal, credit: Number(bill.customerCredit || 0) };
+    const before = { grandTotal: bill.grandTotal, credit: Number(bill.customerCredit || 0), billNumber: bill.billNumber };
+    if (newCompany) bill.taxType = taxType;
     bill.documentLines = nextLines;
     bill.transportCharges = transport;
     bill.loadingCharges = loading;
@@ -3745,12 +3884,7 @@ export class SupabaseStore {
     }
     const payments = await this.getPayments(billId);
     this.recalculateBillFinancials(bill, payments);
-    if (Number(bill.customerCredit || 0) > before.credit + 0.005) {
-      const paid = round2(Number(bill.amountPaid || 0) + Number(bill.advancePaid || 0));
-      throw new Error(
-        `The customer has already paid ${formatINR(paid)}, and the new total ${formatINR(bill.grandTotal)} is less than that. Take back a payment first (Payments → Take back), then edit the bill.`
-      );
-    }
+    // A new total below what was paid is allowed: the bill then shows the extra to give back (Payments → Give money back)
 
     // What changed, in plain words, for the bill's history
     const changes: string[] = [];
@@ -3774,6 +3908,11 @@ export class SupabaseStore {
     if (Math.abs(oldCharges.other - other) > 0.004) changes.push(`Other charges ${formatINR(oldCharges.other)} → ${formatINR(other)}`);
     else if (oldCharges.names !== extraCharges.map((c) => `${c.label} ${c.amount}`).join("|")) changes.push("other charge names changed");
     moneyChange("Discount", oldCharges.discount, discount);
+    let newNumber: string | null = null;
+    if (newCompany) {
+      newNumber = await this.getNextDocumentNumber(newCompany.id, "INVOICE", String(bill.billDate || "").slice(0, 10) || undefined);
+      changes.unshift(`billed by ${oldCompanyName} → ${newCompany.name}, bill number ${before.billNumber} → ${newNumber}`);
+    }
     if (changes.length === 0) return bill;
 
     let updated = await this.updateBill(billId, {
@@ -3802,7 +3941,32 @@ export class SupabaseStore {
       customerCredit: bill.customerCredit,
       amountPaid: bill.amountPaid,
       advancePaid: bill.advancePaid,
+      ...(newCompany && newNumber
+        ? { companyId: newCompany.id, companySnapshot: newCompany, taxType: newCompany.gstType as any, billNumber: newNumber }
+        : {}),
     }, actor);
+
+    // Records that belong to the bill follow its new company (and its new number)
+    if (newCompany && newNumber) {
+      const moveTo = { company_id: newCompany.id };
+      const { error: payErr } = await this.supabase.from("payments").update(moveTo).eq("bill_id", billId);
+      if (payErr) throw new Error(friendlyDbError("moving the payments to the new company", payErr));
+      if (gpIds.length > 0) {
+        const { error: gpErr } = await this.supabase
+          .from("gate_passes")
+          .update({ company_id: newCompany.id, company_snapshot: newCompany })
+          .eq("bill_id", billId);
+        if (gpErr) throw new Error(friendlyDbError("moving the gate passes to the new company", gpErr));
+        const { error: retErr } = await this.supabase.from("returns").update(moveTo).in("gate_pass_id", gpIds);
+        if (retErr) throw new Error(friendlyDbError("moving the returns to the new company", retErr));
+      }
+      const { error: qErr } = await this.supabase
+        .from("quotations")
+        .update({ converted_bill_number: newNumber })
+        .eq("converted_bill_id", billId);
+      if (qErr) throw new Error(friendlyDbError("updating the quotation", qErr));
+      bill.billNumber = newNumber;
+    }
 
     // The bill's item rows follow the same lines (removed, changed, new)
     const removedIds = [...prevById.keys()].filter((id) => !kept.has(id));
@@ -3855,14 +4019,14 @@ export class SupabaseStore {
       actionLabel: wasFinished ? "Finished bill edited" : "Bill edited",
       actor,
       details: {
-        summary: `Bill #${bill.billNumber} edited: ${changes.join("; ")}. Total ${formatINR(before.grandTotal)} → ${formatINR(bill.grandTotal)}`,
+        summary: `Bill #${before.billNumber} edited: ${changes.join("; ")}. Total ${formatINR(before.grandTotal)} → ${formatINR(bill.grandTotal)}`,
         changes,
         newValues: { grandTotal: bill.grandTotal, balanceDue: bill.balanceDue },
       },
     });
 
-    // A finished bill that now has money to collect is opened again, so the payment can be taken and the bill finished
-    if (wasFinished && Number(bill.balanceDue || 0) > 0.005) {
+    // A finished bill that now has money to collect, or money to give back, is opened again so that can be done
+    if (wasFinished && (Number(bill.balanceDue || 0) > 0.005 || Number(bill.customerCredit || 0) > 0.005)) {
       updated = await this.updateBill(billId, { status: "ISSUED" }, actor);
       await this.recordAuditLog({
         entityType: "BILL",
@@ -3873,8 +4037,11 @@ export class SupabaseStore {
         actionLabel: "Bill opened again",
         actor,
         details: {
-          summary: `Bill #${bill.billNumber} opened again after editing: ${formatINR(bill.balanceDue)} is now to pay`,
-          reason: "Edited after finishing; new balance to collect",
+          summary:
+            Number(bill.balanceDue || 0) > 0.005
+              ? `Bill #${bill.billNumber} opened again after editing: ${formatINR(bill.balanceDue)} is now to pay`
+              : `Bill #${bill.billNumber} opened again after editing: ${formatINR(Number(bill.customerCredit || 0))} to give back to the customer`,
+          reason: Number(bill.balanceDue || 0) > 0.005 ? "Edited after finishing; new balance to collect" : "Edited after finishing; money to give back",
         },
       });
     }
@@ -4590,11 +4757,14 @@ export class SupabaseStore {
     let customerName = data.customerName;
     let companyId = data.companyId;
     const paymentType = String(data.paymentType || "RENTAL_PAYMENT").toUpperCase();
-    if (!["RENTAL_PAYMENT", "ADVANCE", "SECURITY_DEPOSIT", "DEPOSIT_REFUND", "DAMAGE_SETTLEMENT"].includes(paymentType)) {
+    if (!["RENTAL_PAYMENT", "ADVANCE", "SECURITY_DEPOSIT", "DEPOSIT_REFUND", "DAMAGE_SETTLEMENT", "REFUND", "TDS"].includes(paymentType)) {
       throw new Error("Choose what the money is for: Rent, Advance, Security deposit or Damage charges.");
     }
     const amount = round2(Number(data.amount || 0));
     if (!Number.isFinite(amount) || amount <= 0) throw new Error("Type an amount more than ₹0.");
+    // TDS the customer cut from this rent payment (recorded as its own TDS line, right after the payment)
+    const tdsWithPayment = paymentType === "RENTAL_PAYMENT" ? round2(Number(data.tdsAmount || 0)) : 0;
+    if (!Number.isFinite(tdsWithPayment) || tdsWithPayment < 0) throw new Error("Type the TDS as ₹0 or more.");
 
     // A real date, not in the future and not before 2020 (a typing mistake otherwise)
     const today = indiaToday();
@@ -4617,22 +4787,30 @@ export class SupabaseStore {
       const b = await this.getBill(data.billId);
       if (!b) throw new Error("Bill not found.");
       if (b.status === "CANCELLED") throw new Error("This bill is cancelled, so no money can be taken on it.");
-      if (b.status === "CLOSED" && paymentType !== "DEPOSIT_REFUND") {
+      if (b.status === "CLOSED" && paymentType !== "DEPOSIT_REFUND" && paymentType !== "REFUND") {
         throw new Error("This bill is finished, so no more money can be taken on it. Open it again first if this is needed.");
+      }
+      // Money given back: only what the customer paid above the bill
+      if (paymentType === "REFUND") {
+        const extra = round2(Number(b.customerCredit || 0));
+        if (extra <= 0.005) throw new Error("The customer has not paid more than this bill, so there is nothing to give back.");
+        if (amount > extra + 0.005) throw new Error(`The customer paid only ${formatINR(extra)} more than the bill. Give back that much or less.`);
       }
       if (paymentType === "DEPOSIT_REFUND") {
         const held = round2(Number(b.securityDepositHeld || 0));
         if (held <= 0) throw new Error("No security deposit is held on this bill, so there is nothing to give back.");
         if (amount > held + 0.005) throw new Error(`Only ${formatINR(held)} deposit is held on this bill. Give back that much or less.`);
       }
-      // Rent, advance and damage charges can never be more than what is left to pay (a deposit is kept apart, so it has no limit)
-      if (paymentType === "RENTAL_PAYMENT" || paymentType === "ADVANCE" || paymentType === "DAMAGE_SETTLEMENT") {
+      // Rent, advance, damage charges and TDS can never be more than what is left to pay (a deposit is kept apart, so it has no limit)
+      if (["RENTAL_PAYMENT", "ADVANCE", "DAMAGE_SETTLEMENT", "TDS"].includes(paymentType)) {
         const balance = Math.max(0, round2(Number(b.balanceDue || 0)));
-        if (amount > balance + 0.005) {
+        if (round2(amount + tdsWithPayment) > balance + 0.005) {
           throw new Error(
-            balance > 0
-              ? `The balance is only ${formatINR(balance)}. Type that much or less.`
-              : `The balance is only ${formatINR(0)}. Nothing is left to pay on this bill.`
+            balance <= 0
+              ? `The balance is only ${formatINR(0)}. Nothing is left to pay on this bill.`
+              : tdsWithPayment > 0
+              ? `The balance is only ${formatINR(balance)}. The payment and the TDS together must be that much or less.`
+              : `The balance is only ${formatINR(balance)}. Type that much or less.`
           );
         }
       }
@@ -4641,10 +4819,15 @@ export class SupabaseStore {
       companyId = companyId || b.companyId;
     }
 
-    const paymentNumber = data.paymentNumber || (await this.nextDailyNumber("payments", "payment_number", "RCPT"));
-    const paymentMethod = data.paymentMethod || "CASH";
+    // Receipt numbers: RCPT for money in, CN (credit note) for money given back, TDS for tax cut by the customer
+    const numberCode = paymentType === "REFUND" ? "CN" : paymentType === "TDS" ? "TDS" : "RCPT";
+    const paymentNumber = data.paymentNumber || (await this.nextDailyNumber("payments", "payment_number", numberCode));
+    // TDS is not money that moved, so it has no cash or bank account
+    const paymentMethod = paymentType === "TDS" ? "TDS" : data.paymentMethod && String(data.paymentMethod).toUpperCase() !== "TDS" ? data.paymentMethod : "CASH";
+    const { tdsAmount: _tds, ...paymentData } = data;
     const newPayment: Payment = {
-      ...data,
+      ...paymentData,
+      ...(paymentType === "TDS" ? { moneyAccountId: null } : {}),
       id,
       paymentNumber,
       companyId,
@@ -4674,7 +4857,7 @@ export class SupabaseStore {
         // Only rent payments and advances reduce the balance. A security deposit is held to be given back
         // (it used to count as rent paid, so the balance went down and a refund was still owed).
         const isAdvance = paymentType === "ADVANCE";
-        const towardsRent = !isAdvance && paymentType !== "SECURITY_DEPOSIT" && paymentType !== "DEPOSIT_REFUND";
+        const towardsRent = !isAdvance && !["SECURITY_DEPOSIT", "DEPOSIT_REFUND", "REFUND"].includes(paymentType);
         bill.amountPaid = round2((bill.amountPaid || 0) + (towardsRent ? newPayment.amount : 0));
         bill.advancePaid = round2((bill.advancePaid || 0) + (isAdvance ? newPayment.amount : 0));
         this.recalculateBillFinancials(bill, await this.getPayments(data.billId));
@@ -4697,11 +4880,21 @@ export class SupabaseStore {
             entityId: data.billId,
             entityNumber: bill.billNumber,
             customerName: bill.customerName,
-            action: "PAYMENT_RECORDED",
-            actionLabel: `Payment Recorded (${newPayment.paymentType})`,
+            action: paymentType === "REFUND" ? "MONEY_GIVEN_BACK" : paymentType === "TDS" ? "TDS_RECORDED" : "PAYMENT_RECORDED",
+            actionLabel:
+              paymentType === "REFUND"
+                ? "Money given back"
+                : paymentType === "TDS"
+                ? "TDS cut by customer"
+                : `Payment Recorded (${newPayment.paymentType})`,
             actor: resolvedActor,
             details: {
-              summary: `Payment of ₹${newPayment.amount.toFixed(2)} recorded via ${newPayment.paymentMethod} by ${resolvedActor.name} (${resolvedActor.role})`,
+              summary:
+                paymentType === "REFUND"
+                  ? `${formatINR(newPayment.amount)} given back to the customer by ${newPayment.paymentMethod} (credit note ${newPayment.paymentNumber}) by ${resolvedActor.name}`
+                  : paymentType === "TDS"
+                  ? `TDS of ${formatINR(newPayment.amount)} cut by the customer noted by ${resolvedActor.name}`
+                  : `Payment of ₹${newPayment.amount.toFixed(2)} recorded via ${newPayment.paymentMethod} by ${resolvedActor.name} (${resolvedActor.role})`,
               paymentNumber: newPayment.paymentNumber,
               paymentType: newPayment.paymentType,
               paymentMethod: newPayment.paymentMethod,
@@ -4718,6 +4911,22 @@ export class SupabaseStore {
           }
         }
       }
+    }
+
+    // The TDS cut from this payment, as its own line (the balance check above already allowed both together)
+    if (tdsWithPayment > 0) {
+      await this.recordPayment({
+        billId: data.billId,
+        companyId,
+        customerId,
+        customerName,
+        paymentType: "TDS",
+        amount: tdsWithPayment,
+        paymentDate,
+        referenceNumber: data.referenceNumber,
+        notes: `TDS cut from payment ${paymentNumber}`,
+        actor: data.actor,
+      });
     }
 
     return mapPaymentFromRow(inserted);
@@ -4774,7 +4983,7 @@ export class SupabaseStore {
     if (bill) {
       const wasFinished = bill.status === "CLOSED";
       this.recalculateBillFinancials(bill, await this.getPayments(bill.id));
-      reopened = wasFinished && Number(bill.balanceDue || 0) > 0.005;
+      reopened = wasFinished && (Number(bill.balanceDue || 0) > 0.005 || Number(bill.customerCredit || 0) > 0.005);
       await this.updateBill(bill.id, {
         amountPaid: bill.amountPaid,
         advancePaid: bill.advancePaid,
@@ -4814,7 +5023,10 @@ export class SupabaseStore {
         actionLabel: "Bill opened again",
         actor,
         details: {
-          summary: `Bill #${bill.billNumber} opened again: payment ${row.payment_number} was taken back, so ${formatINR(bill.balanceDue)} is to pay`,
+          summary:
+            Number(bill.balanceDue || 0) > 0.005
+              ? `Bill #${bill.billNumber} opened again: payment ${row.payment_number} was taken back, so ${formatINR(bill.balanceDue)} is to pay`
+              : `Bill #${bill.billNumber} opened again: ${row.payment_number} was taken back, so ${formatINR(Number(bill.customerCredit || 0))} is to give back`,
           reason: "Payment taken back on a finished bill",
         },
       });

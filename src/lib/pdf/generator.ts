@@ -9,6 +9,7 @@ import autoTable, { type CellHookData, type RowInput, type Styles } from "jspdf-
 import type { Bill, Company, DocumentLine, GatePass, Quotation } from "../types";
 import { numberToIndianWords, isGstRegistered, additionsGst, billTaxRatePercent } from "../calculations/financial";
 import { otherChargeLines } from "../extraCharges";
+import { quoteDateSummary } from "../calculations/quoteDates";
 
 const MARGIN = 12;
 /** Lowest point any footer text may reach; the page number sits below it. */
@@ -771,10 +772,12 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
   doc.text(`: ${quote.quotationDate}`, margin + 28, curY + 10);
 
   const midX = pageWidth / 2 + 5;
+  // One Date and the days (the quotation screen has only a Date); older quotations with their own To date keep their range
+  const dates = quoteDateSummary(quote);
   doc.setFont("helvetica", "bold");
-  doc.text("Rental Period", midX, curY + 5);
+  doc.text(dates.label, midX, curY + 5);
   doc.setFont("helvetica", "normal");
-  doc.text(`: ${quote.rentalStartDate} to ${quote.rentalEndDate} (${quote.rentalDays} days)`, midX + 26, curY + 5);
+  doc.text(`: ${dates.text}`, midX + 26, curY + 5);
 
   doc.setFont("helvetica", "bold");
   doc.text("Place of Supply", midX, curY + 10);
@@ -798,7 +801,9 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
   }
   const custLines = doc.splitTextToSize(customerDetails, contentWidth - 10);
   doc.text(custLines, margin + 3, curY + 13);
-  doc.text(`Contact: ${quote.customerPhone}`, margin + 3, curY + 18);
+  // The phone is not compulsory: no "Contact:" line without one
+  const contactPhone = String(quote.customerPhone ?? "").trim();
+  if (contactPhone) doc.text(`Contact: ${contactPhone}`, margin + 3, curY + 18);
 
   curY += 21;
   doc.line(margin, curY, pageWidth - margin, curY);

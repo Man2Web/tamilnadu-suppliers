@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useAlertCount } from "./TopMenu";
+import { visibleSidebarSections, type SideSectionData } from "./menuLinks";
 
 // ============================================================================
 // Left sidebar for the owner and accountant (Admin / Super Admin), laid out
@@ -26,137 +27,32 @@ import { useAlertCount } from "./TopMenu";
 // Reports, Settings. Billing staff keep the simple top menu (TopMenu.tsx).
 // ============================================================================
 
-type Perm = Parameters<ReturnType<typeof useAuth>["hasPermission"]>[0];
 type Icon = React.ComponentType<{ className?: string; strokeWidth?: number }>;
+type SideSection = SideSectionData & { icon: Icon };
 
-interface SideLink {
-  name: string;
-  href: string;
-  anyOf: string[];
-  /** Small "+" beside the link, like Zoho's quick create. */
-  create?: { href: string; anyOf: string[]; label: string };
-  badge?: "alerts";
-  /** Super Admin only (these pages and their APIs refuse every other role, whatever its permissions). */
-  superAdminOnly?: boolean;
-}
-
-interface SideSection {
-  key: string;
-  name: string;
-  icon: Icon;
-  href?: string;
-  anyOf?: string[];
-  links?: SideLink[];
-}
-
-const BILL_VIEW = ["bills:view", "bills:create", "bills:amend"];
-const QUOTE_VIEW = ["quotations:view", "quotations:create", "quotations:edit"];
-
-const SECTIONS: SideSection[] = [
-  { key: "home", name: "Home", icon: Home, href: "/dashboard", anyOf: [] },
-  {
-    key: "search",
-    name: "Search",
-    icon: Search,
-    href: "/search",
-    anyOf: ["bills:view", "quotations:view", "customers:view", "products:view", "bills:create", "quotations:create"],
-  },
-  {
-    key: "items",
-    name: "Items",
-    icon: Package,
-    links: [
-      { name: "Products and stock", href: "/inventory/products", anyOf: ["products:view", "inventory:availability"] },
-      { name: "Stock entry", href: "/inventory/stock-entry", anyOf: ["products:edit", "products:write", "stock:adjust"] },
-      { name: "Stock count", href: "/inventory/stock-count", anyOf: ["products:edit", "products:write", "stock:adjust"] },
-      { name: "Shortage list", href: "/shortages", anyOf: [...BILL_VIEW, "returns:process"] },
-    ],
-  },
-  {
-    key: "rentals",
-    name: "Rentals",
-    icon: Receipt,
-    links: [
-      { name: "Customers", href: "/customers", anyOf: ["customers:view"] },
-      { name: "Regular customer rates", href: "/customers/rates", anyOf: ["customers:view", "customers:edit"] },
-      { name: "Quotations", href: "/quotations", anyOf: QUOTE_VIEW, create: { href: "/quotations/create", anyOf: ["quotations:create"], label: "New quotation" } },
-      { name: "Bills", href: "/bills", anyOf: BILL_VIEW, create: { href: "/bills/create", anyOf: ["bills:create"], label: "New bill entry" } },
-      { name: "Deliveries due", href: "/alerts", anyOf: [...QUOTE_VIEW, ...BILL_VIEW], badge: "alerts" },
-      { name: "Make bill", href: "/bills/make", anyOf: BILL_VIEW },
-      { name: "Take payment", href: "/finance/payments", anyOf: ["payments:record"] },
-      { name: "Money to collect", href: "/bills/pending", anyOf: [...BILL_VIEW, "payments:record"] },
-      { name: "Finished bills", href: "/bills/finished", anyOf: BILL_VIEW },
-      { name: "Cancelled bills", href: "/bills/cancelled", anyOf: BILL_VIEW },
-    ],
-  },
-  {
-    key: "purchases",
-    name: "Purchases",
-    icon: ShoppingBag,
-    links: [
-      { name: "Vendors", href: "/vendors", anyOf: ["products:view", "products:edit", "inventory:availability"] },
-      { name: "Purchase entry", href: "/purchases", anyOf: ["products:view", "products:edit", "inventory:availability"] },
-      // Accounts screens: the sidebar is only shown to the owner and admins, who can always use these.
-      { name: "Payments made", href: "/purchases/payments", anyOf: [], create: { href: "/purchases/payments?new=1", anyOf: [], label: "Record payment to vendor" } },
-      { name: "Expenses", href: "/expenses", anyOf: [], create: { href: "/expenses?new=1", anyOf: [], label: "New expense" } },
-    ],
-  },
-  { key: "banking", name: "Cash and bank", icon: Wallet, href: "/banking", anyOf: [] },
-  {
-    key: "gst",
-    name: "GST",
-    icon: Landmark,
-    links: [
-      { name: "GST search", href: "/gst-search", anyOf: ["customers:view", "customers:create", "quotations:create", "bills:create"] },
-      { name: "E-way bills", href: "/eway-bills", anyOf: BILL_VIEW },
-    ],
-  },
-  {
-    key: "documents",
-    name: "Documents",
-    icon: FolderOpen,
-    links: [
-      { name: "Reprint", href: "/reprint", anyOf: ["bills:pdf", "bills:view", "quotations:pdf", "quotations:view"] },
-      { name: "Attachments", href: "/bills/attachments", anyOf: BILL_VIEW },
-      { name: "Import old records", href: "/records/import", anyOf: ["products:edit"] },
-    ],
-  },
-  {
-    key: "reports",
-    name: "Reports",
-    icon: BarChart3,
-    links: [
-      { name: "Bills report", href: "/reports", anyOf: ["bills:view"] },
-      { name: "Business overview", href: "/overview", anyOf: ["dashboard:view"] },
-    ],
-  },
-  {
-    key: "settings",
-    name: "Settings",
-    icon: Settings,
-    links: [
-      { name: "Users", href: "/admin/users", anyOf: [], superAdminOnly: true },
-      { name: "Login activity", href: "/admin/sessions", anyOf: [], superAdminOnly: true },
-      { name: "Companies", href: "/companies", anyOf: [], superAdminOnly: true },
-      { name: "Financial years", href: "/settings/financial-years", anyOf: ["companies:manage", "bills:view"] },
-    ],
-  },
-];
+// The links themselves are in menuLinks.ts (the Shortcuts page and the server read them too).
+const ICONS: Record<string, Icon> = {
+  home: Home,
+  search: Search,
+  items: Package,
+  rentals: Receipt,
+  purchases: ShoppingBag,
+  banking: Wallet,
+  gst: Landmark,
+  documents: FolderOpen,
+  reports: BarChart3,
+  settings: Settings,
+};
 
 const OPEN_KEY = "tns.sidebar.open";
 
 function useVisibleSections(): SideSection[] {
   const { hasPermission, isSuperAdmin } = useAuth();
-  return useMemo(() => {
-    const allowed = (perms?: string[]) => !perms || perms.length === 0 || perms.some((p) => hasPermission(p as Perm));
-    return SECTIONS.map((s) => {
-      if (!s.links) return allowed(s.anyOf) ? s : null;
-      const links = s.links
-        .filter((l) => (l.superAdminOnly ? isSuperAdmin : allowed(l.anyOf)))
-        .map((l) => (l.create && !allowed(l.create.anyOf) ? { ...l, create: undefined } : l));
-      return links.length > 0 ? { ...s, links } : null;
-    }).filter(Boolean) as SideSection[];
-  }, [hasPermission, isSuperAdmin]);
+  return useMemo(
+    () =>
+      visibleSidebarSections((p) => hasPermission(p), isSuperAdmin).map((s) => ({ ...s, icon: ICONS[s.key] || Settings })),
+    [hasPermission, isSuperAdmin]
+  );
 }
 
 /** The link whose address is the longest match for the page, so /bills/pending lights "Money to collect", not "Bills". */

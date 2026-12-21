@@ -33,6 +33,8 @@ export interface Company {
   termsAndConditions: string;
   authorizedSignatoryTitle: string;
   notes?: string | null;
+  /** SAC code of the company's service (e.g. 997319, rent of equipment), shown in the GST report's HSN/SAC summary. */
+  sacCode?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -626,9 +628,13 @@ export type PaymentType =
   | "ADVANCE"
   | "SECURITY_DEPOSIT"
   | "DEPOSIT_REFUND"
-  | "DAMAGE_SETTLEMENT";
+  | "DAMAGE_SETTLEMENT"
+  /** Money given back to a customer who paid more than the bill (credit note / refund). Money goes out. */
+  | "REFUND"
+  /** Tax a company customer cut from its payment. Settles the bill like a payment, but no money comes in. */
+  | "TDS";
 
-export type PaymentMethod = "CASH" | "UPI" | "BANK_TRANSFER" | "CHEQUE" | "ONLINE" | "CARD" | "OTHER";
+export type PaymentMethod = "CASH" | "UPI" | "BANK_TRANSFER" | "CHEQUE" | "ONLINE" | "CARD" | "OTHER" | "TDS";
 
 export interface Payment {
   id: string;

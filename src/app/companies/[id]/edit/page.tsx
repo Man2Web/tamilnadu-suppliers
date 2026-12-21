@@ -18,6 +18,7 @@ import {
 import { Company, GstType } from "@/lib/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { isGstRegistered } from "@/lib/calculations/financial";
+import { sacCodeProblem } from "@/lib/books/sacCode";
 
 export default function EditCompanyPage({
   params,
@@ -68,6 +69,11 @@ export default function EditCompanyPage({
     }
     if (isGstRegistered(company.gstType) && !company.gstin) {
       setError("Type the company's GSTIN (a GST registered company needs one).");
+      return;
+    }
+    const sacProblem = sacCodeProblem(company.sacCode);
+    if (sacProblem) {
+      setError(sacProblem);
       return;
     }
     const typedNext = nextBillNumber.trim();
@@ -257,6 +263,23 @@ export default function EditCompanyPage({
                 onChange={(e) => handleChange("pan", e.target.value.toUpperCase())}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono uppercase text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1" htmlFor="company-sac">
+                SAC code (for the GST report)
+              </label>
+              <input
+                id="company-sac"
+                type="text"
+                inputMode="numeric"
+                maxLength={8}
+                value={company.sacCode || ""}
+                onChange={(e) => handleChange("sacCode", e.target.value.replace(/\D/g, ""))}
+                placeholder="e.g. 997319"
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+              <p className="mt-1 text-slate-500">The code for your rental service. Ask your CA if you are not sure.</p>
             </div>
 
             <div>

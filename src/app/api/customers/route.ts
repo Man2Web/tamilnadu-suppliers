@@ -3,6 +3,7 @@ import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { checkCustomerFields } from "@/lib/utils/customerFields";
 
 export async function GET(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.customerRead]);
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
     customers = customers.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
-        c.mobile.includes(q) ||
+        (c.mobile || "").includes(q) ||
         (c.email && c.email.toLowerCase().includes(q)) ||
         (c.gstin && c.gstin.toLowerCase().includes(q)) ||
         (c.branches && c.branches.some((b) => b.branchName.toLowerCase().includes(q)))
@@ -52,11 +53,11 @@ export async function POST(req: Request) {
   if (denied) return denied;
   try {
     const body = await req.json();
-    if (!String(body.name || "").trim() || !String(body.mobile || "").trim()) {
-      return NextResponse.json({ error: "Type the customer name and phone." }, { status: 400 });
-    }
+    // Only the name is needed; a phone, WhatsApp number, GST no. or email that is typed must be right
+    const checked = checkCustomerFields(body && typeof body === "object" ? body : {});
+    if ("error" in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
     // A phone already saved for another customer is refused here ("This phone number is already saved for ...")
-    const customer = await store.createCustomer({ ...body, name: String(body.name).trim(), mobile: String(body.mobile).trim() });
+    const customer = await store.createCustomer(checked.fields);
     return NextResponse.json(customer, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

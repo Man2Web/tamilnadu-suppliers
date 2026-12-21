@@ -32,6 +32,7 @@ export async function POST(
       paymentDate: body.paymentDate,
       referenceNumber: body.referenceNumber,
       notes: body.notes,
+      tdsAmount: body.tdsAmount,
       billId: id,
       companyId: bill.companyId,
       customerId: bill.customerId,

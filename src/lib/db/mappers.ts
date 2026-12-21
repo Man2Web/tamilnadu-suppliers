@@ -55,6 +55,7 @@ export function mapCompanyFromRow(row: any): Company {
     termsAndConditions: row.terms_and_conditions || "",
     authorizedSignatoryTitle: row.authorized_signatory_title || "Authorised Signatory",
     notes: row.notes,
+    sacCode: row.sac_code || null,
     isActive: row.is_active !== false,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -98,6 +99,7 @@ export function mapCompanyToRow(company: Partial<Company>): Record<string, any> 
   if (company.termsAndConditions !== undefined) row.terms_and_conditions = company.termsAndConditions;
   if (company.authorizedSignatoryTitle !== undefined) row.authorized_signatory_title = company.authorizedSignatoryTitle;
   if (company.notes !== undefined) row.notes = company.notes;
+  if (company.sacCode !== undefined) row.sac_code = String(company.sacCode ?? "").replace(/\s+/g, "") || null;
   if (company.isActive !== undefined) row.is_active = company.isActive;
   if (company.createdAt !== undefined) row.created_at = company.createdAt;
   if (company.updatedAt !== undefined) row.updated_at = company.updatedAt;
@@ -784,7 +786,7 @@ export function mapPaymentToRow(payment: Partial<Payment>): Record<string, any> 
   if (payment.customerName !== undefined) row.customer_name = payment.customerName;
   if (payment.paymentType) {
     const t = String(payment.paymentType).toUpperCase();
-    if (["RENTAL_PAYMENT", "ADVANCE", "SECURITY_DEPOSIT", "DEPOSIT_REFUND", "DAMAGE_SETTLEMENT"].includes(t)) {
+    if (["RENTAL_PAYMENT", "ADVANCE", "SECURITY_DEPOSIT", "DEPOSIT_REFUND", "DAMAGE_SETTLEMENT", "REFUND", "TDS"].includes(t)) {
       row.payment_type = t;
     } else if (t === "PAYMENT" || t === "PARTIAL_PAYMENT") {
       row.payment_type = "RENTAL_PAYMENT";
@@ -808,6 +810,8 @@ export function mapPaymentToRow(payment: Partial<Payment>): Record<string, any> 
       row.payment_method = "ONLINE";
     } else if (m === "CASH") {
       row.payment_method = "CASH";
+    } else if (m === "TDS") {
+      row.payment_method = "TDS";
     } else {
       row.payment_method = "BANK_TRANSFER";
     }

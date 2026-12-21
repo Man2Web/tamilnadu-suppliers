@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { formatNumberDisplay } from "../../src/components/ui/NumberInput";
-import { APP_SHORTCUTS } from "../../src/components/layout/useGlobalShortcuts";
+import { DEFAULT_SHORTCUTS, checkShortcuts } from "../../src/lib/shortcuts";
 import { round2 } from "../../src/lib/calculations/financial";
 
 describe("amount display formatting and shortcut routes", () => {
@@ -25,10 +25,15 @@ describe("amount display formatting and shortcut routes", () => {
     assert.equal(round2(1.005), 1.01);
   });
 
-  it("shortcuts point at the real routes with the permissions those pages use", () => {
+  it("standard shortcuts point at the real routes, and a saved list is checked", () => {
     assert.deepEqual(
-      APP_SHORTCUTS.map((s) => [s.key, s.href, s.permission]),
-      [["b", "/bills/create", "bills:create"], ["q", "/quotations/create", "quotations:create"], ["c", "/customers", "customers:view"]]
+      DEFAULT_SHORTCUTS.map((s) => [s.key, s.href]),
+      [["q", "/quotations/create"], ["b", "/bills/create"], ["c", "/customers"]]
     );
+    const allowed = ["/quotations/create", "/bills/create", "/customers", "/reports/gst"];
+    assert.equal(checkShortcuts([{ key: "g", href: "/reports/gst" }], allowed).ok, true);
+    assert.equal(checkShortcuts([{ key: "p", href: "/reports/gst" }], allowed).ok, false); // Print
+    assert.equal(checkShortcuts([{ key: "g", href: "/admin/users" }], allowed).ok, false); // not in this menu
+    assert.equal(checkShortcuts([{ key: "g", href: "/customers" }, { key: "g", href: "/bills/create" }], allowed).ok, false); // twice
   });
 });

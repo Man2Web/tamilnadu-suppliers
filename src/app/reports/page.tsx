@@ -6,6 +6,8 @@ import { BarChart3 } from "lucide-react";
 import type { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { depositsHeldOn, financialYearOf, isLiveBill, moneyToCollect, todayInIndia } from "@/lib/books/dashboard";
+import { useAuth } from "@/lib/auth/AuthContext";
+import { ReportsHub } from "@/components/reports/ReportParts";
 
 // ============================================================================
 // Bills report: every bill raised (not drafts, not cancelled) with its total
@@ -18,6 +20,8 @@ const dateLabel = (d?: string | null) =>
   d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
 
 export default function ReportsPage() {
+  // The money reports (GST, profit and loss, balance sheet, TDS) are for the owner and admins only.
+  const { isAdmin } = useAuth();
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [period, setPeriod] = useState<Period>("year");
@@ -60,6 +64,7 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
+      {isAdmin && <ReportsHub />}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">

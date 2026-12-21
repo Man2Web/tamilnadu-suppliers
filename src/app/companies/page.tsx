@@ -262,6 +262,16 @@ export default function CompaniesPage() {
                     <span className="font-mono text-slate-900 font-semibold">{c.gstin || "Not specified"}</span>
                   </div>
                 )}
+                {isGstRegistered(c.gstType) && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500 font-medium">SAC code:</span>
+                    {c.sacCode ? (
+                      <span className="font-mono text-slate-900 font-semibold">{c.sacCode}</span>
+                    ) : (
+                      <span className="text-amber-700">Not added (needed for the GST report)</span>
+                    )}
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-slate-500 font-medium">State / Code:</span>
                   <span className="text-slate-900">{c.state} ({c.stateCode})</span>

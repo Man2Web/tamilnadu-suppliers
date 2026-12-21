@@ -2,10 +2,14 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CreditCard, IndianRupee, Loader2, Search, Users } from "lucide-react";
-import type { Bill } from "@/lib/types";
+import { BellRing, CreditCard, FileText, IndianRupee, Loader2, Search, Users } from "lucide-react";
+import type { Bill, Company } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { billReminderText, dateText, whatsAppLink } from "@/lib/books/statement";
+
+/** India date (YYYY-MM-DD) of a saved time. */
+const indiaDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(iso));
 
 /** Whole days from date a to date b (both YYYY-MM-DD). */
 function daysBetween(a: string, b: string): number {
@@ -27,6 +31,8 @@ interface CustomerGroup {
 export default function PendingBillsPage() {
   const { isSuperAdmin, hasPermission } = useAuth();
   const canRecordPayment = isSuperAdmin || hasPermission("payments:record");
+  const canRemind = isSuperAdmin || hasPermission("payments:record") || hasPermission("bills:view");
+  const canSeeStatement = isSuperAdmin || (hasPermission("customers:view") && hasPermission("bills:view"));
   const [today] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()));
   const [bills, setBills] = useState<Bill[] | null>(null);
   // Goods are back (or the bill is finished) but the security deposit is still with the shop
@@ -34,6 +40,10 @@ export default function PendingBillsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [byCustomer, setByCustomer] = useState(false);
+  // Payment reminders: billId -> last time a reminder was sent on WhatsApp
+  const [reminders, setReminders] = useState<Record<string, string>>({});
+  const [reminderError, setReminderError] = useState<Record<string, string>>({});
+  const [companies, setCompanies] = useState<Company[]>([]);
 
   useEffect(() => {
     let ignore = false;
@@ -59,6 +69,72 @@ export default function PendingBillsPage() {
       ignore = true;
     };
   }, []);
+
+  // Company name and phone for the reminder text, when a bill has no company details saved on it
+  useEffect(() => {
+    let ignore = false;
+    fetch("/api/companies", { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => !ignore && Array.isArray(data) && setCompanies(data))
+      .catch(() => undefined);
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  // When each bill was last reminded: one request per 100 bills, not one per row
+  useEffect(() => {
+    if (!bills || bills.length === 0 || !canRemind) return;
+    let ignore = false;
+    const ids = bills.map((b) => b.id);
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    Promise.all(
+      chunks.map((chunk) =>
+        fetch(`/api/bills/reminders?ids=${encodeURIComponent(chunk.join(","))}`, { credentials: "include", cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => (data?.reminders || {}) as Record<string, string>)
+          .catch(() => ({}) as Record<string, string>)
+      )
+    ).then((parts) => {
+      if (!ignore) setReminders(Object.assign({}, ...parts));
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [bills, canRemind]);
+
+  const reminderLinkFor = (b: Bill): string | null => {
+    const company = companies.find((c) => c.id === b.companyId);
+    return whatsAppLink(
+      billReminderText({
+        customerName: b.customerName,
+        balance: Number(b.balanceDue || 0),
+        billNumber: b.billNumber,
+        billDate: b.billDate,
+        companyName: b.companySnapshot?.name || company?.name,
+        companyPhone: b.companySnapshot?.phone || company?.phone,
+      }),
+      b.customerPhone
+    );
+  };
+
+  // WhatsApp opens from the link itself; this saves the reminder in the bill history
+  const saveReminder = async (billId: string) => {
+    setReminderError((prev) => {
+      const next = { ...prev };
+      delete next[billId];
+      return next;
+    });
+    try {
+      const res = await fetch(`/api/bills/${encodeURIComponent(billId)}/reminder`, { method: "POST", credentials: "include", keepalive: true });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "The reminder was not saved.");
+      setReminders((prev) => ({ ...prev, [billId]: data.remindedAt || new Date().toISOString() }));
+    } catch (e) {
+      setReminderError((prev) => ({ ...prev, [billId]: e instanceof Error ? e.message : "The reminder was not saved." }));
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -178,6 +254,14 @@ export default function PendingBillsPage() {
                     <tr key={g.key} className="hover:bg-slate-50/60 align-top">
                       <td className="py-2 px-3">
                         <div className="font-semibold text-slate-800">{g.name}</div>
+                        {canSeeStatement && g.bills[0]?.customerId && (
+                          <Link
+                            href={`/customers/${g.bills[0].customerId}/statement`}
+                            className="inline-flex items-center gap-1 text-2xs font-semibold text-blue-700 hover:underline"
+                          >
+                            <FileText className="w-3 h-3" /> Statement
+                          </Link>
+                        )}
                         <div className="flex flex-wrap gap-1 mt-1">
                           {g.bills.map((b) => (
                             <Link key={b.id} href={`/bills/${b.id}`} className="font-mono text-2xs px-1.5 py-0.5 rounded border border-slate-200 text-indigo-700 hover:bg-indigo-50">
@@ -233,15 +317,45 @@ export default function PendingBillsPage() {
                       <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
                       <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0) + Number(b.advancePaid || 0))}</td>
                       <td className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{formatINR(Number(b.balanceDue || 0))}</td>
-                      <td className="py-2 px-3 text-right whitespace-nowrap">
-                        {canRecordPayment && (
-                          <Link
-                            href={`/bills/${b.id}#payments`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                          >
-                            <CreditCard className="w-3.5 h-3.5" /> Take payment
-                          </Link>
+                      <td className="py-2 px-3 text-right whitespace-nowrap align-top">
+                        <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          {canRemind &&
+                            (() => {
+                              const link = reminderLinkFor(b);
+                              return link ? (
+                                <a
+                                  href={link}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => saveReminder(b.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-semibold"
+                                >
+                                  <BellRing className="w-3.5 h-3.5" /> Remind on WhatsApp
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  title="Add the customer's phone number on the bill to send a reminder"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-500 font-semibold cursor-not-allowed"
+                                >
+                                  <BellRing className="w-3.5 h-3.5" /> No phone number
+                                </button>
+                              );
+                            })()}
+                          {canRecordPayment && (
+                            <Link
+                              href={`/bills/${b.id}#payments`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" /> Take payment
+                            </Link>
+                          )}
+                        </div>
+                        {canRemind && reminders[b.id] && (
+                          <div className="mt-1 text-2xs text-slate-500">Reminded on {dateText(indiaDay(reminders[b.id]))}</div>
                         )}
+                        {reminderError[b.id] && <div className="mt-1 text-2xs text-rose-700 whitespace-normal">{reminderError[b.id]}</div>}
                       </td>
                     </tr>
                   );

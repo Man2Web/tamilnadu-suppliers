@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneDigits } from "@/lib/utils/phone";
 import React, { useEffect, useMemo, useState } from "react";
 import NumberInput from "@/components/ui/NumberInput";
 import AddItemDialog from "@/components/ui/AddItemDialog";
@@ -358,8 +359,13 @@ export default function CreateBillPage() {
       return;
     }
 
-    if (!customerName.trim() || !customerPhone.trim()) {
-      setFormError("Type the customer name and phone number.");
+    if (!customerName.trim()) {
+      setFormError("Type the customer name.");
+      return;
+    }
+    // The phone can be left empty, but a typed phone must be a real 10-digit number
+    if (customerPhone.trim() && phoneDigits(customerPhone).length !== 10) {
+      setFormError("Type a 10-digit phone number, or leave the phone empty.");
       return;
     }
 
@@ -511,7 +517,7 @@ export default function CreateBillPage() {
               )}
             </div>
             <div>
-              <label className={labelCls} htmlFor="bill-phone">Phone</label>
+              <label className={labelCls} htmlFor="bill-phone">Phone (optional)</label>
               <input
                 id="bill-phone"
                 type="tel"
@@ -520,7 +526,6 @@ export default function CreateBillPage() {
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="10-digit mobile"
                 className={`${fieldCls} tabular-nums`}
-                required
               />
             </div>
             <div>

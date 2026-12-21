@@ -7,6 +7,7 @@ import { friendlyApiError } from "@/lib/db/friendlyError";
  * "Edit bill" on the bill page: the full list of item lines after the change, plus the charges and discount.
  * Each line is { id } for a line already on the bill (with its new quantity and rate), or { productId } for a new item.
  * Lines left out are removed. The server works the totals out again and refuses anything unsafe.
+ * companyId (optional) moves the bill to another company: its GST and its bill number follow that company.
  * A finished bill can be edited by the owner or admin only.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -39,7 +40,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         }
       : undefined;
     const allowFinished = actor.role === "SUPER_ADMIN" || actor.role === "ADMIN";
-    const bill = await store.changeBillItems(id, { lines, charges, allowFinished }, actor);
+    const companyId = typeof body?.companyId === "string" && body.companyId ? body.companyId : undefined;
+    const bill = await store.changeBillItems(id, { lines, charges, companyId, allowFinished }, actor);
     return NextResponse.json({ success: true, bill });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

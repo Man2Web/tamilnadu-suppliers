@@ -18,7 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { shortcutHint } from "@/components/layout/useGlobalShortcuts";
+import { useMyShortcuts } from "@/components/layout/useMyShortcuts";
 import BooksHome from "@/components/books/BooksHome";
 
 // ============================================================================
@@ -147,6 +147,8 @@ function AccessDeniedNotice() {
 export default function HomePage() {
   const router = useRouter();
   const { hasPermission, hasAnyPermission, loading, isAdmin } = useAuth();
+  // This person's own keys (Settings -> Shortcuts)
+  const { hint } = useMyShortcuts();
   const [query, setQuery] = useState("");
   const [deliveries, setDeliveries] = useState<DeliveryRow[] | null>(null);
 
@@ -192,7 +194,7 @@ export default function HomePage() {
       hint: "Customer books items for a function",
       href: "/quotations/create",
       icon: ClipboardPlus,
-      keys: shortcutHint("q"),
+      keys: hint("/quotations/create") || undefined,
     },
     can(["bills:create"]) && {
       step: 2,
@@ -200,7 +202,7 @@ export default function HomePage() {
       hint: "Goods are going out to the customer",
       href: "/bills/create",
       icon: FilePlus2,
-      keys: shortcutHint("b"),
+      keys: hint("/bills/create") || undefined,
     },
     can(BILL_VIEW) && {
       step: 3,

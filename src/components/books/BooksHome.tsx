@@ -33,6 +33,7 @@ const PAYMENT_TYPE: Record<string, string> = {
   SECURITY_DEPOSIT: "Deposit",
   DEPOSIT_REFUND: "Deposit returned",
   DAMAGE_SETTLEMENT: "Damage",
+  REFUND: "Money given back",
 };
 const PAYMENT_METHOD: Record<string, string> = {
   CASH: "Cash",
@@ -441,7 +442,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
           ) : (
             <ul className="mt-3">
               {data.recentPayments.map((p) => {
-                const out = p.type === "DEPOSIT_REFUND";
+                const out = p.type === "DEPOSIT_REFUND" || p.type === "REFUND";
                 const row = (
                   <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
