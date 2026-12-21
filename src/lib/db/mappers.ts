@@ -469,6 +469,8 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
     customerPhone: row.customer_phone,
     customerAddress: row.customer_address,
     customerGstin: row.customer_gstin,
+    shipToName: row.ship_to_name ?? null,
+    shipToAddress: row.ship_to_address ?? null,
     billDate: row.bill_date,
     supplyDate: row.supply_date,
     placeOfSupply: row.place_of_supply,
@@ -654,6 +656,8 @@ export function mapBillToRow(bill: Partial<Bill>): Record<string, any> {
   if (bill.customerPhone !== undefined) row.customer_phone = bill.customerPhone;
   if (bill.customerAddress !== undefined) row.customer_address = bill.customerAddress;
   if (bill.customerGstin !== undefined) row.customer_gstin = bill.customerGstin || null;
+  if (bill.shipToName !== undefined) row.ship_to_name = bill.shipToName || null;
+  if (bill.shipToAddress !== undefined) row.ship_to_address = bill.shipToAddress || null;
   if (bill.billDate !== undefined) row.bill_date = bill.billDate;
   if (bill.supplyDate !== undefined) row.supply_date = bill.supplyDate;
   if (bill.placeOfSupply !== undefined) row.place_of_supply = bill.placeOfSupply;

@@ -408,6 +408,9 @@ export interface Bill {
   customerPhone: string;
   customerAddress: string;
   customerGstin?: string | null;
+  /** "Shipped to" when the goods go to another name or address; empty = same as Billed to */
+  shipToName?: string | null;
+  shipToAddress?: string | null;
   deliveryLocation?: string | null;
   eventName?: string | null;
   deliveryDate?: string | null;

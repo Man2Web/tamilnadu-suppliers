@@ -64,6 +64,10 @@ export default function CreateBillPage() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerGstin, setCustomerGstin] = useState("");
+  // Shipped to, only when the goods go to another name or address than the customer
+  const [shipElsewhere, setShipElsewhere] = useState(false);
+  const [shipToName, setShipToName] = useState("");
+  const [shipToAddress, setShipToAddress] = useState("");
 
   // Place of supply = where the goods are delivered (hall / venue / address); printed on the bill.
   const [placeOfSupply, setPlaceOfSupply] = useState("");
@@ -437,6 +441,8 @@ export default function CreateBillPage() {
         customerPhone: customerPhone.trim(),
         customerAddress: customerAddress.trim(),
         customerGstin: isGstRegistered(selectedCompany?.gstType) ? customerGstin.trim() || null : null,
+        shipToName: shipElsewhere ? shipToName.trim() : "",
+        shipToAddress: shipElsewhere ? shipToAddress.trim() : "",
         deliveryLocation: placeOfSupply.trim() || null,
         eventName: eventName.trim() || null,
         deliveryDate: deliveryDate || rentalStartDate || null,
@@ -484,7 +490,7 @@ export default function CreateBillPage() {
   const isGst = isGstRegistered(selectedCompany?.gstType);
   const productCount = lines.filter((l) => l.entryType === "product").length;
   const extrasFilled =
-    !!customerAddress || !!customerGstin || !!eventName || billDate !== rentalStartDate;
+    !!customerAddress || !!customerGstin || !!eventName || billDate !== rentalStartDate || shipElsewhere;
   // Each item can say where it is placed and have its own note; shown when ticked or when one is filled
   const lineExtrasFilled = lines.some((l) => l.entryType === "product" && (!!l.deliveryLocation?.trim() || !!l.notes?.trim()));
   const [lineExtrasOn, setLineExtrasOn] = useState(false);
@@ -859,7 +865,7 @@ export default function CreateBillPage() {
           <summary className="cursor-pointer list-none flex items-center justify-between gap-3 px-5 py-4">
             <span>
               <span className="block text-lg font-semibold text-slate-900">More details</span>
-              <span className="block text-sm text-slate-500">Function name, address, GST no., bill date</span>
+              <span className="block text-sm text-slate-500">Function name, address, GST no., bill date, shipped to</span>
             </span>
             <ChevronRight className="w-5 h-5 text-slate-400 transition-transform group-open:rotate-90" />
           </summary>
@@ -881,6 +887,24 @@ export default function CreateBillPage() {
                 <label className={labelCls} htmlFor="bill-gstin">Customer GST no. {optional}</label>
                 <input id="bill-gstin" type="text" value={customerGstin} onChange={(e) => setCustomerGstin(e.target.value)} className={`${fieldCls} font-mono uppercase`} />
               </div>
+            )}
+            <div className="sm:col-span-2 lg:col-span-3 pt-2 border-t border-slate-100">
+              <label className="inline-flex items-center gap-2 text-base text-slate-800 cursor-pointer">
+                <input type="checkbox" className="w-5 h-5 accent-blue-700" checked={shipElsewhere} onChange={(e) => setShipElsewhere(e.target.checked)} />
+                Shipped to a different name or address
+              </label>
+            </div>
+            {shipElsewhere && (
+              <>
+                <div>
+                  <label className={labelCls} htmlFor="bill-ship-name">Shipped to name</label>
+                  <input id="bill-ship-name" type="text" value={shipToName} onChange={(e) => setShipToName(e.target.value)} placeholder="e.g. VIT University" className={fieldCls} />
+                </div>
+                <div className="sm:col-span-1 lg:col-span-2">
+                  <label className={labelCls} htmlFor="bill-ship-addr">Shipped to address</label>
+                  <input id="bill-ship-addr" type="text" value={shipToAddress} onChange={(e) => setShipToAddress(e.target.value)} className={fieldCls} />
+                </div>
+              </>
             )}
           </div>
         </details>

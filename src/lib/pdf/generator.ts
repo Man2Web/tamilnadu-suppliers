@@ -579,12 +579,17 @@ export function generateBillPDF(bill: Bill): jsPDF {
   doc.line(pageWidth / 2, curY, pageWidth / 2, curY + custHeight);
   doc.setFont("helvetica", "bold");
   doc.text("Shipped to :", midX, curY + 4.5);
-  doc.text((bill.customerName || "Customer").toUpperCase(), midX, curY + 9);
+  // Shipped to: its own name and address when typed on the bill, otherwise the Billed to customer
+  doc.text(pdfText(bill.shipToName || bill.customerName || "Customer").toUpperCase(), midX, curY + 9);
   doc.setFont("helvetica", "normal");
   // A section saved without its own address holds the placeholder "Tamil Nadu": that is not an address
   const branchAddress = String(bill.branches?.[0]?.deliveryAddress || "").trim();
   let deliveryAddress =
-    (textKey(branchAddress) === "tamil nadu" ? "" : branchAddress) || bill.customerAddress || bill.placeOfSupply || "";
+    pdfText(String(bill.shipToAddress || "").trim()) ||
+    (textKey(branchAddress) === "tamil nadu" ? "" : branchAddress) ||
+    bill.customerAddress ||
+    bill.placeOfSupply ||
+    "";
   if (bill.deliveryLocation && bill.deliveryLocation !== bill.placeOfSupply) {
     deliveryAddress = [`Dept / Loc: ${bill.deliveryLocation}`, deliveryAddress].filter(Boolean).join("\n");
   }

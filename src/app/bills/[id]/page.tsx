@@ -48,6 +48,7 @@ import type { EwayBill } from "@/lib/types/modules";
 import BillStepBar, { getBillStepIndex } from "@/components/bill/BillStepBar";
 import NextStepCard from "@/components/bill/NextStepCard";
 import EditBillDialog from "@/components/bill/EditBillDialog";
+import BillPartiesDialog from "@/components/bill/BillPartiesDialog";
 import { invoiceStage, invoiceStageInfo } from "@/lib/books/invoiceStatus";
 
 const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -322,6 +323,8 @@ export default function BillWorkspacePage({
 
   // "Edit bill" box (items, rates, charges and discount; a finished bill too, for the owner or admin)
   const [showChangeItems, setShowChangeItems] = useState(false);
+  // "Billed to" and "Shipped to" dialog
+  const [showParties, setShowParties] = useState(false);
 
   // Section briefly outlined after the "Next step" button scrolls to it
   const [flashSection, setFlashSection] = useState<string | null>(null);
@@ -570,6 +573,9 @@ export default function BillWorkspacePage({
   const importedOldBill = isImportedBill(bill);
   // Edit bill: items, rates, charges and discount. A finished bill only by the owner or admin (the server checks the same,
   // keeps pieces already sent, and never lets the total drop below money already paid)
+  // Billed to / Shipped to: like Edit bill, a finished bill only by the owner or admin
+  const canChangeParties =
+    !isCancelled && (bill.status === "CLOSED" ? isSuperAdmin || isAdmin : isSuperAdmin || hasPermission("bills:amend"));
   const canEditBill =
     !isCancelled &&
     !importedOldBill &&
@@ -1648,15 +1654,33 @@ export default function BillWorkspacePage({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 text-sm">
           {/* Customer */}
           <div className="p-4 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-            <div className="text-xs font-medium text-slate-500">Customer</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-medium text-slate-500">Billed to</div>
+              {canChangeParties && (
+                <button type="button" onClick={() => setShowParties(true)} className="text-sm font-medium text-blue-700 hover:underline">
+                  Change
+                </button>
+              )}
+            </div>
             <div className="text-base font-semibold text-slate-900">{bill.customerName}</div>
             {bill.customerPhone && (
               <div className="text-slate-700">
                 Phone: <span className="font-medium text-slate-900">{bill.customerPhone}</span>
               </div>
             )}
-            {bill.customerAddress && <div className="text-slate-600">{bill.customerAddress}</div>}
+            {bill.customerAddress && <div className="text-slate-600 whitespace-pre-line">{bill.customerAddress}</div>}
             {bill.customerGstin && <div className="text-xs text-slate-600 font-mono">GSTIN: {bill.customerGstin}</div>}
+            <div className="pt-2 mt-2 border-t border-slate-200">
+              <div className="text-xs font-medium text-slate-500">Shipped to</div>
+              {bill.shipToName || bill.shipToAddress ? (
+                <>
+                  {bill.shipToName && <div className="font-medium text-slate-900">{bill.shipToName}</div>}
+                  {bill.shipToAddress && <div className="text-slate-600 whitespace-pre-line">{bill.shipToAddress}</div>}
+                </>
+              ) : (
+                <div className="text-slate-600">Same as Billed to</div>
+              )}
+            </div>
             {bill.customerId && (isSuperAdmin || (hasPermission("customers:view") && hasPermission("bills:view"))) && (
               <Link
                 href={`/customers/${bill.customerId}/statement`}
@@ -1775,6 +1799,20 @@ export default function BillWorkspacePage({
           </div>
         )}
       </section>
+
+      {showParties && (
+        <BillPartiesDialog
+          bill={bill}
+          onClose={() => setShowParties(false)}
+          onSaved={async () => {
+            setShowParties(false);
+            setHistoryRefreshKey((k) => k + 1);
+            setActionError(null);
+            setActionSuccess("Billed to / Shipped to saved. The bill prints the new details.");
+            await fetchBill();
+          }}
+        />
+      )}
 
       {showChangeItems && (
         <EditBillDialog

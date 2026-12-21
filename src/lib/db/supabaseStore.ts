@@ -2380,6 +2380,8 @@ export class SupabaseStore {
       customerPhone: String(data.customerPhone || "").trim(), // the column needs a value; empty when no phone
       customerAddress: data.customerAddress || "",
       customerGstin: data.customerGstin || null,
+      shipToName: String(data.shipToName || "").trim().slice(0, 120) || null,
+      shipToAddress: String(data.shipToAddress || "").trim().slice(0, 500) || null,
       billDate: data.billDate || indiaToday(),
       financialYearId: activeFinancialYear?.id || null,
       supplyDate: data.supplyDate || rentalStartDate,
@@ -4940,6 +4942,66 @@ export class SupabaseStore {
     }
 
     return mapPaymentFromRow(inserted);
+  }
+
+  /**
+   * Change "Billed to" (name, phone, address, GST no.) and "Shipped to" (name, address) on one bill.
+   * Only this bill changes, not the customer's saved details. A finished bill: owner or admin only.
+   */
+  async changeBillParties(
+    billId: string,
+    input: { customerName?: string; customerPhone?: string; customerAddress?: string; customerGstin?: string; shipToName?: string; shipToAddress?: string; allowFinished?: boolean },
+    actor?: any
+  ): Promise<Bill> {
+    const bill = await this.getBill(billId);
+    if (!bill) throw new Error("Bill not found.");
+    if (bill.status === "CANCELLED") throw new Error("A cancelled bill cannot be changed.");
+    if (bill.status === "CLOSED" && !input.allowFinished) throw new Error("Only the owner or admin can change a finished bill.");
+
+    const txt = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+    const multi = (v: unknown, max: number) => String(v ?? "").replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).join("\n").slice(0, max);
+    const name = txt(input.customerName, 120);
+    if (!name) throw new Error("Type the Billed to name.");
+    const phone = String(input.customerPhone ?? "").replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+    if (phone && phone.length !== 10) throw new Error("Type a 10-digit phone number, or leave it empty.");
+    const address = multi(input.customerAddress, 500);
+    const gstin = txt(input.customerGstin, 20).toUpperCase().replace(/\s+/g, "");
+    if (gstin && gstin !== String(bill.customerGstin || "").toUpperCase()) {
+      const check = checkGstin(gstin);
+      if (!check.isValid) throw new Error(`GST no. ${gstin}: ${check.problem || "this is not a valid GST number."} Check it, or leave it empty.`);
+    }
+    const shipName = txt(input.shipToName, 120);
+    const shipAddress = multi(input.shipToAddress, 500);
+
+    const changes: string[] = [];
+    const note = (label: string, before: unknown, after: string) => {
+      const b = String(before ?? "").trim();
+      if (b !== after) changes.push(`${label} ${b || "empty"} → ${after || "empty"}`);
+    };
+    note("Billed to name", bill.customerName, name);
+    note("phone", bill.customerPhone, phone);
+    note("address", bill.customerAddress, address);
+    note("GST no.", bill.customerGstin, gstin);
+    note("Shipped to name", bill.shipToName, shipName);
+    note("Shipped to address", bill.shipToAddress, shipAddress);
+    if (changes.length === 0) return bill;
+
+    const updated = await this.updateBill(
+      billId,
+      { customerName: name, customerPhone: phone, customerAddress: address, customerGstin: gstin || null, shipToName: shipName || null, shipToAddress: shipAddress || null } as any,
+      actor
+    );
+    await this.recordAuditLog({
+      entityType: "BILL",
+      entityId: bill.id,
+      entityNumber: bill.billNumber,
+      customerName: name,
+      action: "BILL_PARTIES_CHANGED",
+      actionLabel: "Billed to / Shipped to changed",
+      actor,
+      details: { summary: `Bill #${bill.billNumber}: ${changes.join("; ")}`, changes },
+    });
+    return updated;
   }
 
   /** The bill made from a quotation and not cancelled, if any (one small query, not the full bill list). */
