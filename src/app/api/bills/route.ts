@@ -30,6 +30,10 @@ export async function GET(req: Request) {
     }
   }
   if (companyId) {
+    // A wrong company never shows an empty list as if it had no bills.
+    if (!(await store.getCompanies()).some((c) => c.id === companyId)) {
+      return NextResponse.json({ error: "That company was not found. Choose the company again." }, { status: 400 });
+    }
     bills = bills.filter((b) => b.companyId === companyId);
   }
 

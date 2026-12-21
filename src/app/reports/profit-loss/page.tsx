@@ -1,15 +1,27 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import type { ProfitLoss } from "@/lib/books/reports";
 import { financialYearOf, todayInIndia } from "@/lib/books/dashboard";
 import { OwnerOnly, fieldCls, secondaryBtn } from "@/components/books/ui";
-import { Card, MoneyRow, Notice, ReportsHub, money, useReport } from "@/components/reports/ReportParts";
+import {
+  Card,
+  CompanyPicker,
+  MoneyRow,
+  Notice,
+  ReportsHub,
+  money,
+  reportTitle,
+  useReport,
+  useReportCompany,
+} from "@/components/reports/ReportParts";
 
 // ============================================================================
 // Profit and loss: money earned (before GST) minus money spent, for a
-// financial year or one month. GST is not income and not spending.
+// financial year or one month, for all companies or one. GST is not income
+// and not spending. One company: its bills, and the expenses and purchases
+// saved for it.
 // ============================================================================
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -42,10 +54,12 @@ function ProfitLossScreen() {
   const today = todayInIndia();
   const options = useMemo(() => periodOptions(today), [today]);
   const [choice, setChoice] = useState("fy:current");
+  const { companyId, setCompanyId, companies, apiParam } = useReportCompany();
   const [kind, value] = choice.split(":");
-  const url = kind === "month" ? `/api/reports/profit-loss?month=${value}` : `/api/reports/profit-loss?fy=${value}`;
+  const url = `/api/reports/profit-loss?${kind === "month" ? `month=${value}` : `fy=${value}`}${apiParam}`;
   const { data, error, loading } = useReport<ProfitLoss>(url);
   const loss = !!data && data.profit < 0;
+  const manyCompanies = (companies?.length || 0) > 1;
 
   return (
     <div className="max-w-[1100px] mx-auto flex flex-col gap-6">
@@ -53,10 +67,13 @@ function ProfitLossScreen() {
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Profit and loss</h1>
-          <p className="mt-1 text-base text-slate-500">{data ? data.period.label : "Money earned minus money spent"}</p>
+          <h1 className="text-2xl font-semibold text-slate-900">{reportTitle("Profit and loss", data?.company)}</h1>
+          <p className="mt-1 text-base text-slate-500">
+            {data ? `${data.period.label}${!data.company && manyCompanies ? " · All companies" : ""}` : "Money earned minus money spent"}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
           <select aria-label="Period" value={choice} onChange={(e) => setChoice(e.target.value)} className={`${fieldCls} w-auto h-10 text-sm`}>
             {options.map((o) => (
               <option key={o.value} value={o.value}>
@@ -87,7 +104,7 @@ function ProfitLossScreen() {
             <Card className="px-5 py-5">
               <p className="text-sm text-slate-500">Money spent</p>
               <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{money(data.spending.total)}</p>
-              <p className="text-sm text-slate-500">Expenses and stock bought</p>
+              <p className="text-sm text-slate-500">Expenses and stock bought{data.company ? ` for ${data.company.name}` : ""}</p>
             </Card>
             <Card className="px-5 py-5">
               <p className="text-sm text-slate-500">{loss ? "Loss" : "Profit"}</p>
@@ -127,6 +144,7 @@ function ProfitLossScreen() {
           <div className="flex flex-col gap-1 text-sm text-slate-600">
             <p>Stock you buy is counted as spending here. Ask your CA if it should be shown as an asset.</p>
             <p>GST on sales ({money(data.gstOnSales)}) is not income: it goes to the government. Security deposits are not income either.</p>
+            {data.company && <p>Only bills of {data.company.name}, and expenses and purchases saved for {data.company.name}, are counted.</p>}
           </div>
         </>
       )}
@@ -137,7 +155,9 @@ function ProfitLossScreen() {
 export default function ProfitLossPage() {
   return (
     <OwnerOnly>
-      <ProfitLossScreen />
+      <Suspense fallback={<p className="py-12 text-center text-base text-slate-500">Loading…</p>}>
+        <ProfitLossScreen />
+      </Suspense>
     </OwnerOnly>
   );
 }

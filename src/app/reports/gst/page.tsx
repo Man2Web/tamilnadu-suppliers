@@ -1,16 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { Download, Printer } from "lucide-react";
 import type { GstAmounts, GstReport } from "@/lib/books/reports";
 import { OwnerOnly, fieldCls, primaryBtn, secondaryBtn } from "@/components/books/ui";
-import { Card, MoneyRow, Notice, ReportsHub, dateLabel, money, tdCls, thCls, useReport } from "@/components/reports/ReportParts";
+import {
+  Card,
+  CompanyPicker,
+  MoneyRow,
+  Notice,
+  ReportsHub,
+  dateLabel,
+  money,
+  reportTitle,
+  tdCls,
+  thCls,
+  useReport,
+  useReportCompany,
+} from "@/components/reports/ReportParts";
 
 // ============================================================================
 // GST report for one month: what to pay the government (GSTR-3B), bills with
 // a customer GSTIN (B2B), bills without (B2C), and the HSN/SAC summary.
 // "Download for CA" gives the same figures as an Excel file.
+// GST is filed per GSTIN, so there is no "All companies" here: the company
+// chosen on the other reports (?companyId=) is used when it is registered for
+// GST, otherwise the first GST company.
 // ============================================================================
 
 const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
@@ -38,10 +54,12 @@ const taxHeads = (
 
 function GstScreen() {
   const [month, setMonth] = useState(thisMonth());
-  const [companyId, setCompanyId] = useState("");
-  const query = `month=${month}${companyId ? `&companyId=${companyId}` : ""}`;
+  const { companyId, setCompanyId, companies, chosen, apiParam } = useReportCompany();
+  const query = `month=${month}${apiParam}`;
   const { data, error, loading } = useReport<GstReport>(`/api/reports/gst?${query}`);
   const s = data?.summary;
+  // The company chosen on the other reports is not registered for GST: say which company is shown instead.
+  const notGst = !!data?.company && !!companyId && data.company.id !== companyId && !!chosen;
 
   return (
     <div className="max-w-[1440px] mx-auto flex flex-col gap-6">
@@ -49,9 +67,9 @@ function GstScreen() {
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">GST report</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">{reportTitle("GST report", data?.company)}</h1>
           <p className="mt-1 text-base text-slate-500">
-            {data?.company ? `${data.company.name} · ${data.company.gstin} · ${data.month.label}` : "Sales and GST for one month, ready for your CA"}
+            {data?.company ? `GSTIN ${data.company.gstin || "not added"} · ${data.month.label}` : "Sales and GST for one month, ready for your CA"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -65,20 +83,13 @@ function GstScreen() {
               className={`${fieldCls} w-auto h-10 text-sm`}
             />
           </label>
-          {data && data.gstCompanies.length > 1 && (
-            <select
-              aria-label="Company"
-              value={data.company?.id || ""}
-              onChange={(e) => setCompanyId(e.target.value)}
-              className={`${fieldCls} w-auto h-10 text-sm`}
-            >
-              {data.gstCompanies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
+          <CompanyPicker
+            companies={companies ? companies.filter((c) => c.gst) : null}
+            value={data?.company?.id || ""}
+            onChange={setCompanyId}
+            allowAll={false}
+            className={`${fieldCls} w-auto h-10 text-sm`}
+          />
           <button type="button" onClick={() => window.print()} className={secondaryBtn} disabled={!data}>
             <Printer className="w-4 h-4" strokeWidth={1.5} />
             Print
@@ -99,6 +110,12 @@ function GstScreen() {
 
       {error && <Notice tone="error">{error}</Notice>}
       {loading && <p className="py-12 text-center text-base text-slate-500">Loading…</p>}
+
+      {notGst && data?.company && (
+        <Notice>
+          {chosen?.name} is not registered for GST, so it has no GST report. Showing {data.company.name}.
+        </Notice>
+      )}
 
       {data && !data.company && (
         <Notice>No company is registered for GST, so there is no GST report. Bills of non-GST companies have no GST.</Notice>
@@ -158,7 +175,7 @@ function GstScreen() {
 
           <div className="flex flex-col gap-1 text-sm text-slate-600">
             <p>GST you pay to the government: save it in Expenses as “GST paid to government”. It is then taken off here.</p>
-            {s.sharedAcrossCompanies && <p>Purchases and expenses are not kept per company, so input credit and GST paid are for all companies together.</p>}
+            {s.sharedAcrossCompanies && <p>Input credit (GST on purchases and expenses) and GST paid are for all companies together.</p>}
             <p>Drafts and cancelled bills are not counted. Extra days rent and late fees count in the month of the bill date.</p>
           </div>
 
@@ -320,7 +337,9 @@ function GstScreen() {
 export default function GstReportPage() {
   return (
     <OwnerOnly>
-      <GstScreen />
+      <Suspense fallback={<p className="py-12 text-center text-base text-slate-500">Loading…</p>}>
+        <GstScreen />
+      </Suspense>
     </OwnerOnly>
   );
 }

@@ -1,5 +1,6 @@
-// GST report for one month and one GST company: B2B bills, B2C totals, HSN/SAC
-// summary and a GSTR-3B summary. ?format=xlsx downloads it as Excel for the CA.
+// GST report for one month and one GST company (?companyId=; a company that is not
+// registered for GST, or none, shows the first GST company): B2B bills, B2C totals,
+// HSN/SAC summary and a GSTR-3B summary. ?format=xlsx downloads it as Excel for the CA.
 // Owner and accountant only (Admin or Super Admin), like the other accounts screens.
 
 import { NextRequest, NextResponse } from "next/server";
@@ -10,6 +11,7 @@ import { friendlyApiError } from "@/lib/db/friendlyError";
 import { todayInIndia } from "@/lib/books/dashboard";
 import { buildGstReport, isMonthKey } from "@/lib/books/reports";
 import { buildGstReportWorkbook, gstReportFileName } from "@/lib/excel/gstReportExcel";
+import { pickReportCompany } from "@/lib/books/companies";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +29,9 @@ export async function GET(req: NextRequest) {
       booksStore.getExpenses(),
       booksStore.getPayables(),
     ]);
-    const report = buildGstReport({ bills, companies, expenses, purchases: payables.purchases, month, companyId: params.get("companyId") });
+    const picked = pickReportCompany(companies, params.get("companyId"));
+    if (picked.error) return NextResponse.json({ error: picked.error }, { status: 400 });
+    const report = buildGstReport({ bills, companies, expenses, purchases: payables.purchases, month, companyId: picked.company?.id || null });
 
     if (params.get("format") === "xlsx") {
       const file = buildGstReportWorkbook(report);

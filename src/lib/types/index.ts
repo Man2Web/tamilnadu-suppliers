@@ -484,6 +484,8 @@ export interface Bill {
   cancelledAt?: string | null;
   /** When the bill was shared, printed or marked as sent; until then it is a Draft. */
   sentAt?: string | null;
+  /** Set when the bill was changed after it was sent: the new bill should be sent again */
+  changedAfterSentAt?: string | null;
   sentBy?: string | null;
   cancelledBy?: string | null;
   items?: BillItem[];

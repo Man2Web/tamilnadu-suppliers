@@ -2,10 +2,16 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import type { Company } from "@/lib/types";
+import { isGstRegistered } from "@/lib/calculations/financial";
+import { companyLabel } from "@/lib/books/companies";
 
-// Shared pieces for the owner's reports: the links between reports, loading a
-// report from its API, and plain money rows.
+// Shared pieces for the owner's reports: the links between reports, the
+// company choice (kept in the address as ?companyId=), loading a report from
+// its API, and plain money rows.
+//
+// Pages that use these must be inside <Suspense> (they read the address).
 
 const REPORTS = [
   { href: "/reports", label: "Bills report" },
@@ -15,9 +21,11 @@ const REPORTS = [
   { href: "/reports/tds", label: "TDS" },
 ];
 
-/** Links between the reports, shown at the top of each one. */
+/** Links between the reports, shown at the top of each one. The company chosen goes along. */
 export function ReportsHub() {
   const pathname = usePathname() || "";
+  const companyId = useSearchParams().get("companyId") || "";
+  const suffix = companyId ? `?companyId=${encodeURIComponent(companyId)}` : "";
   return (
     <nav aria-label="Reports" className="flex flex-wrap gap-2 print:hidden">
       {REPORTS.map((r) => {
@@ -25,7 +33,7 @@ export function ReportsHub() {
         return (
           <Link
             key={r.href}
-            href={r.href}
+            href={`${r.href}${suffix}`}
             aria-current={on ? "page" : undefined}
             className={`h-9 px-3.5 inline-flex items-center rounded-full border text-sm ${
               on ? "bg-blue-700 border-blue-700 text-white font-medium" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
@@ -38,6 +46,96 @@ export function ReportsHub() {
     </nav>
   );
 }
+
+export interface ReportCompanyOption {
+  id: string;
+  name: string;
+  isActive: boolean;
+  gst: boolean;
+}
+
+/**
+ * The company the reports are for, from the address (?companyId=; empty = all companies),
+ * and the companies to choose from. Changing it keeps the other parts of the address.
+ */
+export function useReportCompany() {
+  const params = useSearchParams();
+  const pathname = usePathname() || "";
+  const companyId = params.get("companyId") || "";
+  const [companies, setCompanies] = useState<ReportCompanyOption[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/companies", { credentials: "include", cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : []))
+      .catch(() => [])
+      .then((rows: Company[]) => {
+        if (cancelled) return;
+        const list = (Array.isArray(rows) ? rows : []).map((c) => ({
+          id: c.id,
+          name: companyLabel(c),
+          isActive: c.isActive !== false,
+          gst: isGstRegistered(c.gstType),
+        }));
+        // Switched-on companies first (oldest first, as the list comes), then switched-off ones.
+        setCompanies([...list.filter((c) => c.isActive), ...list.filter((c) => !c.isActive)]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const setCompanyId = (id: string) => {
+    const next = new URLSearchParams(params.toString());
+    if (id) next.set("companyId", id);
+    else next.delete("companyId");
+    const qs = next.toString();
+    window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
+  };
+
+  const chosen = (companies || []).find((c) => c.id === companyId) || null;
+  /** Query string part for a report API: "&companyId=…" or "". */
+  const apiParam = companyId ? `&companyId=${encodeURIComponent(companyId)}` : "";
+  return { companyId, setCompanyId, companies, chosen, apiParam };
+}
+
+/**
+ * "Company" choice for a report: All companies (when allowed) and each company by name.
+ * Not shown when there is only one company.
+ */
+export function CompanyPicker({
+  companies,
+  value,
+  onChange,
+  allowAll = true,
+  className = "",
+}: {
+  companies: ReportCompanyOption[] | null;
+  value: string;
+  onChange: (id: string) => void;
+  allowAll?: boolean;
+  className?: string;
+}) {
+  if (!companies || companies.length <= 1) return null;
+  const known = !value || companies.some((c) => c.id === value);
+  return (
+    <label className="flex items-center gap-2 text-sm text-slate-600 print:hidden">
+      Company
+      <select aria-label="Company" value={known ? value : ""} onChange={(e) => onChange(e.target.value)} className={className}>
+        {allowAll && <option value="">All companies</option>}
+        {companies.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+            {c.isActive ? "" : " (switched off)"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** "Name of the report – Company" when one company is chosen. */
+export const reportTitle = (title: string, company?: { name: string } | null) => (company?.name ? `${title} – ${company.name}` : title);
 
 /** Loads a report; shows nothing old while a new period is loading. */
 export function useReport<T>(url: string) {

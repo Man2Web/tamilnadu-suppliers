@@ -19,7 +19,7 @@ export async function GET(req: Request, { params }: Ctx) {
   }
 }
 
-// PUT corrects the vendor, vendor bill no., date and notes (items and amounts are not changed).
+// PUT corrects the vendor, vendor bill no., company, date and notes (items and amounts are not changed).
 export async function PUT(req: Request, { params }: Ctx) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseManage]);
   if (denied) return denied;
@@ -33,6 +33,7 @@ export async function PUT(req: Request, { params }: Ctx) {
       vendorInvoiceNumber: body.vendorInvoiceNumber,
       purchaseDate: body.purchaseDate,
       notes: body.notes,
+      companyId: body.companyId,
     });
     return NextResponse.json(purchase);
   } catch (err) {

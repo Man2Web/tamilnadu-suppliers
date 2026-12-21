@@ -11,7 +11,8 @@ import { formatINR } from "@/lib/calculations/financial";
 import { vendorNameKey } from "@/lib/books/payables";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
-import type { Product } from "@/lib/types";
+import type { Company, Product } from "@/lib/types";
+import { companyLabel, mainCompany, recordCompanyId } from "@/lib/books/companies";
 import type { Purchase, Vendor } from "@/lib/types/modules";
 
 /** gstTouched: GST % picked by hand, so a vendor change does not reset it. */
@@ -40,6 +41,8 @@ const EMPTY_FORM = {
   notes: "",
   paidNow: "",
   paidThrough: "CASH",
+  /** Empty = the main company (the choice shows only when more than one company is switched on). */
+  companyId: "",
 };
 
 export default function PurchasesPage() {
@@ -66,6 +69,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +84,15 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
   const [deleting, setDeleting] = useState(false);
   const [stockBusy, setStockBusy] = useState(false);
   /** Correcting a saved purchase: vendor, vendor bill no., date and notes. */
-  const [edit, setEdit] = useState<null | { vendorId: string; vendorName: string; typedVendor: boolean; vendorInvoiceNumber: string; purchaseDate: string; notes: string }>(null);
+  const [edit, setEdit] = useState<null | {
+    vendorId: string;
+    vendorName: string;
+    typedVendor: boolean;
+    vendorInvoiceNumber: string;
+    purchaseDate: string;
+    notes: string;
+    companyId: string;
+  }>(null);
   const [editSaving, setEditSaving] = useState(false);
 
   useEffect(() => {
@@ -88,10 +100,12 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
     Promise.all([
       fetch("/api/vendors", { credentials: "include" }).then((r) => r.json().catch(() => [])),
       fetch("/api/products", { credentials: "include" }).then((r) => r.json().catch(() => [])),
-    ]).then(([v, p]) => {
+      fetch("/api/companies", { credentials: "include" }).then((r) => r.json().catch(() => [])),
+    ]).then(([v, p, c]) => {
       if (cancelled) return;
       if (Array.isArray(v)) setVendors(v);
       if (Array.isArray(p)) setProducts(p);
+      if (Array.isArray(c)) setCompanies(c);
     });
     return () => {
       cancelled = true;
@@ -115,6 +129,14 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
   }, [reloadKey]);
 
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  // Company: the main company unless changed; the choice shows only when more than one company is switched on.
+  const mainId = useMemo(() => mainCompany(companies)?.id || "", [companies]);
+  const companyName = useMemo(() => new Map(companies.map((c) => [c.id, companyLabel(c)])), [companies]);
+  const manyActiveCompanies = companies.filter((c) => c.isActive !== false).length > 1;
+  const showCompanyColumn = companies.length > 1;
+  const purchaseCompanyName = (p: Purchase) => companyName.get(recordCompanyId(p.companyId, mainId) || "") || "—";
+  /** Company choices: switched-on companies, and the one already chosen even if it is switched off. */
+  const companyChoices = (current: string) => companies.filter((c) => c.isActive !== false || c.id === current);
   const vendorOptions = useMemo(
     () =>
       vendors
@@ -217,6 +239,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           vendorName: typedMatch?.name || form.vendorName.trim(),
           vendorGstin: form.vendorGstin.trim() || null,
           vendorInvoiceNumber: form.vendorInvoiceNumber.trim() || null,
+          companyId: form.companyId || mainId || null,
           purchaseDate: form.purchaseDate,
           otherCharges: Number(form.otherCharges) || 0,
           addToStock: form.addToStock && hasStockItems,
@@ -307,6 +330,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
       vendorInvoiceNumber: p.vendorInvoiceNumber || "",
       purchaseDate: p.purchaseDate.slice(0, 10),
       notes: p.notes || "",
+      companyId: recordCompanyId(p.companyId, mainId) || "",
     });
   };
 
@@ -332,6 +356,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           vendorInvoiceNumber: edit.vendorInvoiceNumber.trim() || null,
           purchaseDate: edit.purchaseDate,
           notes: edit.notes.trim() || null,
+          companyId: edit.companyId || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -484,6 +509,22 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
               />
             </label>
+            {manyActiveCompanies && (
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-700">Company</span>
+                <select
+                  value={form.companyId || mainId}
+                  onChange={(e) => setForm((f) => ({ ...f, companyId: e.target.value }))}
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                >
+                  {companyChoices(form.companyId || mainId).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {companyLabel(c)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
 
           <div className="border border-slate-200 rounded-lg overflow-x-auto">
@@ -708,6 +749,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
               <th className="py-3 px-3">Date</th>
               <th className="py-3 px-3">Vendor</th>
               <th className="py-3 px-3">Vendor bill no.</th>
+              {showCompanyColumn && <th className="py-3 px-3">Company</th>}
               <th className="py-3 px-3">Items</th>
               <th className="py-3 px-3 text-right">Total</th>
               <th className="py-3 px-3">Payment</th>
@@ -718,13 +760,13 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-slate-500">
+                <td colSpan={showCompanyColumn ? 10 : 9} className="py-8 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin inline mr-2" /> Loading…
                 </td>
               </tr>
             ) : visible.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-slate-500">
+                <td colSpan={showCompanyColumn ? 10 : 9} className="py-8 text-center text-slate-500">
                   {purchases.length === 0 ? "No purchases yet." : "No purchases match the search."}
                 </td>
               </tr>
@@ -735,6 +777,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                   <td className="py-3 px-3 text-slate-700 whitespace-nowrap">{formatDate(p.purchaseDate)}</td>
                   <td className="py-3 px-3 font-semibold text-slate-900">{p.vendorName}</td>
                   <td className="py-3 px-3 text-slate-600">{p.vendorInvoiceNumber || "—"}</td>
+                  {showCompanyColumn && <td className="py-3 px-3 text-slate-700">{purchaseCompanyName(p)}</td>}
                   <td className="py-3 px-3 text-slate-600 max-w-xs truncate" title={p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ")}>
                     {p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ")}
                   </td>
@@ -876,6 +919,23 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                       className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
                     />
                   </label>
+                  {(manyActiveCompanies || (showCompanyColumn && (edit.companyId || mainId) !== mainId)) && (
+                    <label className="space-y-1">
+                      <span className="font-semibold text-slate-700">Company</span>
+                      <select
+                        value={edit.companyId || mainId}
+                        onChange={(e) => setEdit((x) => (x ? { ...x, companyId: e.target.value } : x))}
+                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
+                      >
+                        {companyChoices(edit.companyId || mainId).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {companyLabel(c)}
+                            {c.isActive === false ? " (switched off)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="space-y-1 sm:col-span-2">
                     <span className="font-semibold text-slate-700">Notes</span>
                     <textarea
@@ -908,13 +968,19 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                 <div>
                   <div className="text-xs text-slate-500 font-semibold">Vendor bill no.</div>
                   <div className="text-slate-900">{selected.vendorInvoiceNumber || "—"}</div>
+                  {showCompanyColumn && (
+                    <>
+                      <div className="mt-2 text-xs text-slate-500 font-semibold">Company</div>
+                      <div className="text-slate-900">{purchaseCompanyName(selected)}</div>
+                    </>
+                  )}
                 </div>
                 <div>
                   <div className="text-xs text-slate-500 font-semibold">Notes</div>
                   <div className="text-slate-700">{selected.notes || "—"}</div>
                   {canManage && (
                     <button type="button" onClick={() => openEdit(selected)} className="mt-1 text-blue-700 hover:underline font-semibold">
-                      Edit vendor, bill no., date or notes
+                      Edit vendor, bill no., {showCompanyColumn ? "company, " : ""}date or notes
                     </button>
                   )}
                 </div>

@@ -1134,12 +1134,13 @@ export default function BillWorkspacePage({
 
   // WhatsApp Share Action
   // A bill is a Draft until it is shared, printed, downloaded or marked as sent.
+  // A bill changed after it was sent is sent again the same way (the server then clears the "changed" mark).
   const markSent = async () => {
-    if (!bill || bill.sentAt || bill.status === "CANCELLED") return;
+    if (!bill || (bill.sentAt && !bill.changedAfterSentAt) || bill.status === "CANCELLED") return;
     try {
       const res = await fetch(`/api/bills/${bill.id}/sent`, { method: "POST", credentials: "include" });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.sentAt) setBill((prev) => (prev ? { ...prev, sentAt: data.sentAt } : prev));
+      if (res.ok && data.sentAt) setBill((prev) => (prev ? { ...prev, sentAt: data.sentAt, changedAfterSentAt: null } : prev));
     } catch {
       // Not worth stopping the print or download for.
     }
@@ -1164,7 +1165,9 @@ export default function BillWorkspacePage({
       if (data.handoffUrl) {
         window.open(data.handoffUrl, "_blank");
         setShowWhatsAppInput(false);
-        if (!bill.sentAt) setBill((prev) => (prev ? { ...prev, sentAt: new Date().toISOString() } : prev));
+        if (!bill.sentAt || bill.changedAfterSentAt) {
+          setBill((prev) => (prev ? { ...prev, sentAt: new Date().toISOString(), changedAfterSentAt: null } : prev));
+        }
       } else {
         setActionError(data.error || "Could not open WhatsApp. Please try again.");
       }
@@ -1526,6 +1529,39 @@ export default function BillWorkspacePage({
         </div>
       </div>
 
+      {/* Changed after it was sent: send the new bill again */}
+      {!isCancelled && bill.sentAt && bill.changedAfterSentAt && (
+        <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-700 mt-0.5 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="text-base font-semibold text-amber-950">This bill was changed after it was sent</p>
+              <p className="text-sm text-amber-900 mt-0.5">
+                The customer has the old bill. Send the new bill again on WhatsApp, or print it and give it.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowWhatsAppInput(true)}
+              className="h-10 px-4 inline-flex items-center gap-2 text-sm font-semibold text-white bg-emerald-700 rounded-lg hover:bg-emerald-800"
+            >
+              <Share2 className="w-4 h-4" aria-hidden="true" />
+              Send again on WhatsApp
+            </button>
+            <a href={`/api/documents/bill/${bill.id}/pdf`} target="_blank" rel="noreferrer" onClick={markSent} className={smallBtnCls}>
+              <Printer className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              Print new bill
+            </a>
+            <button type="button" onClick={markSent} className={smallBtnCls} title="The new bill was given to the customer another way">
+              <CheckCircle2 className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              Already sent
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* WhatsApp number box */}
       {showWhatsAppInput && (
         <div className="p-4 bg-white border border-slate-200 rounded-xl flex flex-wrap items-end gap-3">
@@ -1808,7 +1844,9 @@ export default function BillWorkspacePage({
             setShowParties(false);
             setHistoryRefreshKey((k) => k + 1);
             setActionError(null);
-            setActionSuccess("Billed to / Shipped to saved. The bill prints the new details.");
+            setActionSuccess(
+              `Billed to / Shipped to saved. The bill prints the new details.${bill.sentAt ? " Send the new bill to the customer again (yellow box at the top)." : ""}`
+            );
             await fetchBill();
           }}
         />
@@ -1841,6 +1879,7 @@ export default function BillWorkspacePage({
                   : "";
               setActionSuccess(
                 `Bill saved. New total ${formatINR(Number(saved.grandTotal || 0))}.` +
+                  (bill.sentAt ? " Send the new bill to the customer again (yellow box at the top)." : "") +
                   movedTo +
                   (stillFinished && Number(saved.customerCredit || 0) <= 0.005
                     ? " It is still fully paid, so it stays finished."
@@ -1867,13 +1906,26 @@ export default function BillWorkspacePage({
             {!isLocked && (
               <p className="text-sm text-slate-600 mt-0.5">
                 {canEditBill
-                  ? "To add an item or change how many or the rate, press Edit bill at the top. Notes are saved automatically."
-                  : "Notes and pickup places are saved automatically."}
+                  ? "To add, remove or change an item (how many, days, rate), press Edit items. Places and notes are saved automatically."
+                  : "Places and notes are saved automatically."}
               </p>
             )}
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {canEditBill && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isLocked) triggerAutoSave(true);
+                  setShowChangeItems(true);
+                }}
+                className="h-10 px-4 inline-flex items-center gap-2 text-sm font-semibold text-blue-700 bg-white border border-blue-300 rounded-lg hover:bg-blue-50"
+              >
+                <Pencil className="w-4 h-4" aria-hidden="true" />
+                Edit items
+              </button>
+            )}
             {uniqueLocations.length > 0 && (
               <label className="flex items-center gap-2 text-sm">
                 <span className="font-medium text-slate-700">Place:</span>

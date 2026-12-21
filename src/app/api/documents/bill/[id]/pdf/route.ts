@@ -41,8 +41,8 @@ export async function GET(
       console.error("[bill pdf] Could not record the print in history:", auditErr);
     }
 
-    // Printing or downloading a bill counts as sending it: it is no longer a Draft
-    if (bill.status !== "CANCELLED" && !bill.sentAt) {
+    // Printing or downloading a bill counts as sending it: it is no longer a Draft (a changed bill counts as sent again)
+    if (bill.status !== "CANCELLED" && (!bill.sentAt || bill.changedAfterSentAt)) {
       try {
         await store.markBillSent(bill.id, actor);
       } catch (markErr) {

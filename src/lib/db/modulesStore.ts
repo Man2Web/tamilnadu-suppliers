@@ -30,7 +30,7 @@ import {
   STOCK_ENTRY_LABEL,
 } from "@/lib/types/modules";
 import type { VendorPayment } from "@/lib/types/modules";
-import { insertVendorPayment, matchVendorByName } from "./booksStore";
+import { insertVendorPayment, matchVendorByName, pickCompanyId } from "./booksStore";
 import { computePayables, linkTypedVendors } from "@/lib/books/payables";
 import { indiaToday } from "@/lib/utils/indiaDate";
 import { MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
@@ -109,6 +109,7 @@ const mapPurchase = (r: any): Purchase => ({
   vendorName: r.vendor_name,
   vendorGstin: r.vendor_gstin,
   vendorInvoiceNumber: r.vendor_invoice_number,
+  companyId: r.company_id || null,
   purchaseDate: r.purchase_date,
   items: Array.isArray(r.items) ? r.items : [],
   subtotal: num(r.subtotal),
@@ -583,6 +584,8 @@ export const modulesStore = {
     vendorName: string;
     vendorGstin?: string | null;
     vendorInvoiceNumber?: string | null;
+    /** The company the purchase is for; empty = the main company. */
+    companyId?: string | null;
     purchaseDate?: string;
     items: PurchaseItem[];
     otherCharges?: number;
@@ -620,6 +623,7 @@ export const modulesStore = {
     if (paidNowAmount > totalAmount + 0.005) throw new Error("The amount paid now is more than the purchase total.");
 
     return inTransaction(async (exec) => {
+      const companyId = await pickCompanyId(exec, input.companyId);
       // A typed vendor name that is in the vendor list is saved under that vendor (so it is not counted twice).
       let vendorId = text(input.vendorId);
       let vendorName = typedVendorName;
@@ -654,6 +658,7 @@ export const modulesStore = {
           vendor_name: vendorName,
           vendor_gstin: vendorGstin,
           vendor_invoice_number: text(input.vendorInvoiceNumber),
+          company_id: companyId,
           purchase_date: purchaseDate,
           items,
           subtotal,
@@ -703,6 +708,8 @@ export const modulesStore = {
       vendorInvoiceNumber?: string | null;
       purchaseDate?: string | null;
       notes?: string | null;
+      /** A company sent is checked; none sent keeps the purchase's company (or gives it the main company). */
+      companyId?: string | null;
     }
   ): Promise<Purchase> {
     return inTransaction(async (exec) => {
@@ -734,6 +741,7 @@ export const modulesStore = {
         throw new Error("Type a correct purchase date.");
       }
       const purchaseDate = isDate(input.purchaseDate) ? (input.purchaseDate as string) : purchase.purchaseDate;
+      const companyId = text(input.companyId) || !row.company_id ? await pickCompanyId(exec, input.companyId) : row.company_id;
 
       const { data: saved, error: saveError } = await exec
         .from("purchases")
@@ -742,6 +750,7 @@ export const modulesStore = {
           vendor_name: vendorName,
           vendor_gstin: vendorGstin,
           vendor_invoice_number: text(input.vendorInvoiceNumber),
+          company_id: companyId,
           purchase_date: purchaseDate,
           notes: text(input.notes),
           updated_at: now(),

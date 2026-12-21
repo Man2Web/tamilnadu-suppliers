@@ -24,7 +24,7 @@ type Line = {
   sizeSpec?: string;
   quantity: string;
   unitPrice: string;
-  days: number;
+  days: string;
 };
 
 type ChargeRow = { key: string; label: string; amount: string };
@@ -63,7 +63,7 @@ export default function EditBillDialog({
       sizeSpec: l.sizeSpec || "",
       quantity: String(l.quantity ?? ""),
       unitPrice: String(l.unitPrice ?? ""),
-      days: Math.max(1, Number(l.days || billDays) || 1),
+      days: String(Math.max(1, Number(l.days || billDays) || 1)),
     }))
   );
   const [transport, setTransport] = useState(String(bill.transportCharges || ""));
@@ -147,7 +147,7 @@ export default function EditBillDialog({
         sizeSpec: p.sizeSpec || "",
         quantity: "1",
         unitPrice: String(rates[p.id] ?? p.defaultRentalRate ?? 0),
-        days: billDays,
+        days: String(billDays),
       },
     ]);
     setPicking("");
@@ -159,7 +159,7 @@ export default function EditBillDialog({
     }, 50);
   };
 
-  const update = (key: string, field: "quantity" | "unitPrice", value: string) =>
+  const update = (key: string, field: "quantity" | "unitPrice" | "days", value: string) =>
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
 
   // Companies that can be chosen: the ones switched on, and the bill's own company
@@ -168,7 +168,7 @@ export default function EditBillDialog({
   const gstWord = (t?: string | null) => (t === "GST" || t === "GST_REGISTERED" ? "with GST" : "without GST");
 
   // The new total, worked out the same way as the server (items and charges with GST, then extra days rent and damage charges)
-  const itemsTotal = round2(rows.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unitPrice) || 0) * r.days, 0));
+  const itemsTotal = round2(rows.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unitPrice) || 0) * (Number(r.days) || 0), 0));
   const othersTotal = round2(others.reduce((s, c) => s + (num(c.amount) || 0), 0));
   const chargesTotal = round2((num(transport) || 0) + (num(loading) || 0) + (num(labour) || 0) + othersTotal);
   const fin = calculateDocumentFinancials({
@@ -223,6 +223,11 @@ export default function EditBillDialog({
         setError(`Type the rate for ${r.itemName}.`);
         return;
       }
+      const d = Number(r.days);
+      if (!Number.isInteger(d) || d < 1 || d > 365) {
+        setError(`Type the days for ${r.itemName} as a whole number from 1 to 365.`);
+        return;
+      }
     }
     for (const [name, v] of [["Transport", transport], ["Loading", loading], ["Labour", labour], ["Discount", discount]] as const) {
       if (!(num(v) >= 0)) {
@@ -252,8 +257,8 @@ export default function EditBillDialog({
         body: JSON.stringify({
           lines: rows.map((r) =>
             r.id
-              ? { id: r.id, quantity: Number(r.quantity), unitPrice: Number(r.unitPrice) }
-              : { productId: r.productId, quantity: Number(r.quantity), unitPrice: Number(r.unitPrice) }
+              ? { id: r.id, quantity: Number(r.quantity), unitPrice: Number(r.unitPrice), days: Number(r.days) }
+              : { productId: r.productId, quantity: Number(r.quantity), unitPrice: Number(r.unitPrice), days: Number(r.days) }
           ),
           ...(chosenCompany ? { companyId: chosenCompany.id } : {}),
           ...(placeTouched && place !== OTHER_STATE_PENDING ? { supplyState: place } : {}),
@@ -344,7 +349,8 @@ export default function EditBillDialog({
             <thead>
               <tr className="text-sm text-slate-600 border-b border-slate-200">
                 <th className="py-2 pr-3 font-medium">Item</th>
-                <th className="py-2 px-2 font-medium text-right w-32">How many</th>
+                <th className="py-2 px-2 font-medium text-right w-28">How many</th>
+                <th className="py-2 px-2 font-medium text-right w-24">Days</th>
                 <th className="py-2 px-2 font-medium text-right w-36">Rate / day (₹)</th>
                 <th className="py-2 px-2 font-medium text-right w-32">Amount</th>
                 <th className="py-2 pl-2 w-12">
@@ -357,7 +363,7 @@ export default function EditBillDialog({
                 const sent = sentByProduct.get(r.productId) || 0;
                 // An item already sent stays on the bill: it can only be removed if another line still covers what was sent
                 const canRemove = sent === 0 || onBill(r.productId, r.key) >= sent;
-                const amount = (Number(r.quantity) || 0) * (Number(r.unitPrice) || 0) * r.days;
+                const amount = (Number(r.quantity) || 0) * (Number(r.unitPrice) || 0) * (Number(r.days) || 0);
                 return (
                   <tr
                     key={r.key}
@@ -369,15 +375,17 @@ export default function EditBillDialog({
                   >
                     <td className="py-2 pr-3">
                       <div className="font-medium text-slate-900">{r.itemName}</div>
-                      <div className="text-sm text-slate-500">
-                        {r.sizeSpec ? `${r.sizeSpec} · ` : ""}
-                        {r.days} day{r.days === 1 ? "" : "s"}
-                        {sent > 0 ? ` · ${sent} sent` : ""}
-                        {!r.id ? " · new" : ""}
-                      </div>
+                      {(r.sizeSpec || sent > 0 || !r.id) && (
+                        <div className="text-sm text-slate-500">
+                          {[r.sizeSpec, sent > 0 ? `${sent} sent` : "", !r.id ? "new" : ""].filter(Boolean).join(" · ")}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 px-2">
                       <NumberInput id={`edit-qty-${r.key}`} value={r.quantity} min={sent > 0 ? sent : 1} onChange={(e) => update(r.key, "quantity", e.target.value)} className={fieldCls} aria-label={`How many ${r.itemName}`} />
+                    </td>
+                    <td className="py-2 px-2">
+                      <NumberInput value={r.days} min={1} max={365} onChange={(e) => update(r.key, "days", e.target.value)} className={fieldCls} aria-label={`Days for ${r.itemName}`} />
                     </td>
                     <td className="py-2 px-2">
                       <NumberInput value={r.unitPrice} step="0.01" min={0} onChange={(e) => update(r.key, "unitPrice", e.target.value)} className={fieldCls} aria-label={`Rate for ${r.itemName}`} />

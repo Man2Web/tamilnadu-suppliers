@@ -14,6 +14,7 @@ import type { Expense, MoneyAccount, MoneyEntry, MoneyEntryType, MoneyMethod, Pu
 import { isExpenseCategory, isPaidThrough } from "@/lib/books/expenseCategories";
 import { computePayables, linkTypedVendors, vendorNameKey, type Payables } from "@/lib/books/payables";
 import { ENTRY_TYPES, accountForMethod, balanceOf, buildLedger, isMoneyMethod, type LedgerLine } from "@/lib/books/banking";
+import { mainCompany } from "@/lib/books/companies";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Exec = any;
@@ -99,6 +100,22 @@ export async function matchVendorByName(exec: Exec, name?: string | null): Promi
   return found.length === 1 ? { id: found[0].id, name: found[0].name, gstin: found[0].gstin } : null;
 }
 
+/**
+ * The company an expense or purchase is saved for: the one chosen (it must be a company in the list),
+ * or the main company (first switched-on company, oldest first) when none is chosen.
+ */
+export async function pickCompanyId(exec: Exec, value: unknown): Promise<string | null> {
+  const { data, error } = await exec.from("companies").select("id, is_active, created_at");
+  if (error) fail("reading the companies", error);
+  const companies = ((data || []) as Row[]).map((r) => ({ id: String(r.id), isActive: r.is_active !== false, createdAt: r.created_at }));
+  const wanted = text(value);
+  if (wanted) {
+    if (!companies.some((c) => c.id === wanted)) throw new Error("That company was not found. Choose the company again.");
+    return wanted;
+  }
+  return mainCompany(companies)?.id || null;
+}
+
 /** A date from the form, or today. Dates far in the future are almost always a typing mistake. */
 function pickDate(v: unknown, what: string): string {
   if (v === undefined || v === null || v === "") return todayInIndia();
@@ -122,6 +139,7 @@ const mapExpense = (r: Row): Expense => ({
   vendorGstin: r.vendor_gstin,
   reference: r.reference,
   notes: r.notes,
+  companyId: r.company_id || null,
   createdBy: r.created_by,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -167,6 +185,7 @@ const purchaseFromRow = (r: Row): Purchase => ({
   vendorName: r.vendor_name,
   vendorGstin: r.vendor_gstin,
   vendorInvoiceNumber: r.vendor_invoice_number,
+  companyId: r.company_id || null,
   purchaseDate: r.purchase_date,
   items: Array.isArray(r.items) ? r.items : [],
   subtotal: num(r.subtotal),
@@ -282,6 +301,8 @@ export interface ExpenseInput {
   vendorGstin?: string | null;
   reference?: string | null;
   notes?: string | null;
+  /** The company the money was spent for. Empty: the main company (new expense) or the company it has (change). */
+  companyId?: string | null;
   createdBy?: string | null;
 }
 
@@ -381,10 +402,18 @@ export const booksStore = {
   async createExpense(input: ExpenseInput): Promise<Expense> {
     const fields = expenseFields(input);
     return inTransaction(async (exec) => {
+      const companyId = await pickCompanyId(exec, input.companyId);
       const expenseNumber = await nextNumber(exec, "expenses", "expense_number", "EXP");
       const { data, error } = await exec
         .from("expenses")
-        .insert({ id: crypto.randomUUID(), expense_number: expenseNumber, created_by: input.createdBy || null, created_at: now(), ...fields })
+        .insert({
+          id: crypto.randomUUID(),
+          expense_number: expenseNumber,
+          company_id: companyId,
+          created_by: input.createdBy || null,
+          created_at: now(),
+          ...fields,
+        })
         .select()
         .single();
       if (error) fail("saving the expense", error);
@@ -399,6 +428,8 @@ export const booksStore = {
       if (oldErr) fail("reading the expense", oldErr);
       if (!old) throw new Error("That expense was not found.");
       const update: Row = { ...fields };
+      // A company sent with the change is checked; none sent keeps the expense's company (or gives it the main company).
+      if (text(input.companyId) || !old.company_id) update.company_id = await pickCompanyId(exec, input.companyId);
       // Paid by changed (say Cash to UPI): the expense moves to the account that takes the new way of paying.
       if (old.paid_through !== fields.paid_through) {
         const { data: accRows, error: accErr } = await exec.from("money_accounts").select("*");
@@ -593,17 +624,21 @@ export const booksStore = {
     if (!data || data.length === 0) throw new Error("That entry was not found.");
   },
 
-  /** Customer payments with the bill's number and customer name (payment rows carry neither). */
-  async getCustomerPayments(): Promise<{ payments: Payment[]; billNumbers: Record<string, string> }> {
+  /** Customer payments with the bill's number, company and customer name (payment rows carry no number or name). */
+  async getCustomerPayments(): Promise<{ payments: Payment[]; billNumbers: Record<string, string>; billCompanies: Record<string, string> }> {
     const [{ data: payRows, error: payErr }, { data: billRows, error: billErr }] = await Promise.all([
       db().from("payments").select("*"),
-      db().from("bills").select("id, bill_number, customer_name"),
+      db().from("bills").select("id, bill_number, customer_name, company_id"),
     ]);
     if (payErr) fail("fetching customer payments", payErr);
     if (billErr) fail("fetching bill numbers", billErr);
     const bills = new Map<string, Row>((billRows || []).map((b: Row) => [b.id, b]));
     const billNumbers: Record<string, string> = {};
-    for (const b of billRows || []) billNumbers[b.id] = b.bill_number;
+    const billCompanies: Record<string, string> = {};
+    for (const b of billRows || []) {
+      billNumbers[b.id] = b.bill_number;
+      if (b.company_id) billCompanies[b.id] = b.company_id;
+    }
     const payments: Payment[] = (payRows || []).map((r: Row) => ({
       id: r.id,
       paymentNumber: r.payment_number,
@@ -621,7 +656,7 @@ export const booksStore = {
       moneyAccountId: r.money_account_id || null,
       createdAt: r.created_at,
     }));
-    return { payments, billNumbers };
+    return { payments, billNumbers, billCompanies };
   },
 
   /** Everything the cash and bank books need, as ledger lines. */

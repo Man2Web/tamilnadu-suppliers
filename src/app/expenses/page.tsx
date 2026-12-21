@@ -9,6 +9,8 @@ import { enterMovesToNextField } from "@/lib/utils/formKeys";
 import { EXPENSE_CATEGORIES, expenseCategoryLabel, paidThroughLabel } from "@/lib/books/expenseCategories";
 import { vendorNameKey, type VendorBalance } from "@/lib/books/payables";
 import type { Expense, PaidThrough, Vendor } from "@/lib/types/modules";
+import type { Company } from "@/lib/types";
+import { companyLabel, mainCompany, recordCompanyId } from "@/lib/books/companies";
 import {
   Dialog,
   OwnerOnly,
@@ -43,9 +45,11 @@ interface FormState {
   gstAmount: number | "";
   vendorGstin: string;
   notes: string;
+  /** The company the money was spent for (filled in with the main company). */
+  companyId: string;
 }
 
-const blankForm = (): FormState => ({
+const blankForm = (companyId = ""): FormState => ({
   id: null,
   expenseDate: todayInIndia(),
   category: "",
@@ -58,6 +62,7 @@ const blankForm = (): FormState => ({
   gstAmount: "",
   vendorGstin: "",
   notes: "",
+  companyId,
 });
 
 function periodRange(period: Period, today: string): [string, string] | null {
@@ -83,6 +88,7 @@ function ExpensesScreen() {
   const params = useSearchParams();
   const [expenses, setExpenses] = useState<Expense[] | null>(null);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
   // What we owe each vendor for purchases (to warn when an expense is paid to one of them).
   const [owed, setOwed] = useState<VendorBalance[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -97,10 +103,11 @@ function ExpensesScreen() {
 
   const load = useCallback(async () => {
     try {
-      const [eRes, vRes, pRes] = await Promise.all([
+      const [eRes, vRes, pRes, cRes] = await Promise.all([
         fetch("/api/expenses", { credentials: "include", cache: "no-store" }),
         fetch("/api/vendors", { credentials: "include" }),
         fetch("/api/vendor-payments", { credentials: "include", cache: "no-store" }),
+        fetch("/api/companies", { credentials: "include", cache: "no-store" }),
       ]);
       const eData = await eRes.json().catch(() => null);
       if (!eRes.ok) throw new Error(eData?.error || "Could not load expenses.");
@@ -109,6 +116,8 @@ function ExpensesScreen() {
       setVendors(Array.isArray(vData) ? vData.filter((v: Vendor) => v.isActive) : []);
       const pData = await pRes.json().catch(() => null);
       setOwed(pRes.ok && Array.isArray(pData?.payables?.vendors) ? pData.payables.vendors : []);
+      const cData = await cRes.json().catch(() => []);
+      setCompanies(cRes.ok && Array.isArray(cData) ? cData : []);
       setLoadError(null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "Could not load expenses.");
@@ -120,6 +129,12 @@ function ExpensesScreen() {
     load();
   }, [load]);
 
+  // Company: filled in with the main company; the choice shows only when more than one company is switched on.
+  const mainId = useMemo(() => mainCompany(companies)?.id || "", [companies]);
+  const activeCompanies = companies.filter((c) => c.isActive !== false);
+  const companyName = useMemo(() => new Map(companies.map((c) => [c.id, companyLabel(c)])), [companies]);
+  const showCompanyColumn = companies.length > 1;
+
   // Opened from the sidebar "+": show a blank form, then tidy the address.
   const wantNew = params.get("new");
   useEffect(() => {
@@ -128,6 +143,8 @@ function ExpensesScreen() {
     setForm(blankForm());
     router.replace("/expenses");
   }, [wantNew, router]);
+  // Empty until the companies are loaded: the main company is used then.
+  const formCompanyId = form?.companyId || mainId;
 
   const today = todayInIndia();
   const shown = useMemo(() => {
@@ -167,6 +184,7 @@ function ExpensesScreen() {
       gstAmount: e.gstAmount > 0 ? e.gstAmount : "",
       vendorGstin: e.vendorGstin || "",
       notes: e.notes || "",
+      companyId: e.companyId || "",
     });
   };
   const close = () => setForm(null);
@@ -204,6 +222,7 @@ function ExpensesScreen() {
         gstAmount: form.showGst && form.gstAmount !== "" ? Number(form.gstAmount) : 0,
         vendorGstin: form.showGst ? form.vendorGstin : "",
         notes: form.notes,
+        companyId: formCompanyId || null,
       };
       const res = await fetch(form.id ? `/api/expenses/${form.id}` : "/api/expenses", {
         method: form.id ? "PUT" : "POST",
@@ -309,6 +328,7 @@ function ExpensesScreen() {
                 <th className="py-3 px-4 font-medium">Paid to</th>
                 <th className="py-3 px-4 font-medium">Paid by</th>
                 <th className="py-3 px-4 font-medium">Bill no.</th>
+                {showCompanyColumn && <th className="py-3 px-4 font-medium">Company</th>}
                 <th className="py-3 px-4 font-medium text-right">Amount</th>
               </tr>
             </thead>
@@ -332,6 +352,7 @@ function ExpensesScreen() {
                   <td className="py-3 px-4 text-slate-700">{e.paidTo || "—"}</td>
                   <td className="py-3 px-4 text-slate-700">{paidThroughLabel(e.paidThrough)}</td>
                   <td className="py-3 px-4 text-slate-700">{e.reference || "—"}</td>
+                  {showCompanyColumn && <td className="py-3 px-4 text-slate-700">{companyName.get(recordCompanyId(e.companyId, mainId) || "") || "—"}</td>}
                   <td className="py-3 px-4 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                     {rupees(e.amount)}
                     {e.gstAmount > 0 && <span className="block text-xs font-normal text-slate-500">GST {rupees(e.gstAmount)}</span>}
@@ -395,6 +416,23 @@ function ExpensesScreen() {
                 className={`${fieldCls} tabular-nums`}
               />
             </div>
+            {(activeCompanies.length > 1 || (formCompanyId !== mainId && companies.length > 1)) && (
+              <div className="sm:col-span-2">
+                <label className={labelCls} htmlFor="exp-company">
+                  Company
+                </label>
+                <select id="exp-company" value={formCompanyId} onChange={(e) => set("companyId", e.target.value)} className={fieldCls}>
+                  {companies
+                    .filter((c) => c.isActive !== false || c.id === formCompanyId)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {companyLabel(c)}
+                        {c.isActive === false ? " (switched off)" : ""}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
             <div className="sm:col-span-2">
               <span className={labelCls}>Paid by</span>
               <PaidThroughPicker name="exp-paid-through" value={form.paidThrough} onChange={(v) => set("paidThrough", v)} />

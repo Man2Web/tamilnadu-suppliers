@@ -1,22 +1,37 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { Printer } from "lucide-react";
 import type { TdsReport } from "@/lib/books/reports";
 import { financialYearOf, todayInIndia } from "@/lib/books/dashboard";
 import { OwnerOnly, fieldCls, secondaryBtn } from "@/components/books/ui";
-import { Card, Notice, ReportsHub, dateLabel, money, tdCls, thCls, useReport } from "@/components/reports/ReportParts";
+import {
+  Card,
+  CompanyPicker,
+  Notice,
+  ReportsHub,
+  dateLabel,
+  money,
+  reportTitle,
+  tdCls,
+  thCls,
+  useReport,
+  useReportCompany,
+} from "@/components/reports/ReportParts";
 
 // ============================================================================
 // TDS report: tax that company customers cut from their payments, for one
-// financial year, with totals per customer. Match it with Form 26AS.
+// financial year, with totals per customer, for all companies or one (a TDS
+// entry belongs to its bill's company). Match it with Form 26AS.
 // ============================================================================
 
 function TdsScreen() {
   const today = todayInIndia();
   const [fy, setFy] = useState<"current" | "previous">("current");
-  const { data, error, loading } = useReport<TdsReport>(`/api/reports/tds?fy=${fy}`);
+  const { companyId, setCompanyId, companies, apiParam } = useReportCompany();
+  const { data, error, loading } = useReport<TdsReport>(`/api/reports/tds?fy=${fy}${apiParam}`);
+  const manyCompanies = (companies?.length || 0) > 1;
 
   return (
     <div className="max-w-[1200px] mx-auto flex flex-col gap-6">
@@ -24,10 +39,14 @@ function TdsScreen() {
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">TDS report</h1>
-          <p className="mt-1 text-base text-slate-500">Tax that company customers cut from their payments{data ? ` · ${data.period.label}` : ""}</p>
+          <h1 className="text-2xl font-semibold text-slate-900">{reportTitle("TDS report", data?.company)}</h1>
+          <p className="mt-1 text-base text-slate-500">
+            Tax that company customers cut from their payments{data ? ` · ${data.period.label}` : ""}
+            {data && !data.company && manyCompanies ? " · All companies" : ""}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
           <select aria-label="Financial year" value={fy} onChange={(e) => setFy(e.target.value as "current" | "previous")} className={`${fieldCls} w-auto h-10 text-sm`}>
             <option value="current">This financial year ({financialYearOf(today).label})</option>
             <option value="previous">Last financial year ({financialYearOf(today, "previous").label})</option>
@@ -153,7 +172,9 @@ function TdsScreen() {
 export default function TdsReportPage() {
   return (
     <OwnerOnly>
-      <TdsScreen />
+      <Suspense fallback={<p className="py-12 text-center text-base text-slate-500">Loading…</p>}>
+        <TdsScreen />
+      </Suspense>
     </OwnerOnly>
   );
 }

@@ -12,6 +12,9 @@
 //   part of the cost.
 // - Expenses in the "GST paid to government" category are not spending: they
 //   take the GST owed down.
+// - Company-wise: a bill and its payments belong to the bill's company; an
+//   expense or purchase to its own company, or to the main company when it has
+//   none (see companies.ts). Cash and bank are shared by all companies.
 // ============================================================================
 
 import type { Bill, Company, Payment } from "@/lib/types";
@@ -21,6 +24,7 @@ import { countsInTotals, summarizeAccounts, type LedgerLine } from "./banking";
 import { financialYearOf, isLiveBill, type FinancialYearChoice } from "./dashboard";
 import { GST_PAID_CATEGORY, expenseCategoryLabel } from "./expenseCategories";
 import { computePayables } from "./payables";
+import { companyLabel, mainCompany, recordCompanyId } from "./companies";
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const num = (v: unknown) => {
@@ -30,6 +34,20 @@ const num = (v: unknown) => {
 const day = (d?: string | null) => String(d || "").slice(0, 10);
 const sum = <T>(rows: T[], f: (r: T) => number) => round2(rows.reduce((s, r) => s + f(r), 0));
 const hasGstin = (v?: string | null) => String(v || "").trim().length > 0;
+
+/** A company a report is for (null in a report = all companies together). */
+export interface ReportCompanyRef {
+  id: string;
+  name: string;
+}
+
+type CompanyInfo = Pick<Company, "id" | "name" | "displayName"> & { isActive?: boolean; createdAt?: string };
+
+const companyRef = (companies: CompanyInfo[] | undefined, id: string | null | undefined): ReportCompanyRef | null => {
+  if (!id) return null;
+  const c = (companies || []).find((x) => x.id === id);
+  return { id, name: c ? companyLabel(c) : "" };
+};
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -198,7 +216,7 @@ export interface GstReport {
     balance: number;
     toPay: number;
     extraCredit: number;
-    /** Purchases and expenses are not kept per company: with two or more GST companies these are for all of them. */
+    /** Input credit and GST paid are for all companies together: with two or more GST companies, say so. */
     sharedAcrossCompanies: boolean;
   };
   inputLines: GstInputLine[];
@@ -398,6 +416,8 @@ export function buildGstReport(input: {
 
 export interface ProfitLoss {
   period: ReportPeriod;
+  /** The company chosen, or null for all companies together. */
+  company: ReportCompanyRef | null;
   income: {
     /** Items and charges less discount, before GST. */
     rent: number;
@@ -428,9 +448,22 @@ export const expenseCost = (e: Expense) => round2(num(e.amount) - (hasGstin(e.ve
 /** Cost of a purchase: its total, less GST that can be claimed back (vendor GSTIN saved). */
 export const purchaseCost = (p: Purchase) => round2(num(p.totalAmount) - (hasGstin(p.vendorGstin) ? num(p.gstAmount) : 0));
 
-export function buildProfitLoss(input: { bills: Bill[]; expenses: Expense[]; purchases: Purchase[]; period: ReportPeriod }): ProfitLoss {
+export function buildProfitLoss(input: {
+  bills: Bill[];
+  expenses: Expense[];
+  purchases: Purchase[];
+  period: ReportPeriod;
+  /** All companies (to find the main company and the chosen company's name). */
+  companies?: CompanyInfo[];
+  /** One company only; empty = all companies together. */
+  companyId?: string | null;
+}): ProfitLoss {
   const { period } = input;
-  const bills = input.bills.filter((b) => isLiveBill(b) && inPeriod(b.billDate, period));
+  const companyId = input.companyId || null;
+  const mainId = mainCompany(input.companies || [])?.id || null;
+  // An expense or purchase with no company counts for the main company.
+  const forCompany = (id: string | null | undefined) => !companyId || recordCompanyId(id, mainId) === companyId;
+  const bills = input.bills.filter((b) => isLiveBill(b) && inPeriod(b.billDate, period) && (!companyId || b.companyId === companyId));
   let rent = 0;
   let extraRent = 0;
   let damage = 0;
@@ -455,7 +488,7 @@ export function buildProfitLoss(input: { bills: Bill[]; expenses: Expense[]; pur
 
   const byCategory = new Map<string, { key: string; label: string; amount: number; count: number }>();
   for (const e of input.expenses) {
-    if (e.category === GST_PAID_CATEGORY || !inPeriod(e.expenseDate, period)) continue;
+    if (e.category === GST_PAID_CATEGORY || !inPeriod(e.expenseDate, period) || !forCompany(e.companyId)) continue;
     const row = byCategory.get(e.category) || { key: e.category, label: expenseCategoryLabel(e.category), amount: 0, count: 0 };
     row.amount += expenseCost(e);
     row.count += 1;
@@ -463,12 +496,13 @@ export function buildProfitLoss(input: { bills: Bill[]; expenses: Expense[]; pur
   }
   const categories = [...byCategory.values()].map((r) => ({ ...r, amount: round2(r.amount) })).sort((a, b) => b.amount - a.amount);
   const expensesTotal = sum(categories, (r) => r.amount);
-  const purchases = input.purchases.filter((p) => inPeriod(p.purchaseDate, period));
+  const purchases = input.purchases.filter((p) => inPeriod(p.purchaseDate, period) && forCompany(p.companyId));
   const stock = sum(purchases, purchaseCost);
   const spendingTotal = round2(expensesTotal + stock);
 
   return {
     period,
+    company: companyRef(input.companies, companyId),
     income,
     spending: { categories, expensesTotal, stock, purchaseCount: purchases.length, total: spendingTotal },
     profit: round2(income.total - spendingTotal),
@@ -482,6 +516,11 @@ export function buildProfitLoss(input: { bills: Bill[]; expenses: Expense[]; pur
 
 export interface BalanceSheet {
   asOn: string;
+  /**
+   * The company chosen on the screen. The balance sheet is always for all companies together
+   * (cash and bank are shared); this is only shown so the screen can say so.
+   */
+  company?: ReportCompanyRef | null;
   have: {
     accounts: Array<{ id: string; name: string; kind: "CASH" | "BANK"; balance: number }>;
     /** Money in minus out that no account takes (a payment type no account is set for). */
@@ -629,6 +668,8 @@ export function buildBalanceSheet(input: {
 
 export interface TdsReport {
   period: ReportPeriod;
+  /** The company chosen, or null for all companies together. */
+  company: ReportCompanyRef | null;
   rows: Array<{
     id: string;
     date: string;
@@ -650,11 +691,18 @@ export function buildTdsReport(input: {
   period: ReportPeriod;
   billNumbers?: Record<string, string>;
   billCustomers?: Record<string, string>;
-  companies?: Array<Pick<Company, "id" | "name" | "displayName">>;
+  /** Bill id → its company. A TDS entry on a bill belongs to the bill's company. */
+  billCompanies?: Record<string, string>;
+  companies?: CompanyInfo[];
+  /** One company only; empty = all companies together. */
+  companyId?: string | null;
 }): TdsReport {
   const companyName = new Map((input.companies || []).map((c) => [c.id, c.displayName || c.name]));
+  const companyId = input.companyId || null;
+  const companyOf = (p: Payment) => (p.billId && input.billCompanies?.[p.billId]) || p.companyId;
   const tds = input.payments
     .filter((p) => !p.isReversed && p.paymentType === "TDS" && inPeriod(p.paymentDate, input.period))
+    .filter((p) => !companyId || companyOf(p) === companyId)
     .map((p) => ({ p, customerName: (p.billId && input.billCustomers?.[p.billId]) || p.customerName || "Customer" }));
   const rows: TdsReport["rows"] = tds
     .map(({ p, customerName }) => ({
@@ -663,7 +711,7 @@ export function buildTdsReport(input: {
       customerName,
       billId: p.billId || null,
       billNumber: (p.billId && input.billNumbers?.[p.billId]) || "",
-      companyName: companyName.get(p.companyId) || "",
+      companyName: companyName.get(companyOf(p)) || "",
       reference: p.referenceNumber || p.paymentNumber || "",
       amount: round2(num(p.amount)),
     }))
@@ -681,6 +729,7 @@ export function buildTdsReport(input: {
 
   return {
     period: input.period,
+    company: companyRef(input.companies, companyId),
     rows,
     byCustomer: [...byCustomerMap.values()]
       .map((r) => ({ ...r, amount: round2(r.amount) }))

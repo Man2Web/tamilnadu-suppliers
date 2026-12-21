@@ -1,17 +1,18 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { BarChart3 } from "lucide-react";
 import type { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { depositsHeldOn, financialYearOf, isLiveBill, moneyToCollect, todayInIndia } from "@/lib/books/dashboard";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { ReportsHub } from "@/components/reports/ReportParts";
+import { CompanyPicker, ReportsHub, reportTitle, useReportCompany } from "@/components/reports/ReportParts";
 
 // ============================================================================
 // Bills report: every bill raised (not drafts, not cancelled) with its total
 // and the money still to collect. Same rules as Home, so the numbers match.
+// For all companies or one (?companyId=, filtered by the bills API).
 // ============================================================================
 
 type Period = "month" | "year" | "all";
@@ -20,25 +21,39 @@ const dateLabel = (d?: string | null) =>
   d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
 
 export default function ReportsPage() {
+  return (
+    <Suspense fallback={<p className="py-12 text-center text-base text-slate-500">Loading…</p>}>
+      <BillsReport />
+    </Suspense>
+  );
+}
+
+function BillsReport() {
   // The money reports (GST, profit and loss, balance sheet, TDS) are for the owner and admins only.
   const { isAdmin } = useAuth();
-  const [bills, setBills] = useState<Bill[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { companyId, setCompanyId, companies, chosen } = useReportCompany();
+  const [result, setResult] = useState<{ companyId: string; bills: Bill[] | null; error: string | null } | null>(null);
   const [period, setPeriod] = useState<Period>("year");
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/bills", { credentials: "include", cache: "no-store" })
+    const url = companyId ? `/api/bills?companyId=${encodeURIComponent(companyId)}` : "/api/bills";
+    fetch(url, { credentials: "include", cache: "no-store" })
       .then(async (res) => {
         const d = await res.json().catch(() => null);
         if (!res.ok) throw new Error(d?.error || "Could not load the bills.");
-        if (!cancelled) setBills(Array.isArray(d) ? d : []);
+        if (!cancelled) setResult({ companyId, bills: Array.isArray(d) ? d : [], error: null });
       })
-      .catch((e: Error) => !cancelled && setError(e.message));
+      .catch((e: Error) => !cancelled && setResult({ companyId, bills: null, error: e.message }));
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [companyId]);
+  // Nothing old is shown while another company's bills load.
+  const ready = result?.companyId === companyId;
+  const bills = ready ? result.bills : null;
+  const error = ready ? result.error : null;
+  const manyCompanies = (companies?.length || 0) > 1;
 
   const today = todayInIndia();
   const fy = financialYearOf(today);
@@ -61,6 +76,9 @@ export default function ReportsPage() {
   // Money to collect and deposits held are for all bills as of today, exactly as on Home.
   const toCollect = moneyToCollect(bills || []);
   const deposits = depositsHeldOn(bills || []);
+  // The Company column is left out when one company is chosen (every line would say the same).
+  const showCompany = !companyId;
+  const columns = showCompany ? 8 : 7;
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto">
@@ -69,27 +87,38 @@ export default function ReportsPage() {
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <BarChart3 className="w-6 h-6 text-indigo-600" />
-            Bills report
+            {reportTitle("Bills report", companyId ? chosen : null)}
           </h1>
-          <p className="text-sm text-slate-500 mt-1">Bills raised, money to collect and deposits held. Drafts and cancelled bills are not counted.</p>
+          <p className="text-sm text-slate-500 mt-1">
+            Bills raised, money to collect and deposits held{!companyId && manyCompanies ? " for all companies" : ""}. Drafts and cancelled
+            bills are not counted.
+          </p>
         </div>
-        <div className="flex gap-1 rounded-lg border border-slate-300 bg-white p-1" role="radiogroup" aria-label="Period">
-          {([
-            ["month", "This month"],
-            ["year", "This financial year"],
-            ["all", "All time"],
-          ] as const).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={period === key}
-              onClick={() => setPeriod(key)}
-              className={`h-9 px-3 rounded-md text-sm ${period === key ? "bg-blue-700 text-white font-medium" : "text-slate-700 hover:bg-slate-50"}`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <CompanyPicker
+            companies={companies}
+            value={companyId}
+            onChange={setCompanyId}
+            className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-300"
+          />
+          <div className="flex gap-1 rounded-lg border border-slate-300 bg-white p-1" role="radiogroup" aria-label="Period">
+            {([
+              ["month", "This month"],
+              ["year", "This financial year"],
+              ["all", "All time"],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={period === key}
+                onClick={() => setPeriod(key)}
+                className={`h-9 px-3 rounded-md text-sm ${period === key ? "bg-blue-700 text-white font-medium" : "text-slate-700 hover:bg-slate-50"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -133,7 +162,7 @@ export default function ReportsPage() {
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <th className="py-2.5 px-3 font-medium">Bill no.</th>
                 <th className="py-2.5 px-3 font-medium">Date</th>
-                <th className="py-2.5 px-3 font-medium">Company</th>
+                {showCompany && <th className="py-2.5 px-3 font-medium">Company</th>}
                 <th className="py-2.5 px-3 font-medium">Customer</th>
                 <th className="py-2.5 px-3 font-medium text-right">Before GST</th>
                 <th className="py-2.5 px-3 font-medium text-right">GST</th>
@@ -144,13 +173,13 @@ export default function ReportsPage() {
             <tbody className="divide-y divide-slate-100">
               {bills === null && !error ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-500">
+                  <td colSpan={columns} className="py-8 text-center text-slate-500">
                     Loading…
                   </td>
                 </tr>
               ) : shown.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-500">
+                  <td colSpan={columns} className="py-8 text-center text-slate-500">
                     No bills {range ? `in ${range.label}` : "yet"}
                   </td>
                 </tr>
@@ -163,7 +192,7 @@ export default function ReportsPage() {
                       </Link>
                     </td>
                     <td className="py-2 px-3 text-slate-600 whitespace-nowrap">{dateLabel(b.billDate)}</td>
-                    <td className="py-2 px-3 text-slate-700">{b.companySnapshot?.displayName}</td>
+                    {showCompany && <td className="py-2 px-3 text-slate-700">{b.companySnapshot?.displayName}</td>}
                     <td className="py-2 px-3 text-slate-900">{b.customerName}</td>
                     <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(b.taxableAmount)}</td>
                     <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(b.totalTax)}</td>
@@ -178,7 +207,7 @@ export default function ReportsPage() {
             {shown.length > 0 && (
               <tfoot className="border-t border-slate-200 bg-slate-50/60 font-medium">
                 <tr>
-                  <td colSpan={4} className="py-2.5 px-3 text-slate-700">
+                  <td colSpan={showCompany ? 4 : 3} className="py-2.5 px-3 text-slate-700">
                     Total of {shown.length} {shown.length === 1 ? "bill" : "bills"}
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums">{formatINR(shownTaxable)}</td>

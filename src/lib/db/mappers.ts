@@ -483,6 +483,7 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
     cancelReason: row.cancel_reason || null,
     cancelledAt: row.cancelled_at || null,
     sentAt: row.sent_at || null,
+    changedAfterSentAt: row.changed_after_sent_at || null,
     sentBy: row.sent_by || null,
     cancelledBy: row.cancelled_by || null,
     rentalStartDate: row.rental_start_date,
@@ -670,6 +671,7 @@ export function mapBillToRow(bill: Partial<Bill>): Record<string, any> {
   if (bill.cancelReason !== undefined) row.cancel_reason = bill.cancelReason || null;
   if (bill.cancelledAt !== undefined) row.cancelled_at = bill.cancelledAt || null;
   if (bill.sentAt !== undefined) row.sent_at = bill.sentAt || null;
+  if (bill.changedAfterSentAt !== undefined) row.changed_after_sent_at = bill.changedAfterSentAt || null;
   if (bill.sentBy !== undefined) row.sent_by = bill.sentBy || null;
   if (bill.cancelledBy !== undefined) row.cancelled_by = bill.cancelledBy || null;
   if (bill.rentalStartDate !== undefined) row.rental_start_date = bill.rentalStartDate;

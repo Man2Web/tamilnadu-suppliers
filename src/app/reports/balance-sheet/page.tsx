@@ -1,16 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { Printer } from "lucide-react";
 import type { BalanceSheet } from "@/lib/books/reports";
 import { todayInIndia } from "@/lib/books/dashboard";
 import { OwnerOnly, fieldCls, secondaryBtn } from "@/components/books/ui";
-import { Card, MoneyRow, Notice, ReportsHub, dateLabel, money, useReport } from "@/components/reports/ReportParts";
+import { Card, CompanyPicker, MoneyRow, Notice, ReportsHub, dateLabel, money, useReport, useReportCompany } from "@/components/reports/ReportParts";
 
 // ============================================================================
 // Balance sheet on one date: what the business has, what it owes, and the
 // owner's money in the business (worked out as the difference).
+// Always for all companies together: cash and bank are shared, so it is not
+// split. With a company chosen it says so in one plain line.
 // ============================================================================
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -18,8 +20,10 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 function BalanceSheetScreen() {
   const today = todayInIndia();
   const [date, setDate] = useState(today);
-  const { data, error, loading } = useReport<BalanceSheet>(`/api/reports/balance-sheet?date=${date}`);
+  const { companyId, setCompanyId, companies, apiParam } = useReportCompany();
+  const { data, error, loading } = useReport<BalanceSheet>(`/api/reports/balance-sheet?date=${date}${apiParam}`);
   const have = data?.have;
+  const manyCompanies = (companies?.length || 0) > 1;
   const owe = data?.owe;
 
   return (
@@ -29,9 +33,12 @@ function BalanceSheetScreen() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Balance sheet</h1>
-          <p className="mt-1 text-base text-slate-500">What the business has and what it owes, on {dateLabel(date)}</p>
+          <p className="mt-1 text-base text-slate-500">
+            What the business has and what it owes{manyCompanies ? " (all companies together)" : ""}, on {dateLabel(date)}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
           <label className="flex items-center gap-2 text-sm text-slate-600">
             On
             <input
@@ -54,6 +61,7 @@ function BalanceSheetScreen() {
 
       {data && have && owe && (
         <>
+          {data.company && <Notice>Balance sheet is for all companies together (cash and bank are shared).</Notice>}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card title="What you have" className="pb-3">
               <div className="px-5 mt-2">
@@ -145,7 +153,9 @@ function BalanceSheetScreen() {
 export default function BalanceSheetPage() {
   return (
     <OwnerOnly>
-      <BalanceSheetScreen />
+      <Suspense fallback={<p className="py-12 text-center text-base text-slate-500">Loading…</p>}>
+        <BalanceSheetScreen />
+      </Suspense>
     </OwnerOnly>
   );
 }

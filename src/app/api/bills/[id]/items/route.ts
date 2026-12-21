@@ -25,6 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           productId: typeof l?.productId === "string" ? l.productId : undefined,
           quantity: l?.quantity,
           unitPrice: l?.unitPrice,
+          days: l?.days,
         }))
       : null;
     if (!lines) return NextResponse.json({ error: "No items were sent. Press Edit bill again." }, { status: 400 });

@@ -59,6 +59,8 @@ export interface Purchase {
   vendorName: string;
   vendorGstin?: string | null;
   vendorInvoiceNumber?: string | null;
+  /** The company this purchase is for (empty = the main company). */
+  companyId?: string | null;
   purchaseDate: string;
   items: PurchaseItem[];
   subtotal: number;
@@ -200,6 +202,8 @@ export interface Expense {
   vendorGstin?: string | null;
   reference?: string | null;
   notes?: string | null;
+  /** The company this expense is for (empty = the main company). */
+  companyId?: string | null;
   createdBy?: string | null;
   createdAt: string;
   updatedAt: string;

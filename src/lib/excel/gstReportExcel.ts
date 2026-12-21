@@ -28,7 +28,7 @@ export function buildGstReportWorkbook(report: GstReport): Buffer {
   add(
     "Summary",
     [
-      ["GST report", report.month.label],
+      [c ? `GST report – ${c.name}` : "GST report", report.month.label],
       ["Company", c ? c.legalName || c.name : "No GST company"],
       ["GSTIN", c?.gstin || ""],
       ["State", c?.state || ""],
@@ -51,7 +51,7 @@ export function buildGstReportWorkbook(report: GstReport): Buffer {
       [],
       ["Notes"],
       ["Bills that are drafts or cancelled are not counted. Extra days rent and late fees are counted in the month of the bill date."],
-      ...(s.sharedAcrossCompanies ? [["Purchases and expenses are not kept per company, so input credit and GST paid are for all companies together."]] : []),
+      ...(s.sharedAcrossCompanies ? [["Input credit (GST on purchases and expenses) and GST paid are for all companies together."]] : []),
     ],
     [58, 18]
   );

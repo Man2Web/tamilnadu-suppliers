@@ -107,6 +107,28 @@ export function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+/**
+ * Item lines of a quotation / bill (document_lines, or the items of a branch) with a renamed item's new
+ * name on every line of that item. Note lines, lines of other items and everything else on a line stay as
+ * they are. Null when no line changes.
+ */
+export function renameItemOnLines(lines: unknown, productId: string, newName: string): any[] | null {
+  if (!Array.isArray(lines)) return null;
+  let changed = false;
+  const out = lines.map((line: any) => {
+    if (!line || typeof line !== "object" || line.entryType === "note") return line;
+    if (String(line.productId || "") !== productId || line.itemName === newName) return line;
+    changed = true;
+    return { ...line, itemName: newName };
+  });
+  return changed ? out : null;
+}
+
+/** Count for messages: 1 bill, 2 bills, 2 gate passes. */
+function countOf(n: number, word: string, plural = `${word}s`): string {
+  return `${n} ${n === 1 ? word : plural}`;
+}
+
 export class SupabaseStore {
   private executorOverride?: PostgresExecutor | any;
 
@@ -391,7 +413,7 @@ export class SupabaseStore {
 
   /** True when any bill, quotation, payment, gate pass or return belongs to the company. */
   private async companyHasRecords(companyId: string): Promise<boolean> {
-    for (const table of ["bills", "quotations", "payments", "gate_passes", "returns"]) {
+    for (const table of ["bills", "quotations", "payments", "gate_passes", "returns", "expenses", "purchases"]) {
       const { data, error } = await this.supabase.from(table).select("id").eq("company_id", companyId).limit(1);
       if (error) throw new Error(friendlyDbError("checking the company's records", error));
       if (Array.isArray(data) && data.length > 0) return true;
@@ -898,10 +920,176 @@ export class SupabaseStore {
       ] as const) {
         delete details[key];
       }
-      void actorName;
       const checked = await tx.checkProductDetails(details, live);
-      return tx.updateProduct(live.id, checked);
+      const saved = await tx.updateProduct(live.id, checked);
+
+      // A new name goes on every quotation, bill and gate pass of this item too (same transaction: all or nothing)
+      if (checked.name !== undefined && saved.name !== live.name) {
+        let changed: { quotations: number; bills: number; gatePasses: number };
+        try {
+          changed = await tx.putNewItemNameOnRecords(live.id, live.name, saved.name);
+        } catch (err: any) {
+          console.error(`[SupabaseStore] Renaming "${live.name}" on quotations and bills failed:`, err?.message || err);
+          throw new Error(
+            `The name could not be changed on the old quotations and bills, so nothing was changed. Please try again. (${err?.message || "database error"})`
+          );
+        }
+        const where =
+          changed.gatePasses > 0
+            ? `${countOf(changed.quotations, "quotation")}, ${countOf(changed.bills, "bill")} and ${countOf(changed.gatePasses, "gate pass", "gate passes")}`
+            : `${countOf(changed.quotations, "quotation")} and ${countOf(changed.bills, "bill")}`;
+        const label = `Name changed: ${live.name} → ${saved.name}; updated on ${where}`;
+        await tx.recordAuditLog({
+          entityType: "PRODUCT",
+          entityId: live.id,
+          entityNumber: saved.name.slice(0, 100),
+          action: "PRODUCT_RENAMED",
+          actionLabel: label.length > 255 ? `${label.slice(0, 254)}…` : label,
+          actor: { id: "system", name: actorName || "System" },
+          details: {
+            summary: label,
+            previousValues: { name: live.name },
+            newValues: { name: saved.name },
+            quotationsChanged: changed.quotations,
+            billsChanged: changed.bills,
+            gatePassesChanged: changed.gatePasses,
+          },
+        });
+      }
+      return saved;
     });
+  }
+
+  /**
+   * After an item is renamed in Products: puts the new name on every line of that item on quotations, bills
+   * (their lines and damage / missing entries), gate passes and returns, whatever their status, and on the
+   * item's special customer rates, stock history rows and purchase lines that still show the old name (a
+   * name typed differently on a purchase is kept). Note lines, other items, sizes, rates and quantities are
+   * never touched. Call it inside the rename's transaction so either everything changes or nothing does.
+   * Returns how many quotations, bills and gate passes changed.
+   */
+  async putNewItemNameOnRecords(
+    productId: string,
+    oldName: string,
+    newName: string
+  ): Promise<{ quotations: number; bills: number; gatePasses: number }> {
+    const quotationIds = new Set<string>();
+    const billIds = new Set<string>();
+    const gatePassIds = new Set<string>();
+
+    // 1. Item rows of quotations, bills, gate passes and returns (one row per item line)
+    const itemTables: { table: string; parent: string; ids?: Set<string> }[] = [
+      { table: "quotation_items", parent: "quotation_id", ids: quotationIds },
+      { table: "bill_items", parent: "bill_id", ids: billIds },
+      { table: "gate_pass_items", parent: "gate_pass_id", ids: gatePassIds },
+      { table: "return_items", parent: "return_id" },
+    ];
+    for (const { table, parent, ids } of itemTables) {
+      const hasEntryType = table === "quotation_items" || table === "bill_items";
+      const { data, error } = await this.supabase
+        .from(table)
+        .select(`id, ${parent}, item_name${hasEntryType ? ", entry_type" : ""}`)
+        .eq("product_id", productId);
+      if (error) throw new Error(friendlyDbError(`reading ${table.replace(/_/g, " ")} of the item`, error));
+      const rows = (Array.isArray(data) ? data : []).filter(
+        (r: any) => r.entry_type !== "note" && r.item_name !== newName
+      );
+      for (let i = 0; i < rows.length; i += 500) {
+        const chunk = rows.slice(i, i + 500);
+        const { error: updError } = await this.supabase
+          .from(table)
+          .update({ item_name: newName })
+          .in("id", chunk.map((r: any) => r.id));
+        if (updError) throw new Error(friendlyDbError(`changing the item name on ${table.replace(/_/g, " ")}`, updError));
+      }
+      if (ids) for (const r of rows) if (r[parent]) ids.add(String(r[parent]));
+    }
+
+    // 2. The lines kept on each quotation / bill (document_lines, old branch lists, damage / missing entries)
+    const renameBranches = (branches: unknown): any[] | null => {
+      if (!Array.isArray(branches)) return null;
+      let changed = false;
+      const out = branches.map((b: any) => {
+        const items = b && typeof b === "object" ? renameItemOnLines(b.items, productId, newName) : null;
+        if (!items) return b;
+        changed = true;
+        return { ...b, items };
+      });
+      return changed ? out : null;
+    };
+    const documentPatch = (row: any, withIncidents: boolean): Record<string, any> | null => {
+      const patch: Record<string, any> = {};
+      const lines = renameItemOnLines(row.document_lines, productId, newName);
+      if (lines) patch.document_lines = lines;
+      const branches = renameBranches(row.branches);
+      if (branches) patch.branches = branches;
+      if (withIncidents && Array.isArray(row.incidents)) {
+        let changed = false;
+        const incidents = row.incidents.map((inc: any) => {
+          if (!inc || String(inc.productId || "") !== productId || inc.productName === newName) return inc;
+          changed = true;
+          return { ...inc, productName: newName };
+        });
+        if (changed) patch.incidents = incidents;
+      }
+      return Object.keys(patch).length > 0 ? patch : null;
+    };
+    for (const id of await this.patchJsonRows("quotations", "document_lines, branches", (r) => documentPatch(r, false))) {
+      quotationIds.add(id);
+    }
+    for (const id of await this.patchJsonRows("bills", "document_lines, branches, incidents", (r) => documentPatch(r, true))) {
+      billIds.add(id);
+    }
+
+    // 3. Special customer rates and stock history rows of the item show its name too
+    for (const table of ["customer_rates", "stock_entries"]) {
+      const { error } = await this.supabase.from(table).update({ product_name: newName }).eq("product_id", productId);
+      if (error) throw new Error(friendlyDbError(`changing the item name on ${table.replace(/_/g, " ")}`, error));
+    }
+
+    // 4. Purchase lines that still show the old name (a name typed differently from the vendor's bill is kept)
+    await this.patchJsonRows("purchases", "items", (row) => {
+      if (!Array.isArray(row.items)) return null;
+      let changed = false;
+      const items = row.items.map((it: any) => {
+        if (!it || String(it.productId || "") !== productId || it.itemName !== oldName) return it;
+        changed = true;
+        return { ...it, itemName: newName };
+      });
+      return changed ? { items } : null;
+    });
+
+    return { quotations: quotationIds.size, bills: billIds.size, gatePasses: gatePassIds.size };
+  }
+
+  /**
+   * Changes JSON columns row by row: reads every row, and for the rows `patchOf` wants to change reads them
+   * again locked (inside a transaction) so a save made at the same moment is not overwritten, then writes
+   * only the changed columns. Returns the ids of the rows changed.
+   */
+  private async patchJsonRows(
+    table: "quotations" | "bills" | "purchases",
+    columns: string,
+    patchOf: (row: any) => Record<string, any> | null
+  ): Promise<string[]> {
+    const { data, error } = await this.supabase.from(table).select(`id, ${columns}`);
+    if (error) throw new Error(friendlyDbError(`reading ${table}`, error));
+    const wanted = (Array.isArray(data) ? data : []).filter((r: any) => patchOf(r)).map((r: any) => r.id);
+    const changedIds: string[] = [];
+    for (let i = 0; i < wanted.length; i += 200) {
+      let query = this.supabase.from(table).select(`id, ${columns}`).in("id", wanted.slice(i, i + 200));
+      if (this.executorOverride && typeof (query as any).forUpdate === "function") query = (query as any).forUpdate();
+      const { data: locked, error: lockError } = await query;
+      if (lockError) throw new Error(friendlyDbError(`reading ${table}`, lockError));
+      for (const row of Array.isArray(locked) ? locked : []) {
+        const patch = patchOf(row);
+        if (!patch) continue;
+        const { error: updError } = await this.supabase.from(table).update(patch).eq("id", row.id);
+        if (updError) throw new Error(friendlyDbError(`changing the item name on ${table}`, updError));
+        changedIds.push(String(row.id));
+      }
+    }
+    return changedIds;
   }
 
   /** True when the item is on any bill, quotation, stock entry, purchase or customer rate. */
@@ -1761,20 +1949,29 @@ export class SupabaseStore {
     return fresh;
   }
 
-  /** A bill stops being a Draft once it is shared, printed or marked as sent. Only the first time is kept. */
-  async markBillSent(billId: string, actor?: any): Promise<{ sentAt: string; alreadySent: boolean }> {
-    const { data: row, error } = await this.supabase.from("bills").select("id, bill_number, customer_name, status, sent_at").eq("id", billId).maybeSingle();
+  /**
+   * A bill stops being a Draft once it is shared, printed or marked as sent. Only the first time is kept, except when
+   * the bill was changed after it was sent: sending it again then records the new send and clears that mark.
+   */
+  async markBillSent(billId: string, actor?: any): Promise<{ sentAt: string; alreadySent: boolean; sentAgain?: boolean }> {
+    const { data: row, error } = await this.supabase
+      .from("bills")
+      .select("id, bill_number, customer_name, status, sent_at, changed_after_sent_at")
+      .eq("id", billId)
+      .maybeSingle();
     if (error) throw new Error(friendlyDbError("fetching bill", error));
     if (!row) throw new Error("Bill not found");
-    if (row.sent_at) return { sentAt: row.sent_at, alreadySent: true };
+    const again = Boolean(row.sent_at && row.changed_after_sent_at);
+    if (row.sent_at && !again) return { sentAt: row.sent_at, alreadySent: true };
     if (row.status === "CANCELLED") throw new Error("This bill is cancelled.");
     const resolvedActor = this.resolveActor(actor);
     const now = new Date().toISOString();
-    const { error: upErr } = await this.supabase
+    let query = this.supabase
       .from("bills")
-      .update({ sent_at: now, sent_by: resolvedActor?.name || null, updated_at: now })
-      .eq("id", billId)
-      .is("sent_at", null);
+      .update({ sent_at: now, sent_by: resolvedActor?.name || null, changed_after_sent_at: null, updated_at: now })
+      .eq("id", billId);
+    if (!again) query = query.is("sent_at", null);
+    const { error: upErr } = await query;
     if (upErr) throw new Error(friendlyDbError("marking bill as sent", upErr));
     try {
       await this.recordAuditLog({
@@ -1783,14 +1980,18 @@ export class SupabaseStore {
         entityNumber: row.bill_number,
         customerName: row.customer_name,
         action: "BILL_SENT",
-        actionLabel: "Bill sent to customer",
+        actionLabel: again ? "Changed bill sent again" : "Bill sent to customer",
         actor: resolvedActor,
-        details: { summary: `Bill ${row.bill_number} sent to the customer` },
+        details: {
+          summary: again
+            ? `Bill ${row.bill_number} sent to the customer again after the changes`
+            : `Bill ${row.bill_number} sent to the customer`,
+        },
       });
     } catch (auditErr) {
       console.error("[markBillSent] Could not record audit log:", auditErr);
     }
-    return { sentAt: now, alreadySent: false };
+    return { sentAt: now, alreadySent: false, sentAgain: again };
   }
 
   async reviseQuotation(id: string, data: any, actor?: any): Promise<Quotation> {
@@ -3724,6 +3925,13 @@ export class SupabaseStore {
       if (n > 10_000_000) throw new Error(`The rate for ${name} is too big. Check the number.`);
       return n;
     };
+    // Days of one item line; left out, the line keeps its days (a new line gets the bill's days)
+    const checkDays = (d: unknown, fallback: number, name: string) => {
+      if (d === undefined || d === null || String(d).trim() === "") return fallback;
+      const n = Number(d);
+      if (!Number.isInteger(n) || n < 1 || n > 365) throw new Error(`Type the days for ${name} as a whole number from 1 to 365.`);
+      return n;
+    };
 
     // Kept or changed lines (by id) and new lines (no id)
     const kept = new Map<string, any>();
@@ -3737,7 +3945,7 @@ export class SupabaseStore {
         const name = prev.itemName || "this item";
         const quantity = checkQty(raw.quantity, name);
         const unitPrice = checkRate(raw.unitPrice, name);
-        const days = Math.max(1, Number(prev.days || billDays));
+        const days = checkDays(raw.days, Math.max(1, Number(prev.days || billDays)), name);
         kept.set(id, { ...prev, quantity, unitPrice, days, amount: round2(quantity * days * unitPrice) });
         continue;
       }
@@ -3748,6 +3956,7 @@ export class SupabaseStore {
       const name = product.name;
       const quantity = checkQty(raw.quantity, name);
       const unitPrice = checkRate(raw.unitPrice, name);
+      const days = checkDays(raw.days, billDays, name);
       added.push({
         id: crypto.randomUUID(),
         entryType: "product",
@@ -3755,9 +3964,9 @@ export class SupabaseStore {
         itemName: product.name,
         sizeSpec: product.sizeSpec || "",
         quantity,
-        days: billDays,
+        days,
         unitPrice,
-        amount: round2(quantity * billDays * unitPrice),
+        amount: round2(quantity * days * unitPrice),
         notes: null,
         deliveryLocation: bill.deliveryLocation || null,
       });
@@ -3902,6 +4111,8 @@ export class SupabaseStore {
       else {
         if (Number(now.quantity) !== Number(l.quantity)) changes.push(`${label} ${l.quantity} → ${now.quantity}`);
         if (Number(now.unitPrice) !== Number(l.unitPrice)) changes.push(`${label} rate ${formatINR(Number(l.unitPrice))} → ${formatINR(Number(now.unitPrice))}`);
+        const daysBefore = Math.max(1, Number(l.days || billDays));
+        if (Number(now.days) !== daysBefore) changes.push(`${label} days ${daysBefore} → ${now.days}`);
       }
     }
     for (const a of added) changes.push(`added ${a.itemName}${a.sizeSpec ? ` (${a.sizeSpec})` : ""} × ${a.quantity} at ${formatINR(a.unitPrice)}`);
@@ -3951,6 +4162,8 @@ export class SupabaseStore {
       amountPaid: bill.amountPaid,
       advancePaid: bill.advancePaid,
       ...(placeSent ? { supplyState: newPlace } : {}),
+      // Changed after it was sent: the bill page asks staff to send the new bill again
+      ...(bill.sentAt ? { changedAfterSentAt: new Date().toISOString() } : {}),
       ...(newCompany && newNumber
         ? { companyId: newCompany.id, companySnapshot: newCompany, taxType: newCompany.gstType as any, billNumber: newNumber }
         : {}),
@@ -4988,7 +5201,16 @@ export class SupabaseStore {
 
     const updated = await this.updateBill(
       billId,
-      { customerName: name, customerPhone: phone, customerAddress: address, customerGstin: gstin || null, shipToName: shipName || null, shipToAddress: shipAddress || null } as any,
+      {
+        customerName: name,
+        customerPhone: phone,
+        customerAddress: address,
+        customerGstin: gstin || null,
+        shipToName: shipName || null,
+        shipToAddress: shipAddress || null,
+        // Changed after it was sent: the bill page asks staff to send the new bill again
+        ...(bill.sentAt ? { changedAfterSentAt: new Date().toISOString() } : {}),
+      } as any,
       actor
     );
     await this.recordAuditLog({
