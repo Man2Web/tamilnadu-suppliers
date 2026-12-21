@@ -399,11 +399,11 @@ export default function BillWorkspacePage({
 
       setBillLines(flat);
 
-      // What can be typed on each line: Note and Pickup place (returned counts come from "Goods coming back")
+      // What can be typed on each line: Placed at and Note (returned counts come from "Goods coming back")
       const initialStates: Record<string, RowState> = {};
       flat.forEach((item: any) => {
         initialStates[item.id] = {
-          deliveryLocation: item.deliveryLocation || data.deliveryLocation || "",
+          deliveryLocation: item.deliveryLocation || item.pickupLocation || data.deliveryLocation || "",
           pickupLocation: item.pickupLocation || item.deliveryLocation || data.deliveryLocation || "",
           notes: item.notes || item.text || "",
         };
@@ -1872,7 +1872,7 @@ export default function BillWorkspacePage({
                 <th className="py-2.5 px-3 font-medium min-w-[200px]">Item</th>
                 <th className="py-2.5 px-3 font-medium text-right w-20">Qty</th>
                 <th className="py-2.5 px-3 font-medium text-right w-28">Rate / day</th>
-                <th className="py-2.5 px-3 font-medium min-w-[180px]">Pickup place</th>
+                <th className="py-2.5 px-3 font-medium min-w-[180px]">Placed at</th>
                 <th className="py-2.5 px-3 font-medium min-w-[200px]">Note</th>
                 {!isLocked && (
                   <th className="py-2.5 px-2 w-14">
@@ -1891,7 +1891,7 @@ export default function BillWorkspacePage({
               )}
               {displayedLines.map((item) => {
                 const state: RowState = rowStates[item.id] || {
-                  deliveryLocation: item.deliveryLocation || "",
+                  deliveryLocation: item.deliveryLocation || item.pickupLocation || "",
                   pickupLocation: item.pickupLocation || item.deliveryLocation || "",
                   notes: item.notes || item.text || "",
                 };
@@ -1935,22 +1935,13 @@ export default function BillWorkspacePage({
                   );
                 }
 
-                const itemLoc = state.deliveryLocation || item.deliveryLocation || "";
-
                 return (
                   <tr key={item.id} className="hover:bg-slate-50/60 transition">
                     <td className="py-2.5 px-3">
                       <div className="font-medium text-slate-900">{item.itemName}</div>
-                      {(item.sizeSpec || itemLoc) && (
+                      {item.sizeSpec && (
                         <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          {item.sizeSpec && (
-                            <span className="text-xs text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">{item.sizeSpec}</span>
-                          )}
-                          {itemLoc && (
-                            <span className="inline-flex items-center gap-1 text-xs text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
-                              <MapPin className="w-3.5 h-3.5" aria-hidden="true" /> {itemLoc}
-                            </span>
-                          )}
+                          <span className="text-xs text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">{item.sizeSpec}</span>
                         </div>
                       )}
                     </td>
@@ -1959,11 +1950,11 @@ export default function BillWorkspacePage({
                     <td className="py-2.5 px-3">
                       <input
                         type="text"
-                        aria-label={`Pickup place for ${item.itemName}`}
-                        placeholder="e.g. Stage area"
-                        value={state.pickupLocation || ""}
+                        aria-label={`Placed at, for ${item.itemName}`}
+                        placeholder="e.g. Stage side"
+                        value={state.deliveryLocation || ""}
                         disabled={isLocked}
-                        onChange={(e) => updateRowState(item.id, { pickupLocation: e.target.value }, false)}
+                        onChange={(e) => updateRowState(item.id, { deliveryLocation: e.target.value, pickupLocation: e.target.value }, false)}
                         onBlur={() => triggerAutoSave(true)}
                         className={inputCls}
                       />
@@ -1972,7 +1963,7 @@ export default function BillWorkspacePage({
                       <input
                         type="text"
                         aria-label={`Note for ${item.itemName}`}
-                        placeholder="e.g. Deliver to the back gate"
+                        placeholder="e.g. White colour, with bow"
                         value={state.notes || ""}
                         disabled={isLocked}
                         onChange={(e) => updateRowState(item.id, { notes: e.target.value }, false)}

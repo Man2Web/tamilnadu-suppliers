@@ -11,7 +11,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import GstPlaceChoice, { OTHER_STATE_PENDING } from "@/components/documents/GstPlaceChoice";
 import CustomerNameInput from "@/components/ui/CustomerNameInput";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, ArrowUp, ArrowDown, ChevronRight, Loader2, StickyNote, X } from "lucide-react";
+import { Plus, Trash2, ArrowUp, ArrowDown, ChevronRight, Loader2, StickyNote, X, MapPin } from "lucide-react";
 import { Company, Product, Customer } from "@/lib/types";
 import {
   calculateRentalDays,
@@ -415,8 +415,8 @@ export default function CreateBillPage() {
         days: l.entryType === "note" ? 0 : Number(l.days) || 1,
         unitPrice: l.entryType === "note" ? 0 : Number(l.unitPrice) || 0,
         amount: l.entryType === "note" ? 0 : Number(l.amount) || 0,
-        deliveryLocation: l.deliveryLocation || placeOfSupply.trim() || null,
-        notes: l.notes || null,
+        deliveryLocation: l.deliveryLocation?.trim() || placeOfSupply.trim() || null,
+        notes: l.notes?.trim() || null,
       }));
 
     if (!validItems.some((it) => it.entryType === "product")) {
@@ -485,9 +485,10 @@ export default function CreateBillPage() {
   const productCount = lines.filter((l) => l.entryType === "product").length;
   const extrasFilled =
     !!customerAddress || !!customerGstin || !!eventName || billDate !== rentalStartDate;
-  const showItemHall = lines.some((l) => l.entryType === "product" && !!l.deliveryLocation);
-  const [itemHallOn, setItemHallOn] = useState(false);
-  const hallColumn = showItemHall || itemHallOn;
+  // Each item can say where it is placed and have its own note; shown when ticked or when one is filled
+  const lineExtrasFilled = lines.some((l) => l.entryType === "product" && (!!l.deliveryLocation?.trim() || !!l.notes?.trim()));
+  const [lineExtrasOn, setLineExtrasOn] = useState(false);
+  const showLineExtras = lineExtrasFilled || lineExtrasOn;
 
   return (
     <div className="max-w-[1200px] mx-auto pb-32">
@@ -596,10 +597,10 @@ export default function CreateBillPage() {
             <h2 className="text-lg font-semibold text-slate-900">
               Items <span className="text-base font-normal text-slate-500 tabular-nums">({productCount})</span>
             </h2>
-            {!showItemHall && (
-              <label className="inline-flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-                <input type="checkbox" className="w-4 h-4 accent-blue-700" checked={itemHallOn} onChange={(e) => setItemHallOn(e.target.checked)} />
-                Items go to different halls
+            {!lineExtrasFilled && (
+              <label className="inline-flex items-center gap-2 text-base text-slate-700 cursor-pointer">
+                <input type="checkbox" className="w-5 h-5 accent-blue-700" checked={lineExtrasOn} onChange={(e) => setLineExtrasOn(e.target.checked)} />
+                Add where placed and a note for each item
               </label>
             )}
           </div>
@@ -611,7 +612,6 @@ export default function CreateBillPage() {
                   <th className="w-8 text-center">#</th>
                   <th className="px-2 min-w-[260px]">Item</th>
                   <th className="px-2 w-28">Size</th>
-                  {hallColumn && <th className="px-2 min-w-[160px]">Hall / room</th>}
                   <th className="px-2 w-24 text-center">Qty</th>
                   <th className="px-2 w-20 text-center">Days</th>
                   <th className="px-2 w-28 text-right">Rate (₹)</th>
@@ -619,7 +619,7 @@ export default function CreateBillPage() {
                   <th className="w-28"><span className="sr-only">Move or remove</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {lines.map((line, idx) => {
                   const moveButtons = (
                     <div className="flex items-center justify-end gap-0.5">
@@ -639,9 +639,9 @@ export default function CreateBillPage() {
 
                   if (line.entryType === "note") {
                     return (
-                      <tr key={line.id} className="bg-amber-50/50">
+                      <tr key={line.id} className="bg-amber-50/50 border-t border-slate-100">
                         <td className="py-2 text-center text-sm text-slate-500 tabular-nums">{idx + 1}</td>
-                        <td colSpan={hallColumn ? 7 : 6} className="py-2 px-2">
+                        <td colSpan={6} className="py-2 px-2">
                           <div className="flex items-center gap-2">
                             <StickyNote className="w-4 h-4 text-amber-700 shrink-0" />
                             <input
@@ -659,7 +659,8 @@ export default function CreateBillPage() {
                   }
 
                   return (
-                    <tr key={line.id} onKeyDown={enterGoesToNextLine(line.id)}>
+                    <React.Fragment key={line.id}>
+                    <tr onKeyDown={enterGoesToNextLine(line.id)} className="border-t border-slate-100">
                       <td className="py-2 text-center text-sm text-slate-500 tabular-nums">{idx + 1}</td>
                       <td className="py-2 px-2">
                         <SearchableSelect
@@ -682,11 +683,6 @@ export default function CreateBillPage() {
                       <td className="py-2 px-2">
                         <input type="text" value={line.sizeSpec} onChange={(e) => handleItemChange(line.id, "sizeSpec", e.target.value)} className={fieldCls} aria-label="Size" />
                       </td>
-                      {hallColumn && (
-                        <td className="py-2 px-2">
-                          <input type="text" value={line.deliveryLocation || ""} onChange={(e) => handleItemChange(line.id, "deliveryLocation", e.target.value)} className={fieldCls} aria-label="Hall or room" />
-                        </td>
-                      )}
                       <td className="py-2 px-2">
                         <NumberInput id={`qty-${line.id}`} min="1" value={line.quantity || ""} onChange={(e) => handleItemChange(line.id, "quantity", e.target.value)} className={`${fieldCls} text-center tabular-nums font-medium`} aria-label="Quantity" required={!!line.productId} />
                       </td>
@@ -699,6 +695,39 @@ export default function CreateBillPage() {
                       <td className="py-2 px-2 text-right tabular-nums text-slate-900">{formatINR(line.amount || 0)}</td>
                       <td className="py-2">{moveButtons}</td>
                     </tr>
+                    {showLineExtras && (
+                      <tr onKeyDown={enterGoesToNextLine(line.id)}>
+                        <td aria-hidden="true" />
+                        <td colSpan={6} className="pb-3 px-2">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                            <label className="flex items-center gap-2">
+                              <MapPin className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                              <span className="text-sm text-slate-600 shrink-0 w-16">Placed at</span>
+                              <input
+                                type="text"
+                                value={line.deliveryLocation || ""}
+                                onChange={(e) => handleItemChange(line.id, "deliveryLocation", e.target.value)}
+                                placeholder="e.g. Stage side, Dining hall"
+                                className={fieldCls}
+                              />
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <StickyNote className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                              <span className="text-sm text-slate-600 shrink-0 w-16">Note</span>
+                              <input
+                                type="text"
+                                value={line.notes || ""}
+                                onChange={(e) => handleItemChange(line.id, "notes", e.target.value)}
+                                placeholder="e.g. White colour, with bow"
+                                className={fieldCls}
+                              />
+                            </label>
+                          </div>
+                        </td>
+                        <td aria-hidden="true" />
+                      </tr>
+                    )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>

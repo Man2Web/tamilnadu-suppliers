@@ -1330,7 +1330,7 @@ export default function QuotationDetailPage({
               <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                 <th className="py-2.5 px-3 w-10 text-center">#</th>
                 <th className="py-2.5 px-3 min-w-[220px]">Product / Document Line Description</th>
-                <th className="py-2.5 px-3 min-w-[140px]">Delivery Location</th>
+                <th className="py-2.5 px-3 min-w-[180px]">Placed at / Note</th>
                 <th className="py-2.5 px-3 text-center w-24">Qty</th>
                 <th className="py-2.5 px-3 text-center w-24">Days</th>
                 <th className="py-2.5 px-3 text-right w-28">Daily Rate (₹)</th>
@@ -1457,21 +1457,33 @@ export default function QuotationDetailPage({
                         )}
                       </td>
 
-                      {/* Delivery Location */}
+                      {/* Where the things are placed, and a note for this item */}
                       <td className="py-2.5 px-3">
                         {canEdit ? (
-                          <input
-                            type="text"
-                            value={line.deliveryLocation || ""}
-                            onChange={(e) =>
-                              handleProductFieldChange(line.id, "deliveryLocation", e.target.value)
-                            }
-                            placeholder="e.g. Auditorium / Site"
-                            className="w-full border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 focus:ring-1 focus:ring-indigo-500"
-                          />
+                          <div className="space-y-1">
+                            <input
+                              type="text"
+                              aria-label={`Placed at, for ${line.itemName || "this item"}`}
+                              value={line.deliveryLocation || ""}
+                              onChange={(e) =>
+                                handleProductFieldChange(line.id, "deliveryLocation", e.target.value)
+                              }
+                              placeholder="Placed at, e.g. Stage side"
+                              className="w-full border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 focus:ring-1 focus:ring-indigo-500"
+                            />
+                            <input
+                              type="text"
+                              aria-label={`Note for ${line.itemName || "this item"}`}
+                              value={line.notes || ""}
+                              onChange={(e) => handleProductFieldChange(line.id, "notes", e.target.value)}
+                              placeholder="Note, e.g. White colour"
+                              className="w-full border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 focus:ring-1 focus:ring-indigo-500"
+                            />
+                          </div>
                         ) : (
-                          <div className="text-slate-700 text-xs">
-                            {line.deliveryLocation || deliveryLocation || "—"}
+                          <div className="text-slate-700 text-xs space-y-0.5">
+                            <div>{line.deliveryLocation || deliveryLocation || "—"}</div>
+                            {line.notes && <div className="text-slate-600">Note: {line.notes}</div>}
                           </div>
                         )}
                       </td>

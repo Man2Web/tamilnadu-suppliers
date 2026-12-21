@@ -75,6 +75,8 @@ interface LineSource {
   unitPrice?: number | null;
   amount?: number | null;
   deliveryLocation?: string | null;
+  /** Note for this item */
+  notes?: string | null;
 }
 
 interface PrintDoc {
@@ -92,8 +94,10 @@ interface PrintLine {
   /** Note text, or the item name */
   text: string;
   productId: string;
-  /** Hall / room the item goes to ("" when it is just the place of supply) */
+  /** Where the item is placed: hall / room / spot ("" when it is just the place of supply) */
   hall: string;
+  /** Note for this item ("" when none) */
+  note: string;
   sizeSpec: string;
   quantity: number;
   days: number;
@@ -137,6 +141,7 @@ function printLines(d: PrintDoc): { lines: PrintLine[]; fromDocumentLines: boole
     text: pdfText(l.itemName || item?.itemName || "Item"),
     productId: String(l.productId || item?.productId || ""),
     hall: hallOf(d, l.deliveryLocation, item?.deliveryLocation),
+    note: pdfText(String(l.notes || item?.notes || "").trim()),
     sizeSpec: pdfText(l.sizeSpec || item?.sizeSpec || ""),
     quantity: Number(item?.quantity ?? l.quantity) || 0,
     days: Number(item?.days ?? l.days) || 1,
@@ -146,7 +151,7 @@ function printLines(d: PrintDoc): { lines: PrintLine[]; fromDocumentLines: boole
   const toNote = (l: LineSource): PrintLine | null => {
     const text = noteText(l);
     return text
-      ? { kind: "note", text, productId: "", hall: "", sizeSpec: "", quantity: 0, days: 0, unitPrice: 0, amount: 0 }
+      ? { kind: "note", text, productId: "", hall: "", note: "", sizeSpec: "", quantity: 0, days: 0, unitPrice: 0, amount: 0 }
       : null;
   };
 
@@ -269,7 +274,8 @@ function lineRows(lines: PrintLine[]): { rows: RowInput[]; halls: Map<number, st
       continue;
     }
     // Sent / returned counts are for the godown, not the customer: they stay off the bill.
-    const hall = l.hall ? `Hall: ${l.hall}` : "";
+    // Second small lines under the item: where it is placed, and its note
+    const hall = [l.hall ? `Placed at: ${l.hall}` : "", l.note ? `Note: ${l.note}` : ""].filter(Boolean).join("\n");
     if (hall) halls.set(rows.length, hall);
     rows.push([
       serialNo++,
@@ -909,8 +915,10 @@ export interface GatePassPrintInfo {
   deliveryDate?: string | null;
   deliveryTime?: string | null;
   returnBy?: string | null;
-  /** productId -> hall / room the item goes to */
+  /** productId -> where the item is placed (hall / room / spot) */
   hallByProduct?: Record<string, string>;
+  /** productId -> note for the item */
+  noteByProduct?: Record<string, string>;
 }
 
 /** Gate pass details taken from the bill it belongs to. */
@@ -918,11 +926,15 @@ export function gatePassInfoFromBill(bill: Bill | null | undefined): GatePassPri
   if (!bill) return {};
   // The hall / room of each item is kept on the bill's lines (the stored item rows have none)
   const hallByProduct: Record<string, string> = {};
+  const noteByProduct: Record<string, string> = {};
+  const addTo = (map: Record<string, string>, key: string, value: string) => {
+    const prev = map[key];
+    map[key] = prev && !prev.split(", ").includes(value) ? `${prev}, ${value}` : prev || value;
+  };
   for (const line of printLines(bill).lines) {
-    const hall = line.hall;
-    if (line.kind !== "product" || !line.productId || !hall) continue;
-    const prev = hallByProduct[line.productId];
-    hallByProduct[line.productId] = prev && !prev.split(", ").includes(hall) ? `${prev}, ${hall}` : prev || hall;
+    if (line.kind !== "product" || !line.productId) continue;
+    if (line.hall) addTo(hallByProduct, line.productId, line.hall);
+    if (line.note) addTo(noteByProduct, line.productId, line.note);
   }
   return {
     billNumber: bill.billNumber,
@@ -933,6 +945,7 @@ export function gatePassInfoFromBill(bill: Bill | null | undefined): GatePassPri
     deliveryTime: bill.deliveryTime,
     returnBy: bill.expectedReturnDate || bill.rentalEndDate,
     hallByProduct,
+    noteByProduct,
   };
 }
 
@@ -1056,13 +1069,14 @@ function drawGatePass(doc: jsPDF, gp: GatePass, info: GatePassPrintInfo) {
   // Items
   const items = (gp.items || []).filter((it) => Number(it.quantityDispatched || 0) > 0);
   const halls = info.hallByProduct || {};
+  const itemNotes = info.noteByProduct || {};
   const showHall = items.some((it) => halls[it.productId]);
   const totalQty = items.reduce((sum, it) => sum + Number(it.quantityDispatched || 0), 0);
 
-  const head = ["No.", "Item", "Size", ...(showHall ? ["Hall / room"] : []), "Qty", "Loaded", "Received"];
+  const head = ["No.", "Item", "Size", ...(showHall ? ["Placed at"] : []), "Qty", "Loaded", "Received"];
   const body = items.map((it, idx) => [
     String(idx + 1),
-    it.itemName || "",
+    itemNotes[it.productId] ? `${it.itemName || ""}\nNote: ${itemNotes[it.productId]}` : it.itemName || "",
     it.sizeSpec || "",
     ...(showHall ? [halls[it.productId] || ""] : []),
     String(Number(it.quantityDispatched || 0)),
