@@ -46,7 +46,7 @@ function TdsScreen() {
         <>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <Card className="px-5 py-5">
-              <p className="text-sm text-slate-500">TDS cut by customers</p>
+              <p className="text-sm text-slate-500">TDS held by customers</p>
               <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{money(data.total)}</p>
               <p className="text-sm text-slate-500">
                 {data.rows.length} {data.rows.length === 1 ? "entry" : "entries"} from {data.byCustomer.length}{" "}

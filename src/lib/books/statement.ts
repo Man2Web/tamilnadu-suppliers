@@ -63,7 +63,7 @@ export interface CustomerStatementLine {
   key: string;
   date: string;
   kind: StatementLineKind;
-  /** Plain words: "Bill", "Payment received", "TDS cut by you", "Money given back" */
+  /** Plain words: "Bill", "Payment received", "TDS held by you", "Money given back" */
   details: string;
   /** Receipt / payment number or bill number */
   reference: string | null;
@@ -226,7 +226,7 @@ export function buildCustomerStatement(input: { customerId: string; bills: Bill[
     if (p.paymentType === "RENTAL_PAYMENT" || p.paymentType === "ADVANCE" || p.paymentType === "DAMAGE_SETTLEMENT") {
       entries.push({ ...base, key: `pay-${p.id}`, kind: "PAYMENT", details: PAYMENT_WORDS[p.paymentType], billAmount: 0, paid: amount });
     } else if (p.paymentType === "TDS") {
-      entries.push({ ...base, key: `pay-${p.id}`, kind: "TDS", details: "TDS cut by you", method: null, billAmount: 0, paid: amount });
+      entries.push({ ...base, key: `pay-${p.id}`, kind: "TDS", details: "TDS held by you", method: null, billAmount: 0, paid: amount });
     } else if (p.paymentType === "REFUND") {
       entries.push({ ...base, key: `pay-${p.id}`, kind: "REFUND", details: "Money given back", billAmount: 0, paid: -amount });
     }
@@ -386,7 +386,7 @@ export function statementWhatsAppText(input: {
   if (Math.abs(s.opening) > 0.005) lines.push(`Opening balance: ${formatINR(s.opening)}`);
   lines.push(`Bills: ${formatINR(s.billed)} (${s.billCount} ${s.billCount === 1 ? "bill" : "bills"})`);
   lines.push(`Paid: ${formatINR(s.paidTotal)}`);
-  if (s.tds > 0.005) lines.push(`  (includes TDS cut by you: ${formatINR(s.tds)})`);
+  if (s.tds > 0.005) lines.push(`  (includes TDS held by you: ${formatINR(s.tds)})`);
   if (s.refunded > 0.005) lines.push(`  (after money given back: ${formatINR(s.refunded)})`);
   lines.push(`Balance: ${balanceWords(s.closing).text}`);
   const sign = signature(input.companyName, input.companyPhone);

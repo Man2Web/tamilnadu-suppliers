@@ -21,7 +21,7 @@ const TYPE_LABEL: Record<string, string> = {
   DEPOSIT_REFUND: "Deposit given back",
   DAMAGE_SETTLEMENT: "Damage charges",
   REFUND: "Money given back",
-  TDS: "TDS cut by customer",
+  TDS: "TDS held by customer",
 };
 
 // The four ways money is taken. Older records may show another word.

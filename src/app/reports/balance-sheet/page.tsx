@@ -78,7 +78,7 @@ function BalanceSheetScreen() {
                   amount={have.toCollect.total}
                 />
                 <MoneyRow
-                  label="TDS cut by customers"
+                  label="TDS held by customers"
                   note={have.tdsToClaim.count ? "To claim in your income tax. All TDS up to this date." : "None"}
                   amount={have.tdsToClaim.total}
                 />

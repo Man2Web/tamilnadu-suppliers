@@ -140,7 +140,7 @@ const PAYMENT_TYPE_LABELS: Record<string, string> = {
   DEPOSIT_REFUND: "Deposit given back",
   DAMAGE_SETTLEMENT: "Damage charges",
   REFUND: "Money given back",
-  TDS: "TDS cut by customer",
+  TDS: "TDS held by customer",
 };
 // The four ways money is taken. Older records may show another word.
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
@@ -299,6 +299,8 @@ export default function BillWorkspacePage({
   const [paymentNotes, setPaymentNotes] = useState("");
   // TDS a company customer cut from this rent payment (optional)
   const [tdsAmount, setTdsAmount] = useState<number>(0);
+  // TDS held as a % of the bill before GST ("" = typed as ₹ or none)
+  const [tdsPercent, setTdsPercent] = useState<string>("");
 
   // Finish bill: only a closing note (money is taken in Payments, never here)
   const [closureNotes, setClosureNotes] = useState("");
@@ -930,7 +932,7 @@ export default function BillWorkspacePage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           tdsOnly
-            ? { amount: tds, paymentType: "TDS", paymentDate, referenceNumber, notes: paymentNotes }
+            ? { amount: tds, paymentType: "TDS", paymentDate, referenceNumber, notes: paymentNotes || (Number(tdsPercent) > 0 ? `TDS ${Number(tdsPercent)}% held` : "") }
             : {
                 amount: paymentAmount,
                 paymentType,
@@ -938,7 +940,7 @@ export default function BillWorkspacePage({
                 paymentDate,
                 referenceNumber,
                 notes: paymentNotes,
-                ...(tds > 0 ? { tdsAmount: tds } : {}),
+                ...(tds > 0 ? { tdsAmount: tds, ...(Number(tdsPercent) > 0 ? { tdsPercent: Number(tdsPercent) } : {}) } : {}),
               }
         ),
       });
@@ -960,6 +962,7 @@ export default function BillWorkspacePage({
       setReferenceNumber("");
       setPaymentNotes("");
       setTdsAmount(0);
+      setTdsPercent("");
       fetchBill();
     } catch (e: any) {
       setActionError(e.message);
@@ -1324,6 +1327,31 @@ export default function BillWorkspacePage({
     (bill as unknown as { paymentRecords?: PaymentRow[] }).paymentRecords ||
     [];
   const livePayments = payments.filter((p) => !p.isReversed && p.status !== "REVERSED");
+
+  // TDS held by the customer: a % of the bill before GST, less TDS already noted on this bill
+  const billBeforeGst = Math.max(0, Math.round((Number(bill.grandTotal || 0) - Number(bill.totalTax || 0)) * 100) / 100);
+  const tdsAlreadyNoted = livePayments.filter((p) => p.paymentType === "TDS").reduce((s, p) => s + Number(p.amount || 0), 0);
+  // Set the TDS; the money received becomes the rest of the balance when it was the full balance (or is now too much)
+  const setTdsAndAmount = (next: number) => {
+    const bal = Math.max(0, Number(bill.balanceDue || 0));
+    const prev = Number(tdsAmount) || 0;
+    setTdsAmount(next);
+    setPaymentAmount((amt) => {
+      const a = Number(amt) || 0;
+      if (Math.abs(a + prev - bal) < 0.01 || a + next > bal + 0.005) return Math.max(0, Math.round((bal - next) * 100) / 100);
+      return a;
+    });
+  };
+  const chooseTdsPercent = (pctText: string) => {
+    setTdsPercent(pctText);
+    const pct = Math.min(100, Number(pctText));
+    if (!pctText || !Number.isFinite(pct) || pct <= 0) {
+      setTdsAndAmount(0);
+      return;
+    }
+    // TDS is rounded to whole rupees
+    setTdsAndAmount(Math.max(0, Math.round((pct / 100) * billBeforeGst - tdsAlreadyNoted)));
+  };
   const totalPaidSoFar = (bill.amountPaid || 0) + (bill.advancePaid || 0) + (bill.depositAdjustment || 0);
   const incidentCharges =
     (bill.approvedDamageCharges || 0) + (bill.approvedMissingCharges || 0) || liveIncidentCharges;
@@ -2340,22 +2368,6 @@ export default function BillWorkspacePage({
                 )}
               </div>
 
-              {paymentType === "RENTAL_PAYMENT" && (
-                <div>
-                  <label htmlFor="pay-tds" className={labelCls}>TDS cut by customer (₹)</label>
-                  <NumberInput
-                    id="pay-tds"
-                    min="0"
-                    step="0.01"
-                    value={tdsAmount || ""}
-                    onChange={(e) => setTdsAmount(Number(e.target.value) || 0)}
-                    placeholder="0"
-                    className={inputCls}
-                  />
-                  <p className="text-xs text-slate-500 mt-1">Only if a company paid less after cutting TDS.</p>
-                </div>
-              )}
-
               <div>
                 <label htmlFor="pay-method" className={labelCls}>{paymentType === "DEPOSIT_REFUND" || paymentType === "REFUND" ? "Given by" : "Paid by"}</label>
                 <select id="pay-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={inputCls}>
@@ -2391,6 +2403,66 @@ export default function BillWorkspacePage({
                 />
               </div>
             </div>
+
+            {paymentType === "RENTAL_PAYMENT" && (
+              <fieldset className="pt-3 border-t border-slate-200">
+                <legend className="text-sm font-medium text-slate-700">TDS held by customer</legend>
+                <p className="text-xs text-slate-500 mb-2">Only if a company paid less after holding TDS. Choose the %, the amount is worked out.</p>
+                <div className="flex flex-wrap items-end gap-2">
+                  {["", "1", "2", "10"].map((p) => {
+                    const on = p === "" ? !tdsAmount : tdsPercent === p;
+                    return (
+                      <button
+                        key={p || "none"}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => chooseTdsPercent(p)}
+                        className={`h-11 min-w-16 px-3 rounded-lg border-2 text-base font-medium ${
+                          on ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        {p ? `${p}%` : "No TDS"}
+                      </button>
+                    );
+                  })}
+                  <div>
+                    <label htmlFor="pay-tds-pct" className="block text-xs text-slate-600 mb-0.5">Other %</label>
+                    <NumberInput
+                      id="pay-tds-pct"
+                      min="0"
+                      step="0.01"
+                      value={tdsPercent}
+                      onChange={(e) => chooseTdsPercent(e.target.value)}
+                      placeholder="%"
+                      className="w-24 h-11 bg-white border border-slate-300 rounded-lg px-3 text-base tabular-nums text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="pay-tds" className="block text-xs text-slate-600 mb-0.5">TDS amount (₹)</label>
+                    <NumberInput
+                      id="pay-tds"
+                      min="0"
+                      step="0.01"
+                      value={tdsAmount || ""}
+                      onChange={(e) => {
+                        setTdsPercent("");
+                        setTdsAndAmount(Math.max(0, Number(e.target.value) || 0));
+                      }}
+                      placeholder="0"
+                      className="w-36 h-11 bg-white border border-slate-300 rounded-lg px-3 text-base tabular-nums text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                    />
+                  </div>
+                </div>
+                {tdsAmount > 0 && (
+                  <p className="text-sm text-slate-700 mt-2">
+                    {Number(tdsPercent) > 0
+                      ? `${tdsPercent}% of ${formatINR(billBeforeGst)} (bill before GST)${tdsAlreadyNoted > 0 ? `, less ${formatINR(tdsAlreadyNoted)} TDS already noted` : ""} = ${formatINR(tdsAmount)}. `
+                      : `TDS ${formatINR(tdsAmount)}. `}
+                    Money received: {formatINR(paymentAmount || 0)}.
+                  </p>
+                )}
+              </fieldset>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
               <button type="button" onClick={() => setShowPaymentPanel(false)} className={secondaryBtnCls}>

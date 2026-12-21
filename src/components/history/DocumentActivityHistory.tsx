@@ -47,7 +47,7 @@ const HISTORY_PAYMENT_WORDS: Record<string, string> = {
   DEPOSIT_REFUND: "Deposit given back",
   DAMAGE_SETTLEMENT: "Damage charges",
   REFUND: "Money given back",
-  TDS: "TDS cut by customer",
+  TDS: "TDS held by customer",
 };
 const HISTORY_METHOD_WORDS: Record<string, string> = {
   CASH: "Cash",

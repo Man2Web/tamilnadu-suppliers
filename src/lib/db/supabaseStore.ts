@@ -4772,6 +4772,8 @@ export class SupabaseStore {
     if (!Number.isFinite(amount) || amount <= 0) throw new Error("Type an amount more than ₹0.");
     // TDS the customer cut from this rent payment (recorded as its own TDS line, right after the payment)
     const tdsWithPayment = paymentType === "RENTAL_PAYMENT" ? round2(Number(data.tdsAmount || 0)) : 0;
+    const tdsPct = Number(data.tdsPercent);
+    const tdsPercentText = Number.isFinite(tdsPct) && tdsPct > 0 && tdsPct <= 100 ? `${round2(tdsPct)}% ` : "";
     if (!Number.isFinite(tdsWithPayment) || tdsWithPayment < 0) throw new Error("Type the TDS as ₹0 or more.");
 
     // A real date, not in the future and not before 2020 (a typing mistake otherwise)
@@ -4893,7 +4895,7 @@ export class SupabaseStore {
               paymentType === "REFUND"
                 ? "Money given back"
                 : paymentType === "TDS"
-                ? "TDS cut by customer"
+                ? "TDS held by customer"
                 : `Payment Recorded (${newPayment.paymentType})`,
             actor: resolvedActor,
             details: {
@@ -4932,7 +4934,7 @@ export class SupabaseStore {
         amount: tdsWithPayment,
         paymentDate,
         referenceNumber: data.referenceNumber,
-        notes: `TDS cut from payment ${paymentNumber}`,
+        notes: `TDS ${tdsPercentText}held from payment ${paymentNumber}`,
         actor: data.actor,
       });
     }
