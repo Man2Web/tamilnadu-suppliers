@@ -204,8 +204,8 @@ export default function ShortagesPage() {
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col md:flex-row md:items-center gap-3 shadow-xs">
-        <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs font-semibold shrink-0 overflow-x-auto" role="tablist">
+      <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col xl:flex-row xl:items-center gap-3 shadow-xs">
+        <div className="flex max-w-full rounded-lg border border-slate-200 text-xs font-semibold shrink-0 overflow-x-auto" role="tablist">
           {tabs.map((t) => {
             const Icon = t.icon;
             const active = tab === t.key;

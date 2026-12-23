@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
+import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
@@ -12,7 +12,9 @@ export async function PUT(req: Request, { params }: Ctx) {
   try {
     const { id } = await params;
     const body = await req.json();
-    return NextResponse.json(await modulesStore.saveVendor(body, id));
+    // A new name also goes on the vendor's old purchases and payments (not the GSTIN)
+    const actor = await getActorFromRequestAsync(req);
+    return NextResponse.json(await modulesStore.saveVendor(body, id, { name: actor.name || actor.username || null, role: actor.role }));
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the vendor.") }, { status: 400 });
   }

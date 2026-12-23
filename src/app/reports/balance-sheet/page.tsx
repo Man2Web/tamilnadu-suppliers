@@ -37,7 +37,7 @@ function BalanceSheetScreen() {
             What the business has and what it owes{manyCompanies ? " (all companies together)" : ""}, on {dateLabel(date)}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
           <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
           <label className="flex items-center gap-2 text-sm text-slate-600">
             On

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
 import {
   Plus,
   Download,
@@ -75,28 +76,9 @@ export default function QuotationsPage() {
     }
   };
 
-  const handleWhatsApp = async (quote: Quotation) => {
-    const phone = prompt("Enter customer WhatsApp phone number:", quote.customerPhone || "");
-    if (!phone) return;
-
-    try {
-      const res = await fetch("/api/whatsapp/share", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          documentType: "QUOTATION",
-          documentId: quote.id,
-          phone,
-        }),
-      });
-      const data = await res.json();
-      if (data.handoffUrl) {
-        window.open(data.handoffUrl, "_blank");
-      }
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
+  // Send on WhatsApp: the PDF and a short message, no link
+  const [waDoc, setWaDoc] = useState<Quotation | null>(null);
+  const handleWhatsApp = (quote: Quotation) => setWaDoc(quote);
 
   const today = todayInIndia();
   const filtered = useMemo(() => {
@@ -132,22 +114,22 @@ export default function QuotationsPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white border border-slate-200 p-3 rounded-xl flex items-center gap-3 shadow-xs">
+      <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center gap-3 shadow-xs">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+          <Search className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
           <input
             type="text"
             placeholder="Quotation no., customer name or phone"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 h-10 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none"
+          className="w-full sm:w-auto h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 text-sm text-slate-700 focus:outline-none"
         >
           <option value="OPEN">Not billed yet</option>
           <option value="">All quotations</option>
@@ -185,7 +167,7 @@ export default function QuotationsPage() {
               ) : (
                 filtered.map((q) => (
                   <tr key={q.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-mono font-semibold text-indigo-600">
+                    <td className="py-3 px-4 font-mono font-semibold text-indigo-600 whitespace-nowrap">
                       <Link
                         href={`/quotations/${q.id}`}
                         className="hover:underline flex items-center gap-1.5"
@@ -299,7 +281,7 @@ export default function QuotationsPage() {
 
       {/* Revision History Modal */}
       {historyQuote && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto overscroll-contain [&>*]:my-auto">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-xl border border-slate-200 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -365,6 +347,17 @@ export default function QuotationsPage() {
         </div>
       )}
 
+      {waDoc && (
+        <WhatsAppSendDialog
+          documentType="QUOTATION"
+          documentId={waDoc.id}
+          documentNumber={waDoc.quotationNumber}
+          customerName={waDoc.customerName}
+          defaultPhone={waDoc.customerPhone}
+          onClose={() => setWaDoc(null)}
+          onSent={() => loadQuotations()}
+        />
+      )}
     </div>
   );
 }

@@ -94,14 +94,14 @@ function BillsReport() {
             bills are not counted.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0 max-w-full">
           <CompanyPicker
             companies={companies}
             value={companyId}
             onChange={setCompanyId}
             className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-300"
           />
-          <div className="flex gap-1 rounded-lg border border-slate-300 bg-white p-1" role="radiogroup" aria-label="Period">
+          <div className="flex max-w-full overflow-x-auto gap-1 rounded-lg border border-slate-300 bg-white p-1" role="radiogroup" aria-label="Period">
             {([
               ["month", "This month"],
               ["year", "This financial year"],
@@ -113,7 +113,7 @@ function BillsReport() {
                 role="radio"
                 aria-checked={period === key}
                 onClick={() => setPeriod(key)}
-                className={`h-9 px-3 rounded-md text-sm ${period === key ? "bg-blue-700 text-white font-medium" : "text-slate-700 hover:bg-slate-50"}`}
+                className={`h-9 px-3 rounded-md text-sm whitespace-nowrap ${period === key ? "bg-blue-700 text-white font-medium" : "text-slate-700 hover:bg-slate-50"}`}
               >
                 {label}
               </button>

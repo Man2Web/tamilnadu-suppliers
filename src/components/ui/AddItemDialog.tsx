@@ -53,7 +53,7 @@ export default function AddItemDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[1100] bg-slate-900/40 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="add-item-title">
+    <div className="fixed inset-0 z-[1100] bg-slate-900/40 flex items-start justify-center p-4 overflow-y-auto overscroll-contain [&>*]:my-auto" role="dialog" aria-modal="true" aria-labelledby="add-item-title">
       {/* A separate form, so Enter here never saves the bill behind it */}
       <form onSubmit={save} onKeyDown={enterMovesToNextField} className="w-full max-w-lg bg-white rounded-xl shadow-xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">

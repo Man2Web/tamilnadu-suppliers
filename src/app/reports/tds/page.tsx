@@ -45,7 +45,7 @@ function TdsScreen() {
             {data && !data.company && manyCompanies ? " · All companies" : ""}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
           <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
           <select aria-label="Financial year" value={fy} onChange={(e) => setFy(e.target.value as "current" | "previous")} className={`${fieldCls} w-auto h-10 text-sm`}>
             <option value="current">This financial year ({financialYearOf(today).label})</option>

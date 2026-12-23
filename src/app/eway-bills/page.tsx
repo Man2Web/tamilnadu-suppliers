@@ -516,7 +516,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
       </div>
 
       {filesFor && (
-        <div role="dialog" aria-modal="true" aria-label={`Files of e-way bill ${filesFor.ewayBillNumber}`} className="fixed inset-0 z-50 bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto" onClick={() => setFilesFor(null)}>
+        <div role="dialog" aria-modal="true" aria-label={`Files of e-way bill ${filesFor.ewayBillNumber}`} className="fixed inset-0 z-50 bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto overscroll-contain [&>*]:my-auto" onClick={() => setFilesFor(null)}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl my-8 p-5 space-y-3" onClick={(ev) => ev.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">

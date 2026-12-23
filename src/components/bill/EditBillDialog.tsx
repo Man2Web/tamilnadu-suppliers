@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Trash2, X } from "lucide-react";
 import NumberInput from "@/components/ui/NumberInput";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import AddItemDialog from "@/components/ui/AddItemDialog";
 import {
   billTaxRatePercent,
   calculateDocumentFinancials,
@@ -76,6 +77,9 @@ export default function EditBillDialog({
   const [products, setProducts] = useState<Product[]>([]);
   const [rates, setRates] = useState<Record<string, number>>({});
   const [picking, setPicking] = useState("");
+  // "Add new item" from the Add item list: the name typed so far (null when the box is closed)
+  const [addNewName, setAddNewName] = useState<string | null>(null);
+  const [itemNotice, setItemNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Billed by: another company can be chosen (its GST and its bill number then apply)
@@ -113,11 +117,14 @@ export default function EditBillDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) onClose();
+      if (e.key !== "Escape" || saving) return;
+      // Escape in the "Add new item" box closes only that box
+      if (addNewName !== null) setAddNewName(null);
+      else onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, saving]);
+  }, [onClose, saving, addNewName]);
 
   const options = useMemo(
     () =>
@@ -134,8 +141,8 @@ export default function EditBillDialog({
   const onBill = (productId: string, without?: string) =>
     rows.filter((r) => r.productId === productId && r.key !== without).reduce((s, r) => s + (Number(r.quantity) || 0), 0);
 
-  const addItem = (productId: string) => {
-    const p = products.find((x) => x.id === productId);
+  const addItem = (productId: string, given?: Product) => {
+    const p = given || products.find((x) => x.id === productId);
     if (!p) return;
     const key = `new-${productId}-${Date.now()}`;
     setRows((prev) => [
@@ -289,9 +296,9 @@ export default function EditBillDialog({
   const labelCls = "block text-sm font-medium text-slate-700 mb-1";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="edit-bill-title">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 overflow-y-auto overscroll-contain [&>*]:my-auto" role="dialog" aria-modal="true" aria-labelledby="edit-bill-title">
       <div className="w-full max-w-4xl bg-white rounded-xl shadow-xl border border-slate-200 my-4">
-        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3 border-b border-slate-100">
+        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-5 pb-3 border-b border-slate-100">
           <div>
             <h2 id="edit-bill-title" className="text-xl font-semibold text-slate-900">
               Edit bill {bill.billNumber}
@@ -307,7 +314,7 @@ export default function EditBillDialog({
           </button>
         </div>
 
-        <div className="px-6 py-4 overflow-x-auto">
+        <div className="px-4 sm:px-6 py-4 overflow-x-auto">
           {companyChoices.length > 1 && (
             <div className="mb-5">
               <label htmlFor="edit-bill-company" className={labelCls}>Billed by (company)</label>
@@ -345,8 +352,8 @@ export default function EditBillDialog({
             </div>
           )}
           <h3 className="text-base font-semibold text-slate-900 mb-1">Items</h3>
-          <table className="w-full text-left text-base">
-            <thead>
+          <table className="w-full text-left text-base max-sm:block">
+            <thead className="max-sm:hidden">
               <tr className="text-sm text-slate-600 border-b border-slate-200">
                 <th className="py-2 pr-3 font-medium">Item</th>
                 <th className="py-2 px-2 font-medium text-right w-28">How many</th>
@@ -358,7 +365,7 @@ export default function EditBillDialog({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-200 sm:divide-slate-100 max-sm:block">
               {rows.map((r) => {
                 const sent = sentByProduct.get(r.productId) || 0;
                 // An item already sent stays on the bill: it can only be removed if another line still covers what was sent
@@ -367,13 +374,14 @@ export default function EditBillDialog({
                 return (
                   <tr
                     key={r.key}
+                    className="max-sm:grid max-sm:grid-cols-3 max-sm:gap-2 max-sm:py-3"
                     onKeyDown={(e) => {
                       if (e.key !== "Enter" || e.defaultPrevented || !(e.target instanceof HTMLInputElement)) return;
                       e.preventDefault();
                       setOpenAddList(Date.now());
                     }}
                   >
-                    <td className="py-2 pr-3">
+                    <td className="sm:py-2 sm:pr-3 max-sm:order-1 max-sm:col-span-2 max-sm:self-center">
                       <div className="font-medium text-slate-900">{r.itemName}</div>
                       {(r.sizeSpec || sent > 0 || !r.id) && (
                         <div className="text-sm text-slate-500">
@@ -381,17 +389,23 @@ export default function EditBillDialog({
                         </div>
                       )}
                     </td>
-                    <td className="py-2 px-2">
+                    <td className="sm:p-2 max-sm:order-3">
+                      <span aria-hidden="true" className="sm:hidden block text-sm text-slate-600 mb-1">How many</span>
                       <NumberInput id={`edit-qty-${r.key}`} value={r.quantity} min={sent > 0 ? sent : 1} onChange={(e) => update(r.key, "quantity", e.target.value)} className={fieldCls} aria-label={`How many ${r.itemName}`} />
                     </td>
-                    <td className="py-2 px-2">
+                    <td className="sm:p-2 max-sm:order-3">
+                      <span aria-hidden="true" className="sm:hidden block text-sm text-slate-600 mb-1">Days</span>
                       <NumberInput value={r.days} min={1} max={365} onChange={(e) => update(r.key, "days", e.target.value)} className={fieldCls} aria-label={`Days for ${r.itemName}`} />
                     </td>
-                    <td className="py-2 px-2">
+                    <td className="sm:p-2 max-sm:order-3">
+                      <span aria-hidden="true" className="sm:hidden block text-sm text-slate-600 mb-1">Rate (₹)</span>
                       <NumberInput value={r.unitPrice} step="0.01" min={0} onChange={(e) => update(r.key, "unitPrice", e.target.value)} className={fieldCls} aria-label={`Rate for ${r.itemName}`} />
                     </td>
-                    <td className="py-2 px-2 text-right tabular-nums text-slate-900">{formatINR(amount)}</td>
-                    <td className="py-2 pl-2 text-center">
+                    <td className="sm:p-2 text-right tabular-nums text-slate-900 max-sm:order-4 max-sm:col-span-3 max-sm:font-medium">
+                      <span className="sm:hidden font-normal text-sm text-slate-600">Amount </span>
+                      {formatINR(amount)}
+                    </td>
+                    <td className="sm:py-2 sm:pl-2 text-center max-sm:order-2 max-sm:text-right">
                       <button
                         type="button"
                         onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
@@ -419,6 +433,10 @@ export default function EditBillDialog({
                 openSignal={openAddList}
                 value={picking}
                 onChange={(v) => (v ? addItem(v) : setPicking(""))}
+                onCreate={(typed) => {
+                  setItemNotice(null);
+                  setAddNewName(typed);
+                }}
                 placeholder="Choose item to add"
                 searchPlaceholder="Type item name or size"
                 emptyText="No item with that name"
@@ -426,6 +444,13 @@ export default function EditBillDialog({
               />
             </div>
           </div>
+
+          <p className="mt-1 text-sm text-slate-600">Item not in the list? Type its name and choose &ldquo;Add new item&rdquo;.</p>
+          {itemNotice && (
+            <p className="mt-2 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-base" role="status">
+              {itemNotice}
+            </p>
+          )}
 
           <h3 className="text-base font-semibold text-slate-900 mt-6 mb-2">Charges</h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -556,6 +581,23 @@ export default function EditBillDialog({
           </div>
         </div>
       </div>
+      {addNewName !== null && (
+        <AddItemDialog
+          initialName={addNewName}
+          onClose={() => setAddNewName(null)}
+          onAdded={(product, alreadyExisted) => {
+            setProducts((prev) => (prev.some((x) => x.id === product.id) ? prev : [...prev, product]));
+            setAddNewName(null);
+            addItem(product.id, product);
+            // An item with this name was already saved: it is picked, and the number typed is not added to its stock
+            setItemNotice(
+              alreadyExisted
+                ? `This item already exists, so it was added from the list. Its rate is ${formatINR(rates[product.id] ?? product.defaultRentalRate ?? 0)}. The number you typed was not added to stock. Use Stock count or Stock entry.`
+                : null
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

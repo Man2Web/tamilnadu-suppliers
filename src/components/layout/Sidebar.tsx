@@ -113,7 +113,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: { mobileOpen: boo
               href={s.href}
               onClick={onCloseMobile}
               aria-current={isActive ? "page" : undefined}
-              className={`flex items-center gap-3 h-9 px-3 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+              className={`flex items-center gap-3 h-11 lg:h-9 px-3 rounded-lg text-base lg:text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                 isActive ? "bg-white/10 text-white" : "text-[#c4c8cf] hover:bg-white/5 hover:text-white"
               }`}
             >
@@ -131,7 +131,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: { mobileOpen: boo
               type="button"
               onClick={() => toggle(s.key, isOpen)}
               aria-expanded={isOpen}
-              className={`w-full flex items-center gap-3 h-9 px-3 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+              className={`w-full flex items-center gap-3 h-11 lg:h-9 px-3 rounded-lg text-base lg:text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                 holdsActive && !isOpen ? "bg-white/10 text-white" : holdsActive ? "text-white" : "text-[#c4c8cf] hover:bg-white/5 hover:text-white"
               }`}
             >
@@ -153,11 +153,11 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: { mobileOpen: boo
                         href={l.href}
                         onClick={onCloseMobile}
                         aria-current={isActive ? "page" : undefined}
-                        className={`flex items-center h-8 pl-10 pr-2 rounded-md text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                        className={`flex items-center h-10 lg:h-8 pl-10 pr-2 rounded-md text-[15px] lg:text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
                           isActive
                             ? "bg-white/10 text-white shadow-[inset_2px_0_0_0_#60a5fa]"
                             : "text-[#a9aeb6] hover:bg-white/5 hover:text-white"
-                        } ${l.create ? "pr-9" : ""}`}
+                        } ${l.create ? "pr-12 lg:pr-9" : ""}`}
                       >
                         <span className="truncate">{l.name}</span>
                         {count > 0 && (
@@ -172,7 +172,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: { mobileOpen: boo
                           onClick={onCloseMobile}
                           title={l.create.label}
                           aria-label={l.create.label}
-                          className="absolute right-1.5 top-1 w-6 h-6 rounded-md flex items-center justify-center text-[#a9aeb6] bg-white/5 hover:bg-blue-600 hover:text-white lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 transition"
+                          className="absolute right-1 lg:right-1.5 top-0.5 lg:top-1 w-9 h-9 lg:w-6 lg:h-6 rounded-md flex items-center justify-center text-[#a9aeb6] bg-white/5 hover:bg-blue-600 hover:text-white lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 transition"
                         >
                           <Plus className="w-3.5 h-3.5" strokeWidth={2} />
                         </Link>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
 import { Plus, Printer, Search, MessageCircle, ChevronRight, Download } from "lucide-react";
 import { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
@@ -44,30 +45,9 @@ export default function BillsPage() {
     };
   }, []);
 
-  const handleWhatsApp = async (bill: Bill) => {
-    const phone = prompt("Customer WhatsApp number:", bill.customerPhone);
-    if (!phone) return;
-
-    try {
-      const res = await fetch("/api/whatsapp/share", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          documentType: "BILL",
-          documentId: bill.id,
-          phone,
-        }),
-      });
-      const data = await res.json();
-      if (data.handoffUrl) {
-        window.open(data.handoffUrl, "_blank");
-      } else if (data.error) {
-        alert(data.error);
-      }
-    } catch (e: any) {
-      alert(e.message);
-    }
-  };
+  // Send on WhatsApp: the PDF and a short message, no link
+  const [waDoc, setWaDoc] = useState<Bill | null>(null);
+  const handleWhatsApp = (bill: Bill) => setWaDoc(bill);
 
   const q = search.trim().toLowerCase();
   const goodsStatuses = GOODS_FILTERS.find((g) => g.value === goodsFilter)?.statuses || [];
@@ -182,7 +162,7 @@ export default function BillsPage() {
                 filtered.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50 transition-colors">
                     <td className="py-3 px-4">
-                      <Link href={`/bills/${b.id}`} className="font-mono font-medium text-blue-800 hover:underline">
+                      <Link href={`/bills/${b.id}`} className="font-mono font-medium text-blue-800 hover:underline whitespace-nowrap">
                         {b.billNumber}
                       </Link>
                       {b.isOverdue && (
@@ -272,6 +252,16 @@ export default function BillsPage() {
           </table>
         </div>
       </div>
+      {waDoc && (
+        <WhatsAppSendDialog
+          documentType="BILL"
+          documentId={waDoc.id}
+          documentNumber={waDoc.billNumber}
+          customerName={waDoc.customerName}
+          defaultPhone={waDoc.customerPhone}
+          onClose={() => setWaDoc(null)}
+        />
+      )}
     </div>
   );
 }

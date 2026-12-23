@@ -34,6 +34,8 @@ import { insertVendorPayment, matchVendorByName, pickCompanyId } from "./booksSt
 import { computePayables, linkTypedVendors } from "@/lib/books/payables";
 import { indiaToday } from "@/lib/utils/indiaDate";
 import { MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
+import { mapAuditLogToRow } from "./mappers";
+import { REFLECT_FAILED_MESSAGE, patchRows, sameText } from "./reflectChanges";
 
 type Exec = any;
 
@@ -339,6 +341,43 @@ async function addPurchaseItemsToStock(
   }
 }
 
+/**
+ * After a vendor is renamed: puts the new name on the vendor's purchases and payments, and on expenses paid to
+ * the vendor, where they still show the old name (a name typed differently on purpose is kept). Purchases and
+ * payments saved with only a typed name that the vendor list counts under this vendor are renamed too, so they
+ * stay under this vendor. GSTIN, amounts, dates and numbers are never touched. Call it inside the rename's
+ * transaction. Returns how many of each changed.
+ */
+export async function putNewVendorNameOnRecords(
+  exec: Exec,
+  vendorId: string,
+  oldName: string,
+  newName: string,
+  vendorsBefore: Array<{ id: string; name: string; isActive?: boolean }>,
+  lock: boolean
+): Promise<{ purchases: number; payments: number; expenses: number }> {
+  const belongsHere = (row: any): boolean => {
+    if (row.vendor_id) return String(row.vendor_id) === vendorId;
+    const [linked] = linkTypedVendors([{ vendorId: null, vendorName: String(row.vendor_name ?? "") }], vendorsBefore);
+    return linked.vendorId === vendorId;
+  };
+  const namePatch = (row: any) =>
+    belongsHere(row) && sameText(row.vendor_name, oldName) && row.vendor_name !== newName ? { vendor_name: newName } : null;
+  const purchases = await patchRows(exec, "purchases", "vendor_id, vendor_name", namePatch, { lock, action: "changing the vendor name on purchases" });
+  const payments = await patchRows(exec, "vendor_payments", "vendor_id, vendor_name", namePatch, {
+    lock,
+    action: "changing the vendor name on payments",
+  });
+  const expenses = await patchRows(
+    exec,
+    "expenses",
+    "paid_to",
+    (row) => (sameText(row.paid_to, oldName) && row.paid_to !== newName ? { paid_to: newName } : null),
+    { filter: { column: "vendor_id", value: vendorId }, lock, action: "changing the vendor name on expenses" }
+  );
+  return { purchases: purchases.length, payments: payments.length, expenses: expenses.length };
+}
+
 // ===========================================================================
 // STORE
 // ===========================================================================
@@ -468,7 +507,16 @@ export const modulesStore = {
     return (data || []).map(mapVendor);
   },
 
-  async saveVendor(input: Partial<Vendor> & { name?: string }, id?: string): Promise<Vendor> {
+  /**
+   * Adds or changes a vendor. A changed name also goes on the vendor's old purchases, payments and expenses
+   * (see below); `actor` is who made the change, for the history note.
+   */
+  async saveVendor(
+    input: Partial<Vendor> & { name?: string },
+    id?: string,
+    actor?: { name?: string | null; role?: string | null }
+  ): Promise<Vendor> {
+    const actorName = actor?.name || null;
     // On an update only the fields actually sent are changed; a partial save never wipes the others.
     const sent = (key: keyof Vendor) => !id || input[key] !== undefined;
     const name = text(input.name);
@@ -499,15 +547,76 @@ export const modulesStore = {
     };
     const fields: Record<string, unknown> = { updated_at: now() };
     for (const [col, value] of Object.entries(all)) if (sent(keyOf[col])) fields[col] = value;
-    const res = id
-      ? await db().from("vendors").update(fields).eq("id", id).select().single()
-      : await db()
-          .from("vendors")
-          .insert({ id: crypto.randomUUID(), created_at: now(), ...fields })
-          .select()
-          .single();
-    if (res.error) fail("saving the vendor", res.error);
-    return mapVendor(res.data);
+    if (!id || !sent("name")) {
+      const res = id
+        ? await db().from("vendors").update(fields).eq("id", id).select().single()
+        : await db()
+            .from("vendors")
+            .insert({ id: crypto.randomUUID(), created_at: now(), ...fields })
+            .select()
+            .single();
+      if (res.error) fail("saving the vendor", res.error);
+      return mapVendor(res.data);
+    }
+
+    // A new name also goes on the vendor's old purchases, payments and expenses that still show the old name
+    // (same transaction: all or nothing). The vendor's GSTIN on old purchases is never changed.
+    return inTransaction(async (exec) => {
+      const lock = resolveDbProvider() === "postgres";
+      const { data: vendorRows, error: listError } = await exec.from("vendors").select("id, name, is_active");
+      if (listError) fail("reading the vendors", listError);
+      let beforeQuery = exec.from("vendors").select("*").eq("id", id);
+      if (lock && typeof beforeQuery.forUpdate === "function") beforeQuery = beforeQuery.forUpdate();
+      const { data: beforeRow, error: readError } = await beforeQuery.maybeSingle();
+      if (readError) fail("reading the vendor", readError);
+      if (!beforeRow) throw new Error("That vendor was not found.");
+      const res = await exec.from("vendors").update(fields).eq("id", id).select().single();
+      if (res.error) fail("saving the vendor", res.error);
+      const saved = mapVendor(res.data);
+      if (String(beforeRow.name ?? "") === String(saved.name ?? "")) return saved;
+
+      let changed: { purchases: number; payments: number; expenses: number };
+      try {
+        const vendorsBefore = (Array.isArray(vendorRows) ? vendorRows : []).map((v: any) => ({
+          id: String(v.id),
+          name: String(v.name ?? ""),
+          isActive: v.is_active !== false,
+        }));
+        changed = await putNewVendorNameOnRecords(exec, id, String(beforeRow.name ?? ""), saved.name, vendorsBefore, lock);
+      } catch (err: any) {
+        console.error(`[modulesStore] Putting vendor "${saved.name}" on old purchases failed:`, err?.message || err);
+        throw new Error(REFLECT_FAILED_MESSAGE);
+      }
+      const parts = [
+        `${changed.purchases} ${changed.purchases === 1 ? "purchase" : "purchases"}`,
+        `${changed.payments} ${changed.payments === 1 ? "payment" : "payments"}`,
+        ...(changed.expenses > 0 ? [`${changed.expenses} ${changed.expenses === 1 ? "expense" : "expenses"}`] : []),
+      ];
+      const where = parts.length > 2 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join(" and ");
+      const label = `Vendor name changed: ${beforeRow.name} → ${saved.name}; updated on ${where} (GSTIN kept)`;
+      const { error: noteError } = await exec.from("audit_logs").insert(
+        mapAuditLogToRow({
+          id: crypto.randomUUID(),
+          entityType: "VENDOR" as any,
+          entityId: saved.id,
+          entityNumber: saved.name.slice(0, 100),
+          action: "VENDOR_RENAMED",
+          actionLabel: label.length > 255 ? `${label.slice(0, 254)}…` : label,
+          actor: { id: "system", name: actorName || "System", username: actorName || "System", role: actor?.role || "SUPER_ADMIN" },
+          details: {
+            summary: label,
+            previousValues: { name: beforeRow.name },
+            newValues: { name: saved.name },
+            purchasesChanged: changed.purchases,
+            paymentsChanged: changed.payments,
+            expensesChanged: changed.expenses,
+          } as any,
+          createdAt: now(),
+        })
+      );
+      if (noteError) fail("recording the change in the history", noteError);
+      return saved;
+    });
   },
 
   async deleteVendor(id: string): Promise<{ deleted: boolean; message: string }> {

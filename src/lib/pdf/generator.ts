@@ -597,18 +597,59 @@ function drawFrame(doc: jsPDF, s: PrintSpec, L: PageLayout) {
 
 const TABLE_HEAD = [["S.NO", "Description of Goods", "Size", "Qty /\nSqFt", "Days", "Price", "Amount (Rs.)"]];
 
+type PrintRow = PrintLine | { kind: "place"; text: string };
+
+/**
+ * Items grouped under the place they are kept (Stage, Entrance, Side hall …), in the order each place first comes.
+ * A note line stays with the item above it; notes before the first item stay at the top. Items with no place come
+ * last under "Other items". With no places at all the lines print as they are.
+ */
+export function groupByPlace(lines: PrintLine[]): PrintRow[] {
+  if (!lines.some((l) => l.kind === "product" && l.hall)) return lines;
+  const top: PrintLine[] = [];
+  const groups = new Map<string, { name: string; rows: PrintLine[] }>();
+  let current: { name: string; rows: PrintLine[] } | null = null;
+  for (const l of lines) {
+    if (l.kind === "note") {
+      (current ? current.rows : top).push(l);
+      continue;
+    }
+    const key = l.hall ? textKey(l.hall) : "";
+    let g = groups.get(key);
+    if (!g) {
+      g = { name: l.hall || "Other items", rows: [] };
+      groups.set(key, g);
+    }
+    g.rows.push(l);
+    current = g;
+  }
+  const out: PrintRow[] = [...top];
+  const ordered = [...groups.entries()].sort(([a], [b]) => (a === "" ? 1 : 0) - (b === "" ? 1 : 0));
+  for (const [, g] of ordered) out.push({ kind: "place", text: g.name }, ...g.rows);
+  return out;
+}
+
 /** The items table (or only its head, on a page that holds just the totals). Returns where it ends. */
 function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: () => void): number {
   const body: RowInput[] = [];
   const small = new Map<number, string>();
+  const placeRows = new Set<number>();
+  const rows = groupByPlace(lines);
+  const grouped = rows.some((r) => r.kind === "place");
   let serial = 1;
-  for (const l of lines) {
+  for (const l of rows) {
+    if (l.kind === "place") {
+      // Place heading: bold and underlined (the line is drawn in didDrawCell)
+      placeRows.add(body.length);
+      body.push(["", { content: l.text, styles: { fontStyle: "bold", fontSize: 9 } }, "", "", "", "", ""]);
+      continue;
+    }
     if (l.kind === "note") {
       body.push(["", { content: l.text, styles: { fontStyle: "bold" } }, "", "", "", "", ""]);
       continue;
     }
-    // Small lines under the item: where it is placed, and its note
-    const extra = [l.hall ? `Placed at: ${l.hall}` : "", l.note].filter(Boolean).join("\n");
+    // Small lines under the item: where it is placed (only when not grouped under the place), and its note
+    const extra = [!grouped && l.hall ? `Placed at: ${l.hall}` : "", l.note].filter(Boolean).join("\n");
     if (extra) small.set(body.length, extra);
     body.push([
       `${serial++}.`,
@@ -658,9 +699,11 @@ function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: (
       5: { cellWidth: COL.price, halign: "right" },
       6: { cellWidth: COL.amount, halign: "right" },
     },
-    // A little room between the table head and the first item, as in the owner's format
+    // A little room between the table head and the first item, as in the owner's format, and above each place heading
     didParseCell: (data: CellHookData) => {
-      if (data.section === "body" && data.row.index === 0) data.cell.styles.cellPadding = { top: 1.6, bottom: 0.4, left: 1.6, right: 1.6 };
+      if (data.section !== "body") return;
+      if (data.row.index === 0) data.cell.styles.cellPadding = { top: 1.6, bottom: 0.4, left: 1.6, right: 1.6 };
+      else if (placeRows.has(data.row.index)) data.cell.styles.cellPadding = { top: 1.8, bottom: 0.6, left: 1.6, right: 1.6 };
     },
     // The small lines under an item: their space is kept by the cell text, then they are drawn small and grey
     willDrawCell: (data: CellHookData) => {
@@ -676,6 +719,18 @@ function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: (
     },
     didDrawCell: (data: CellHookData) => {
       if (data.section !== "body") return;
+      if (data.column.index === 1 && placeRows.has(data.row.index) && data.cell.text.length > 0) {
+        // Underline the place heading
+        const k = doc.internal.scaleFactor;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(data.cell.styles.fontSize);
+        const w = Math.min(doc.getTextWidth(data.cell.text[0]), data.cell.width - data.cell.padding("horizontal"));
+        const uy = data.cell.y + data.cell.padding("top") + (data.cell.styles.fontSize / k) * 1.02;
+        doc.setDrawColor(20, 20, 20);
+        doc.setLineWidth(0.2);
+        doc.line(data.cell.x + data.cell.padding("left"), uy, data.cell.x + data.cell.padding("left") + w, uy);
+        doc.setFont("helvetica", "normal");
+      }
       const lines2 = smallLines.get(data.cell);
       if (lines2) {
         const k = doc.internal.scaleFactor;

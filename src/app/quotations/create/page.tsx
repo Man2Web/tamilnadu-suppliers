@@ -10,7 +10,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import GstPlaceChoice, { OTHER_STATE_PENDING } from "@/components/documents/GstPlaceChoice";
 import CustomerNameInput from "@/components/ui/CustomerNameInput";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, ArrowUp, ArrowDown, ChevronRight, Loader2, StickyNote, X, MapPin } from "lucide-react";
+import { Plus, Trash2, ArrowUp, ArrowDown, ChevronRight, Loader2, StickyNote, X, MapPin, CopyPlus } from "lucide-react";
 import { Company, Product, Customer } from "@/lib/types";
 import {
   calculateDocumentFinancials,
@@ -473,13 +473,42 @@ export default function CreateQuotationPage() {
   const productCount = lines.filter((l) => l.entryType === "product").length;
   const extrasFilled =
     !!customerAddress || !!customerGstin || !!eventName || quotationDate !== rentalStartDate || securityDepositRequired > 0;
-  // Each item can say where it is placed and have its own note; shown when ticked or when one is filled
-  const lineExtrasFilled = lines.some((l) => l.entryType === "product" && (!!l.deliveryLocation?.trim() || !!l.notes?.trim()));
-  const [lineExtrasOn, setLineExtrasOn] = useState(false);
-  const showLineExtras = lineExtrasFilled || lineExtrasOn;
+  // Each item box has where it is placed and its own note. Places typed on this page are offered again (same spelling,
+  // so the printed bill groups them under one heading).
+  const showLineExtras = true;
+  const placesTyped = Array.from(
+    new Map(
+      lines
+        .map((l) => (l.entryType === "product" ? String(l.deliveryLocation || "").trim() : ""))
+        .filter(Boolean)
+        .map((v) => [v.toLowerCase(), v] as [string, string])
+    ).values()
+  );
+  // The same item in one more place: a copy of the line right under it, with its own number and place
+  const addSamePlaceLine = (lineId: string) => {
+    const id = generateUuid();
+    setLines((prev) => {
+      const at = prev.findIndex((l) => l.id === lineId);
+      if (at < 0) return prev;
+      const src = prev[at];
+      const copy: FormLine = {
+        ...src,
+        id,
+        quantity: 1,
+        amount: Math.round(1 * Math.max(1, Number(src.days) || 1) * Math.max(0, Number(src.unitPrice) || 0) * 100) / 100,
+        deliveryLocation: "",
+        notes: "",
+      };
+      return [...prev.slice(0, at + 1), copy, ...prev.slice(at + 1)].map((l, i) => ({ ...l, position: i + 1 }));
+    });
+    setTimeout(() => {
+      const box = document.getElementById(`place-${id}`) as HTMLInputElement | null;
+      box?.focus();
+    }, 0);
+  };
 
   return (
-    <div className="max-w-[1200px] mx-auto pb-32">
+    <div className="max-w-[1200px] mx-auto pb-36">
       <div className="mb-6">
         <h1 className="text-2xl font-semibold text-slate-900">New quotation</h1>
         <p className="text-sm text-slate-600 mt-1">Fill in the customer, the date and the items. Then press &ldquo;Save quotation&rdquo; at the bottom.</p>
@@ -491,12 +520,12 @@ export default function CreateQuotationPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-slate-900">Customer</h2>
             {companies.length > 1 && (
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                Quotation from
+              <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 w-full sm:w-auto min-w-0 text-sm text-slate-600">
+                <span className="shrink-0">Quotation from</span>
                 <select
                   value={selectedCompanyId}
                   onChange={(e) => setSelectedCompanyId(e.target.value)}
-                  className="h-10 bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600"
+                  className="h-11 sm:h-10 w-full sm:w-auto min-w-0 max-w-full bg-white border border-slate-300 rounded-lg px-3 text-base text-slate-900 focus:outline-none focus:border-blue-600"
                   required
                 >
                   {companies.map((c) => (
@@ -587,40 +616,36 @@ export default function CreateQuotationPage() {
             <h2 className="text-lg font-semibold text-slate-900">
               Items <span className="text-base font-normal text-slate-500 tabular-nums">({productCount})</span>
             </h2>
-            {!lineExtrasFilled && (
-              <label className="inline-flex items-center gap-2 text-base text-slate-700 cursor-pointer">
-                <input type="checkbox" className="w-5 h-5 accent-blue-700" checked={lineExtrasOn} onChange={(e) => setLineExtrasOn(e.target.checked)} />
-                Add where placed and a note for each item
-              </label>
-            )}
+            <p className="text-sm text-slate-600">Same item in more than one place? Use &ldquo;Same item, another place&rdquo; under it.</p>
           </div>
 
           <div className="overflow-x-auto -mx-5 px-5">
-            <table className="w-full text-left text-base">
-              <thead className="text-sm text-slate-600 border-b border-slate-200">
+            {/* Below 1280 px each line is a card: item on its own row, then labelled boxes */}
+            <table className="w-full text-left text-base max-xl:block xl:table-fixed">
+              <thead className="text-sm text-slate-600 border-b border-slate-200 max-xl:hidden">
                 <tr className="[&_th]:font-medium [&_th]:pb-2">
                   <th className="w-8 text-center">#</th>
-                  <th className="px-2 min-w-[260px]">Item</th>
+                  <th className="px-2">Item</th>
                   <th className="px-2 w-28">Size</th>
                   <th className="px-2 w-24 text-center">Qty</th>
                   <th className="px-2 w-20 text-center">Days</th>
                   <th className="px-2 w-28 text-right">Rate (₹)</th>
-                  <th className="px-2 w-32 text-right">Amount</th>
+                  <th className="px-2 w-36 text-right">Amount</th>
                   <th className="w-28"><span className="sr-only">Move or remove</span></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="max-xl:block">
                 {lines.map((line, idx) => {
                   const moveButtons = (
                     <div className="flex items-center justify-end gap-0.5">
-                      <button type="button" disabled={idx === 0} onClick={() => handleMoveLine(idx, "up")} className="p-2 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-20" title="Move up" aria-label="Move up">
+                      <button type="button" disabled={idx === 0} onClick={() => handleMoveLine(idx, "up")} className="p-2 max-xl:p-3 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-20" title="Move up" aria-label="Move up">
                         <ArrowUp className="w-4 h-4" />
                       </button>
-                      <button type="button" disabled={idx === lines.length - 1} onClick={() => handleMoveLine(idx, "down")} className="p-2 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-20" title="Move down" aria-label="Move down">
+                      <button type="button" disabled={idx === lines.length - 1} onClick={() => handleMoveLine(idx, "down")} className="p-2 max-xl:p-3 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-20" title="Move down" aria-label="Move down">
                         <ArrowDown className="w-4 h-4" />
                       </button>
                       {lines.length > 1 && (
-                        <button type="button" onClick={() => handleRemoveLine(line.id)} className="p-2 rounded-md text-slate-500 hover:text-rose-700 hover:bg-rose-50" title="Remove" aria-label="Remove line">
+                        <button type="button" onClick={() => handleRemoveLine(line.id)} className="p-2 max-xl:p-3 rounded-md text-slate-500 hover:text-rose-700 hover:bg-rose-50" title="Remove" aria-label="Remove line">
                           <Trash2 className="w-[18px] h-[18px]" />
                         </button>
                       )}
@@ -629,9 +654,9 @@ export default function CreateQuotationPage() {
 
                   if (line.entryType === "note") {
                     return (
-                      <tr key={line.id} className="bg-amber-50/50 border-t border-slate-100">
-                        <td className="py-2 text-center text-sm text-slate-500 tabular-nums">{idx + 1}</td>
-                        <td colSpan={6} className="py-2 px-2">
+                      <tr key={line.id} className="bg-amber-50/50 border-t border-slate-200 xl:border-slate-100 max-xl:grid max-xl:grid-cols-6 max-xl:gap-2 max-xl:p-2">
+                        <td className="xl:py-2 text-center text-sm text-slate-500 tabular-nums max-xl:col-span-2 max-xl:self-center max-xl:text-left">{idx + 1}<span className="xl:hidden">. Note</span></td>
+                        <td colSpan={6} className="xl:p-2 max-xl:order-last max-xl:col-span-full">
                           <div className="flex items-center gap-2">
                             <StickyNote className="w-4 h-4 text-amber-700 shrink-0" />
                             <input
@@ -643,16 +668,16 @@ export default function CreateQuotationPage() {
                             />
                           </div>
                         </td>
-                        <td className="py-2">{moveButtons}</td>
+                        <td className="xl:py-2 max-xl:col-span-4">{moveButtons}</td>
                       </tr>
                     );
                   }
 
                   return (
                     <React.Fragment key={line.id}>
-                    <tr onKeyDown={enterGoesToNextLine(line.id)} className="border-t border-slate-100">
-                      <td className="py-2 text-center text-sm text-slate-500 tabular-nums">{idx + 1}</td>
-                      <td className="py-2 px-2">
+                    <tr onKeyDown={enterGoesToNextLine(line.id)} className="border-t border-slate-200 xl:border-slate-100 max-xl:grid max-xl:grid-cols-6 sm:max-xl:grid-cols-10 max-xl:gap-2 max-xl:pt-3">
+                      <td className="xl:py-2 text-center text-sm text-slate-500 tabular-nums max-xl:order-1 max-xl:col-span-2 max-xl:self-center max-xl:text-left max-xl:font-medium max-xl:text-slate-700"><span className="xl:hidden">Item </span>{idx + 1}</td>
+                      <td className="xl:p-2 max-xl:order-3 max-xl:col-span-full">
                         <SearchableSelect
                           ariaLabel="Item"
                           value={line.productId}
@@ -670,34 +695,43 @@ export default function CreateQuotationPage() {
                           options={productOptions}
                         />
                       </td>
-                      <td className="py-2 px-2">
+                      <td className="xl:p-2 max-xl:order-4 max-xl:col-span-2">
+                        <span aria-hidden="true" className="xl:hidden block text-sm text-slate-600 mb-1">Size</span>
                         <input type="text" value={line.sizeSpec} onChange={(e) => handleItemChange(line.id, "sizeSpec", e.target.value)} className={fieldCls} aria-label="Size" />
                       </td>
-                      <td className="py-2 px-2">
+                      <td className="xl:p-2 max-xl:order-4 max-xl:col-span-2">
+                        <span aria-hidden="true" className="xl:hidden block text-sm text-slate-600 mb-1">Qty</span>
                         <NumberInput id={`qty-${line.id}`} min="1" value={line.quantity || ""} onChange={(e) => handleItemChange(line.id, "quantity", e.target.value)} className={`${fieldCls} text-center tabular-nums font-medium`} aria-label="Quantity" required={!!line.productId} />
                       </td>
-                      <td className="py-2 px-2">
+                      <td className="xl:p-2 max-xl:order-4 max-xl:col-span-2">
+                        <span aria-hidden="true" className="xl:hidden block text-sm text-slate-600 mb-1">Days</span>
                         <NumberInput min="1" value={line.days || ""} onChange={(e) => handleItemChange(line.id, "days", e.target.value)} className={`${fieldCls} text-center tabular-nums`} aria-label="Days" required={!!line.productId} />
                       </td>
-                      <td className="py-2 px-2">
+                      <td className="xl:p-2 max-xl:order-4 max-xl:col-span-3 sm:max-xl:col-span-2">
+                        <span aria-hidden="true" className="xl:hidden block text-sm text-slate-600 mb-1">Rate (₹)</span>
                         <NumberInput min="0" step="0.01" value={line.unitPrice || ""} onChange={(e) => handleItemChange(line.id, "unitPrice", e.target.value)} className={`${fieldCls} text-right tabular-nums`} aria-label="Rate" required={!!line.productId} />
                       </td>
-                      <td className="py-2 px-2 text-right tabular-nums text-slate-900">{formatINR(line.amount || 0)}</td>
-                      <td className="py-2">{moveButtons}</td>
+                      <td className="xl:p-2 text-right tabular-nums text-slate-900 max-xl:order-4 max-xl:col-span-3 sm:max-xl:col-span-2">
+                        <span className="xl:hidden block text-sm text-slate-600 mb-1">Amount</span>
+                        <span className="max-xl:flex max-xl:h-11 max-xl:items-center max-xl:justify-end max-xl:font-medium">{formatINR(line.amount || 0)}</span>
+                      </td>
+                      <td className="xl:py-2 max-xl:order-2 max-xl:col-span-4 sm:max-xl:col-span-8">{moveButtons}</td>
                     </tr>
                     {showLineExtras && (
-                      <tr onKeyDown={enterGoesToNextLine(line.id)}>
-                        <td aria-hidden="true" />
-                        <td colSpan={6} className="pb-3 px-2">
+                      <tr onKeyDown={enterGoesToNextLine(line.id)} className="max-xl:block">
+                        <td aria-hidden="true" className="max-xl:hidden" />
+                        <td colSpan={6} className="xl:px-2 xl:pb-3 max-xl:block max-xl:pt-2 max-xl:pb-4">
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                             <label className="flex items-center gap-2">
                               <MapPin className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
                               <span className="text-sm text-slate-600 shrink-0 w-16">Placed at</span>
                               <input
+                                id={`place-${line.id}`}
                                 type="text"
+                                list="quote-places"
                                 value={line.deliveryLocation || ""}
                                 onChange={(e) => handleItemChange(line.id, "deliveryLocation", e.target.value)}
-                                placeholder="e.g. Stage side, Dining hall"
+                                placeholder="e.g. Stage, Entrance, Side hall"
                                 className={fieldCls}
                               />
                             </label>
@@ -713,8 +747,18 @@ export default function CreateQuotationPage() {
                               />
                             </label>
                           </div>
+                          {line.productId && (
+                            <button
+                              type="button"
+                              onClick={() => addSamePlaceLine(line.id)}
+                              className="mt-2 inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50"
+                            >
+                              <CopyPlus className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                              Same item, another place
+                            </button>
+                          )}
                         </td>
-                        <td aria-hidden="true" />
+                        <td aria-hidden="true" className="max-xl:hidden" />
                       </tr>
                     )}
                     </React.Fragment>
@@ -722,6 +766,11 @@ export default function CreateQuotationPage() {
                 })}
               </tbody>
             </table>
+            <datalist id="quote-places">
+              {placesTyped.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
           </div>
 
           <div className="flex flex-wrap gap-3 pt-1">
@@ -870,24 +919,24 @@ export default function CreateQuotationPage() {
         </details>
 
         {/* Save bar: always visible at the bottom of the screen */}
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
+        <div className="fixed bottom-0 right-0 left-[var(--menu-width,0px)] z-30 bg-white/95 backdrop-blur border-t border-slate-200">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center gap-2 sm:gap-3">
             {formError ? (
-              <div className="flex-1 min-w-64 flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-base" role="alert">
+              <div className="flex-1 basis-full sm:basis-64 flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-base" role="alert">
                 <span className="flex-1">{formError}</span>
                 <button type="button" onClick={() => setFormError(null)} aria-label="Close message" className="p-1 text-rose-700 hover:text-rose-900">
                   <X className="w-4 h-4" />
                 </button>
               </div>
             ) : (
-              <div className="flex-1 min-w-48 text-base text-slate-700">
+              <div className="flex-1 basis-full sm:basis-48 text-base text-slate-700">
                 Total <span className="font-semibold text-slate-900 tabular-nums">{formatINR(financials.grandTotal)}</span>
               </div>
             )}
             <button type="button" onClick={() => router.back()} className="h-12 px-5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-base">
               Cancel
             </button>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-2 h-12 px-8 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-lg font-medium disabled:opacity-60 transition-colors">
+            <button type="submit" disabled={saving} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 h-12 px-4 sm:px-8 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-lg font-medium disabled:opacity-60 transition-colors">
               {saving && <Loader2 className="w-5 h-5 animate-spin" />}
               {saving ? "Saving…" : "Save quotation"}
             </button>

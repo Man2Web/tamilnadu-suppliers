@@ -63,7 +63,7 @@ export function Dialog({
 }) {
   return (
     <div
-      className="fixed inset-0 z-[1100] bg-slate-900/40 flex items-start sm:items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[1100] bg-slate-900/40 flex items-start justify-center p-4 overflow-y-auto overscroll-contain [&>*]:my-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelId}

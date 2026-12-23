@@ -72,7 +72,7 @@ function ProfitLossScreen() {
             {data ? `${data.period.label}${!data.company && manyCompanies ? " · All companies" : ""}` : "Money earned minus money spent"}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
           <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
           <select aria-label="Period" value={choice} onChange={(e) => setChoice(e.target.value)} className={`${fieldCls} w-auto h-10 text-sm`}>
             {options.map((o) => (

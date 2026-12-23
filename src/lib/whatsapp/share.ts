@@ -6,6 +6,7 @@
 import { Bill, Quotation, WhatsAppLog } from "../types";
 import { formatINR } from "../calculations/financial";
 import { generateUuid } from "../utils/uuid";
+import { quoteDateSummary } from "../calculations/quoteDates";
 
 export interface WhatsAppShareOptions {
   recipientPhone: string;
@@ -26,50 +27,62 @@ export function formatWhatsAppPhone(phone?: string | null): string {
   return cleaned;
 }
 
+/** "2026-11-26" -> "26-11-2026" for the message. */
+const msgDate = (iso: unknown) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : String(iso ?? "");
+};
+
+/** File name of the PDF sent on WhatsApp, e.g. "Bill_TNS-2026-27-0007.pdf" (no slashes). */
+export function whatsAppPdfFileName(kind: "Bill" | "Quotation", documentNumber: string): string {
+  return `${kind}_${String(documentNumber || "").replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "document"}.pdf`;
+}
+
 /**
- * Builds standard pre-composed message for quotations
+ * Message sent with the quotation PDF on WhatsApp. No link: the PDF itself goes with the message
+ * (customers cannot open the app's links, they need a sign-in).
  */
-export function buildQuotationWhatsAppMessage(
-  quote: Quotation,
-  appUrl: string = "http://localhost:3000"
-): string {
-  const compName = quote.companySnapshot?.name || "Tamilnadu Suppliers";
+export function buildQuotationWhatsAppMessage(quote: Quotation, _appUrl?: string): string {
+  const comp = quote.companySnapshot || ({} as Quotation["companySnapshot"]);
+  const compName = comp?.displayName || comp?.name || "Tamilnadu Suppliers";
+  const dates = quoteDateSummary(quote);
+  const phone = String(comp?.phone || "").trim();
   return (
-    `*RENTAL QUOTATION - ${compName}*\n\n` +
+    `*Quotation ${quote.quotationNumber} - ${compName}*\n\n` +
     `Dear ${quote.customerName},\n` +
-    `Thank you for your enquiry. Please find your rental quotation details below:\n\n` +
-    `📄 *Quotation No:* ${quote.quotationNumber}\n` +
-    `📅 *Rental Period:* ${quote.rentalStartDate} to ${quote.rentalEndDate} (${quote.rentalDays} Days)\n` +
-    `📍 *Place of Supply:* ${quote.placeOfSupply}\n` +
-    `💰 *Quoted Total:* ${formatINR(quote.grandTotal)}\n` +
-    (quote.advanceRequired > 0 ? `💵 *Advance Required:* ${formatINR(quote.advanceRequired)}\n` : "") +
-    (quote.securityDepositRequired > 0 ? `🛡️ *Security Deposit:* ${formatINR(quote.securityDepositRequired)}\n` : "") +
-    `\nView or download quotation:\n${appUrl}/api/documents/quotation/${quote.id}/download\n\n` +
-    `Please reply with *ACCEPT* to confirm your rental reservation.\n` +
-    `For queries, call ${quote.companySnapshot?.phone || "9842345678"}.`
+    `Thank you for your enquiry. Please find our quotation attached (PDF).\n\n` +
+    `Quotation No: ${quote.quotationNumber}\n` +
+    `${dates.label}: ${dates.text.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3-$2-$1")}\n` +
+    (quote.placeOfSupply ? `Place: ${quote.placeOfSupply}\n` : "") +
+    `Total: ${formatINR(quote.grandTotal)}\n` +
+    (quote.advanceRequired > 0 ? `Advance needed: ${formatINR(quote.advanceRequired)}\n` : "") +
+    (quote.securityDepositRequired > 0 ? `Security deposit: ${formatINR(quote.securityDepositRequired)}\n` : "") +
+    `\nPlease reply *OK* to confirm the booking.` +
+    (phone ? `\nFor any questions, call ${phone}.` : "") +
+    `\n\nThank you,\n${compName}`
   );
 }
 
 /**
- * Builds standard pre-composed message for bills
+ * Message sent with the bill PDF on WhatsApp. No link: the PDF itself goes with the message.
  */
-export function buildBillWhatsAppMessage(
-  bill: Bill,
-  appUrl: string = "http://localhost:3000"
-): string {
-  const compName = bill.companySnapshot?.name || "Tamilnadu Suppliers";
+export function buildBillWhatsAppMessage(bill: Bill, _appUrl?: string): string {
+  const comp = bill.companySnapshot || ({} as Bill["companySnapshot"]);
+  const compName = comp?.displayName || comp?.name || "Tamilnadu Suppliers";
+  const paid = (Number(bill.amountPaid) || 0) + (Number(bill.advancePaid) || 0);
+  const due = Number(bill.balanceDue) || 0;
+  const phone = String(comp?.phone || "").trim();
   return (
-    `*RENTAL BILL - ${compName}*\n\n` +
+    `*Bill ${bill.billNumber} - ${compName}*\n\n` +
     `Dear ${bill.customerName},\n` +
-    `Your rental bill has been generated:\n\n` +
-    `📄 *Bill No:* ${bill.billNumber}\n` +
-    `📅 *Date:* ${bill.billDate}\n` +
-    `📍 *Place of Supply:* ${bill.placeOfSupply}\n` +
-    `💰 *Grand Total:* ${formatINR(bill.grandTotal)}\n` +
-    `💳 *Amount Paid:* ${formatINR(bill.amountPaid + bill.advancePaid)}\n` +
-    `⚖️ *Balance Due:* ${formatINR(bill.balanceDue)}\n\n` +
-    `Download your formal bill copy:\n${appUrl}/api/documents/bill/${bill.id}/download\n\n` +
-    `Thank you for choosing Tamilnadu Suppliers!`
+    `Please find your bill attached (PDF).\n\n` +
+    `Bill No: ${bill.billNumber}\n` +
+    `Date: ${msgDate(bill.billDate)}\n` +
+    `Total: ${formatINR(bill.grandTotal)}\n` +
+    (paid > 0 ? `Paid: ${formatINR(paid)}\n` : "") +
+    (due > 0.005 ? `Balance to pay: ${formatINR(due)}\n` : "") +
+    (phone ? `\nFor any questions, call ${phone}.` : "") +
+    `\n\nThank you,\n${compName}`
   );
 }
 
@@ -127,7 +140,8 @@ export function formatWhatsAppMessage(input: WhatsAppSharePayloadInput): string 
     `Your ${input.documentType.toLowerCase()} #${input.documentNumber} has been generated.\n` +
     `💰 Total: ₹${input.grandTotal.toLocaleString("en-IN")}\n` +
     (input.balanceDue !== undefined ? `⚖️ Balance Due: ₹${input.balanceDue.toLocaleString("en-IN")}\n` : "") +
-    (input.documentUrl ? `\nView/Download: ${input.documentUrl}\n\n` : "\n") +
+    // No link: the PDF goes with the message (customers cannot open the app's links)
+    "\n" +
     `Thank you for choosing ${input.companyName}!`
   );
 }

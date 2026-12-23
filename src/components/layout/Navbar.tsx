@@ -157,7 +157,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
           onClick={onToggleSidebar}
           aria-label="Toggle navigation menu"
           id="hamburger-menu-button"
-          className="lg:hidden p-2 -ml-1 rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+          className="lg:hidden p-2.5 -ml-1 rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors"
         >
           {isSidebarOpen ? (
             <X className="w-5 h-5 text-slate-700" />
@@ -166,7 +166,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
           )}
         </button>
 
-        <Link href="/dashboard" className="flex items-center gap-2.5 min-w-0 rounded-lg">
+        <Link href="/dashboard" className="hidden sm:flex items-center gap-2.5 min-w-0 rounded-lg">
           <div className="w-8 h-8 rounded-lg bg-blue-700 flex items-center justify-center text-white font-semibold text-xs shrink-0">
             TS
           </div>
@@ -182,13 +182,13 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
       </div>
 
       {/* Right: Primary Actions & Compact Account Avatar Menu */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div className="flex items-center gap-1.5 min-[360px]:gap-2 sm:gap-3 shrink-0">
         {hasPermission("quotations:create") && (
           <Link
             href="/quotations/create"
-            className="flex items-center gap-2 h-10 text-[15px] font-medium px-3.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition-colors"
+            className="flex items-center gap-2 h-10 text-[15px] font-medium px-3 sm:px-3.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition-colors"
           >
-            <Plus className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
+            <Plus className="w-4 h-4 text-slate-500 max-[359px]:hidden" strokeWidth={1.75} />
             <span className="hidden sm:inline">New quotation</span>
             {quoteKeys && (
               <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-slate-200 bg-slate-50 text-slate-500">{quoteKeys}</kbd>
@@ -200,9 +200,9 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
         {hasPermission("bills:create") && (
           <Link
             href="/bills/create"
-            className="flex items-center gap-2 h-10 text-[15px] font-medium px-3.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white transition-colors"
+            className="flex items-center gap-2 h-10 text-[15px] font-medium px-3 sm:px-3.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white transition-colors"
           >
-            <Plus className="w-4 h-4" strokeWidth={1.75} />
+            <Plus className="w-4 h-4 max-[359px]:hidden" strokeWidth={1.75} />
             <span className="hidden sm:inline">New bill entry</span>
             {billKeys && (
               <kbd className="hidden lg:inline text-2xs font-mono px-1.5 py-px rounded border border-white/25 text-blue-100">{billKeys}</kbd>
@@ -223,7 +223,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
               }}
               aria-label="Account Activity Notifications"
               aria-expanded={isNotificationsOpen}
-              className="relative p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+              className="relative p-2.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
             >
               <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} />
               {unreadCount > 0 && (
@@ -237,7 +237,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
             {isNotificationsOpen && (
               <div
                 id="notifications-popover"
-                className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden z-50"
+                className="max-sm:fixed max-sm:inset-x-3 max-sm:top-14 sm:absolute sm:right-0 mt-2 sm:w-96 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden z-50"
               >
                 {/* Popover Header */}
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
@@ -373,12 +373,12 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }: NavbarProps) 
               aria-expanded={isMenuOpen}
               aria-haspopup="true"
               id="avatar-menu-button"
-              className="flex items-center gap-2 p-1 pr-2 rounded-lg hover:bg-slate-100 transition-colors"
+              className="flex items-center gap-2 p-1 sm:pr-2 rounded-lg hover:bg-slate-100 transition-colors"
             >
               <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                 {initials}
               </div>
-              <div className="hidden md:flex flex-col text-left">
+              <div className="hidden lg:flex flex-col text-left">
                 <span className="text-sm font-medium text-slate-900 leading-tight truncate max-w-[140px]">
                   {currentUser.name}
                 </span>

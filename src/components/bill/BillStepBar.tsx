@@ -36,7 +36,7 @@ export default function BillStepBar({ status, currentHint }: { status: string; c
   const finished = current === BILL_STEPS.length - 1;
 
   return (
-    <nav aria-label="Bill progress" className="bg-white border border-slate-200 rounded-xl px-3 sm:px-5 py-4">
+    <nav aria-label="Bill progress" className="bg-white border border-slate-200 rounded-xl px-1.5 sm:px-5 py-4">
       <ol className="grid grid-cols-5">
         {BILL_STEPS.map((label, i) => {
           const done = i < current || (finished && i === current);
@@ -47,7 +47,7 @@ export default function BillStepBar({ status, currentHint }: { status: string; c
             <li
               key={label}
               aria-current={isCurrent ? "step" : undefined}
-              className="relative flex flex-col items-center text-center px-1"
+              className="relative flex flex-col items-center text-center px-0.5 sm:px-1"
             >
               {i > 0 && (
                 <span
@@ -70,7 +70,7 @@ export default function BillStepBar({ status, currentHint }: { status: string; c
                 {done ? <Check className="h-4 w-4" strokeWidth={3} /> : i + 1}
               </span>
               <span
-                className={`mt-2 text-sm leading-tight ${
+                className={`mt-2 text-2xs sm:text-sm leading-tight ${
                   isCurrent ? "text-blue-700 font-semibold" : done ? "text-slate-800 font-medium" : "text-slate-500"
                 }`}
               >

@@ -241,12 +241,12 @@ export default function StockCountPage() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <th className="py-3 px-4 font-medium">Item</th>
-                <th className="py-3 px-3 font-medium">Category</th>
-                <th className="py-3 px-3 font-medium text-right">In godown</th>
-                <th className="py-3 px-3 font-medium text-right">On rent</th>
-                <th className="py-3 px-3 font-medium text-center w-40">You counted</th>
-                <th className="py-3 px-4 font-medium text-right w-28">Change</th>
+                <th className="py-3 px-3 sm:px-4 font-medium">Item</th>
+                <th className="py-3 px-3 font-medium hidden sm:table-cell">Category</th>
+                <th className="py-3 px-2 sm:px-3 font-medium text-right">In godown</th>
+                <th className="py-3 px-3 font-medium text-right hidden sm:table-cell">On rent</th>
+                <th className="py-3 px-3 font-medium text-center w-28 sm:w-40">You counted</th>
+                <th className="py-3 px-4 font-medium text-right w-28 hidden sm:table-cell">Change</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -267,18 +267,31 @@ export default function StockCountPage() {
                   const diff = typeof c === "number" ? c - p.availableQuantity : 0;
                   // More counted than the app shows while pieces are out on rent: maybe a return was not entered yet.
                   const checkReturns = diff > 0 && (p.rentedQuantity || 0) > 0;
+                  const changeText = c === "bad" ? (
+                          <span className="text-rose-700">Whole number</span>
+                        ) : c === "big" ? (
+                          <span className="text-rose-700">Too big</span>
+                        ) : typeof c === "number" ? (
+                          diff > 0 ? (
+                            <span className="text-emerald-700">+{diff}</span>
+                          ) : diff < 0 ? (
+                            <span className="text-rose-700">−{-diff}</span>
+                          ) : (
+                            <span className="text-slate-500">Same</span>
+                          )
+                        ) : null;
                   return (
                     <tr key={p.id} className={typeof c === "number" ? "bg-blue-50/40" : undefined}>
-                      <td className="py-2 px-4">
-                        <div className="font-medium text-slate-900">{p.name}</div>
+                      <td className="py-2 px-3 sm:px-4">
+                        <div className="font-medium text-slate-900 break-words">{p.name}</div>
                         {p.sizeSpec && <div className="text-xs text-slate-500">{p.sizeSpec}</div>}
                         {checkReturns && (
                           <div className="text-xs font-medium text-amber-800 mt-0.5">Have all returns been entered?</div>
                         )}
                       </td>
-                      <td className="py-2 px-3 text-slate-600">{categoryOf(p)}</td>
-                      <td className="py-2 px-3 text-right tabular-nums text-slate-900">{p.availableQuantity}</td>
-                      <td className="py-2 px-3 text-right tabular-nums text-slate-500">{p.rentedQuantity || ""}</td>
+                      <td className="py-2 px-3 text-slate-600 hidden sm:table-cell">{categoryOf(p)}</td>
+                      <td className="py-2 px-2 sm:px-3 text-right tabular-nums text-slate-900">{p.availableQuantity}</td>
+                      <td className="py-2 px-3 text-right tabular-nums text-slate-500 hidden sm:table-cell">{p.rentedQuantity || ""}</td>
                       <td className="py-2 px-3 text-center">
                         <input
                           type="text"
@@ -299,22 +312,10 @@ export default function StockCountPage() {
                               : "border-slate-300 focus:border-blue-600 focus:ring-blue-100"
                           }`}
                         />
+                        {/* Phones have no Change column: the change shows under the box */}
+                        <div className="sm:hidden text-sm tabular-nums font-medium">{changeText}</div>
                       </td>
-                      <td className="py-2 px-4 text-right tabular-nums font-medium">
-                        {c === "bad" ? (
-                          <span className="text-rose-700">Whole number</span>
-                        ) : c === "big" ? (
-                          <span className="text-rose-700">Too big</span>
-                        ) : typeof c === "number" ? (
-                          diff > 0 ? (
-                            <span className="text-emerald-700">+{diff}</span>
-                          ) : diff < 0 ? (
-                            <span className="text-rose-700">−{-diff}</span>
-                          ) : (
-                            <span className="text-slate-500">Same</span>
-                          )
-                        ) : null}
-                      </td>
+                      <td className="py-2 px-4 text-right tabular-nums font-medium hidden sm:table-cell">{changeText}</td>
                     </tr>
                   );
                 })

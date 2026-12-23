@@ -524,7 +524,7 @@ export default function CustomersPage() {
 
       {/* VIEW CUSTOMER MODAL */}
       {viewingCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto overscroll-contain [&>*]:my-auto">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-lg w-full space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
@@ -540,7 +540,7 @@ export default function CustomersPage() {
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <div>
                   <span className="text-2xs font-semibold text-slate-500 block">Contact Person</span>
                   <span className="font-semibold text-slate-800">{viewingCustomer.contactPerson || "—"}</span>
@@ -574,7 +574,7 @@ export default function CustomersPage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 p-3 bg-blue-50/50 rounded-xl border border-blue-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-blue-50/50 rounded-xl border border-blue-100">
                 <div>
                   <span className="text-2xs font-semibold text-blue-600 block">Bills</span>
                   <span className="text-lg font-semibold text-slate-900">{viewingCustomer.totalBills ?? 0}</span>
@@ -623,7 +623,7 @@ export default function CustomersPage() {
 
       {/* EDIT CUSTOMER MODAL */}
       {editingCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto overscroll-contain [&>*]:my-auto">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-lg w-full my-8 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -651,7 +651,7 @@ export default function CustomersPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Phone</label>
                   <input
@@ -674,7 +674,7 @@ export default function CustomersPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Email Address</label>
                   <input
@@ -737,7 +737,7 @@ export default function CustomersPage() {
 
       {/* ADD CUSTOMER MODAL */}
       {showAddCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto overscroll-contain [&>*]:my-auto">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-lg w-full my-8 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -766,7 +766,7 @@ export default function CustomersPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Phone</label>
                   <input
@@ -790,7 +790,7 @@ export default function CustomersPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Email Address</label>
                   <input

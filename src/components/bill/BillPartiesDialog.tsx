@@ -78,7 +78,7 @@ export default function BillPartiesDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="bill-parties-title">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 overflow-y-auto overscroll-contain [&>*]:my-auto" role="dialog" aria-modal="true" aria-labelledby="bill-parties-title">
       <div className="w-full max-w-3xl bg-white rounded-xl shadow-xl border border-slate-200 my-4">
         <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3 border-b border-slate-100">
           <div>

@@ -241,7 +241,7 @@ export default function FinancialYearsPage() {
         </form>
       )}
 
-      <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm">
+      <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">

@@ -21,6 +21,11 @@ export async function GET(
     const doc = generateBillPDF(bill);
     const pdfBuffer = Buffer.from(doc.output("arraybuffer"));
 
+    // ?share=1: the PDF is only being made ready for WhatsApp; the send itself is recorded by /api/whatsapp/share
+    if (new URL(req.url).searchParams.get("share") === "1") {
+      return pdfFileResponse(req, pdfBuffer, `Bill_${bill.billNumber}`);
+    }
+
     // History and the "sent" mark must never stop the bill from opening
     let actor: Awaited<ReturnType<typeof getActorFromRequestAsync>> | undefined;
     try {

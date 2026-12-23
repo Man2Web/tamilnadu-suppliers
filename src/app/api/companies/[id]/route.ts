@@ -55,7 +55,8 @@ export async function PUT(
   const denied = await requireSuperAdminAsync(req);
   if (denied) return denied;
   try {
-    const role = (await getActorFromRequestAsync(req)).role;
+    const actor = await getActorFromRequestAsync(req);
+    const role = actor.role;
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     if (!body || typeof body !== "object") return NextResponse.json({ error: "Nothing to save." }, { status: 400 });
@@ -77,7 +78,8 @@ export async function PUT(
 
     let updated = company;
     if (Object.keys(updates).length > 0) {
-      updated = await store.updateCompany(id, updates, role as any);
+      // A changed name, address, phone or bank details also show on old bills and quotations (not the GSTIN)
+      updated = await store.updateCompany(id, updates, role as any, actor.name || actor.username || null);
     }
     let nextBill = null;
     if (nextBillNumber !== undefined && nextBillNumber !== null && String(nextBillNumber).trim() !== "") {

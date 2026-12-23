@@ -48,6 +48,7 @@ import type { EwayBill } from "@/lib/types/modules";
 import BillStepBar, { getBillStepIndex } from "@/components/bill/BillStepBar";
 import NextStepCard from "@/components/bill/NextStepCard";
 import EditBillDialog from "@/components/bill/EditBillDialog";
+import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
 import BillPartiesDialog from "@/components/bill/BillPartiesDialog";
 import { invoiceStage, invoiceStageInfo } from "@/lib/books/invoiceStatus";
 
@@ -174,15 +175,15 @@ const inputCls =
   "w-full h-10 bg-white border border-slate-300 rounded-lg px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-700/30 focus:border-blue-700 disabled:bg-slate-50 disabled:text-slate-600";
 const labelCls = "block text-sm font-medium text-slate-700 mb-1";
 const primaryBtnCls =
-  "inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
+  "inline-flex items-center justify-center gap-2 min-h-11 py-2 text-center px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
 const secondaryBtnCls =
-  "inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
+  "inline-flex items-center justify-center gap-2 min-h-11 py-2 text-center px-5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
 // Shown after Send goods; the message then offers the gate pass to print
 const GOODS_SENT_MESSAGE = "Goods sent. Stock updated. Print the gate pass and give it to the staff loading the goods.";
 
 const smallBtnCls =
-  "inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
-const cardCls = "bg-white rounded-xl border border-slate-200 p-5 space-y-4";
+  "inline-flex items-center justify-center gap-1.5 min-h-10 py-1.5 text-center px-4 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
+const cardCls = "bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4";
 
 export default function BillWorkspacePage({
   params,
@@ -1146,36 +1147,6 @@ export default function BillWorkspacePage({
     }
   };
 
-  const handleWhatsAppShare = async () => {
-    if (!whatsAppPhone) {
-      setActionError("Please type the customer's WhatsApp number.");
-      return;
-    }
-    try {
-      const res = await fetch("/api/whatsapp/share", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          documentType: "BILL",
-          documentId: bill.id,
-          phone: whatsAppPhone,
-        }),
-      });
-      const data = await res.json();
-      if (data.handoffUrl) {
-        window.open(data.handoffUrl, "_blank");
-        setShowWhatsAppInput(false);
-        if (!bill.sentAt || bill.changedAfterSentAt) {
-          setBill((prev) => (prev ? { ...prev, sentAt: new Date().toISOString(), changedAfterSentAt: null } : prev));
-        }
-      } else {
-        setActionError(data.error || "Could not open WhatsApp. Please try again.");
-      }
-    } catch (e: any) {
-      setActionError(e.message);
-    }
-  };
-
   // ---------- Where the bill is, and what to do next ----------
   const stepIndex = getBillStepIndex(String(bill.status));
   const isFinished = stepIndex === 4;
@@ -1562,32 +1533,20 @@ export default function BillWorkspacePage({
         </div>
       )}
 
-      {/* WhatsApp number box */}
+      {/* Send on WhatsApp: the PDF and a short message, no link */}
       {showWhatsAppInput && (
-        <div className="p-4 bg-white border border-slate-200 rounded-xl flex flex-wrap items-end gap-3">
-          <div className="flex-1 min-w-[220px] max-w-xs">
-            <label htmlFor="whatsapp-phone" className={labelCls}>Customer&apos;s WhatsApp number</label>
-            <input
-              id="whatsapp-phone"
-              type="tel"
-              value={whatsAppPhone}
-              onChange={(e) => setWhatsAppPhone(e.target.value)}
-              placeholder="+91..."
-              className={inputCls}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={handleWhatsAppShare}
-            className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
-          >
-            <Share2 className="w-4 h-4" aria-hidden="true" />
-            Send
-          </button>
-          <button type="button" onClick={() => setShowWhatsAppInput(false)} className={smallBtnCls}>
-            Close
-          </button>
-        </div>
+        <WhatsAppSendDialog
+          documentType="BILL"
+          documentId={bill.id}
+          documentNumber={bill.billNumber}
+          customerName={bill.customerName}
+          defaultPhone={whatsAppPhone || bill.customerPhone}
+          onClose={() => setShowWhatsAppInput(false)}
+          onSent={() => {
+            setBill((prev) => (prev ? { ...prev, sentAt: new Date().toISOString(), changedAfterSentAt: null } : prev));
+            setHistoryRefreshKey((k) => k + 1);
+          }}
+        />
       )}
 
       {/* Step bar, or the cancelled banner instead */}
@@ -2041,7 +2000,8 @@ export default function BillWorkspacePage({
                       <input
                         type="text"
                         aria-label={`Placed at, for ${item.itemName}`}
-                        placeholder="e.g. Stage side"
+                        placeholder="e.g. Stage, Entrance"
+                        list="bill-places-edit"
                         value={state.deliveryLocation || ""}
                         disabled={isLocked}
                         onChange={(e) => updateRowState(item.id, { deliveryLocation: e.target.value, pickupLocation: e.target.value }, false)}
@@ -2067,6 +2027,11 @@ export default function BillWorkspacePage({
               })}
             </tbody>
           </table>
+          <datalist id="bill-places-edit">
+            {Array.from(new Map(Object.values(rowStates).map((r) => String(r?.deliveryLocation || "").trim()).filter(Boolean).map((v) => [v.toLowerCase(), v] as [string, string])).values()).map((p) => (
+              <option key={p} value={p} />
+            ))}
+          </datalist>
         </div>
       </section>
 
@@ -2978,7 +2943,7 @@ export default function BillWorkspacePage({
                   setCancelError(null);
                   setShowCancelDialog(true);
                 }}
-                className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-sm font-medium transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 min-h-10 py-1.5 text-center px-4 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-sm font-medium transition-colors"
               >
                 <Trash2 className="w-4 h-4" aria-hidden="true" />
                 Delete bill
@@ -3002,7 +2967,7 @@ export default function BillWorkspacePage({
                   setCancelError(null);
                   setShowCancelDialog(true);
                 }}
-                className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-sm font-medium transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 min-h-10 py-1.5 text-center px-4 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-sm font-medium transition-colors"
               >
                 <Ban className="w-4 h-4" aria-hidden="true" />
                 Cancel bill
@@ -3030,7 +2995,7 @@ export default function BillWorkspacePage({
           role="dialog"
           aria-modal="true"
           aria-labelledby="send-goods-title"
-          className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto overscroll-contain [&>*]:my-auto"
           onClick={() => !submitting && setShowSendDialog(false)}
         >
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 space-y-4 text-sm max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
@@ -3096,7 +3061,7 @@ export default function BillWorkspacePage({
           role="dialog"
           aria-modal="true"
           aria-labelledby="cancel-bill-title"
-          className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto overscroll-contain [&>*]:my-auto"
           onClick={() => !cancelling && setShowCancelDialog(false)}
         >
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4 text-sm" onClick={(e) => e.stopPropagation()}>
@@ -3138,7 +3103,7 @@ export default function BillWorkspacePage({
                 <span>{cancelError}</span>
               </div>
             )}
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               <button type="button" disabled={cancelling} onClick={() => setShowCancelDialog(false)} className={secondaryBtnCls}>
                 Keep bill
               </button>
@@ -3146,7 +3111,7 @@ export default function BillWorkspacePage({
                 type="button"
                 disabled={cancelling}
                 onClick={handleCancelBill}
-                className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-base font-medium transition-colors disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 min-h-11 px-5 whitespace-nowrap rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-base font-medium transition-colors disabled:opacity-60"
               >
                 {cancelling ? (isFinishedBill ? "Deleting…" : "Cancelling…") : isFinishedBill ? "Delete this bill" : "Cancel this bill"}
               </button>

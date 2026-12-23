@@ -816,7 +816,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
       </div>
 
       {selected && (
-        <div role="dialog" aria-modal="true" aria-label={`Purchase ${selected.purchaseNumber}`} className="fixed inset-0 z-50 bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto" onClick={closePurchase}>
+        <div role="dialog" aria-modal="true" aria-label={`Purchase ${selected.purchaseNumber}`} className="fixed inset-0 z-50 bg-slate-900/50 flex items-start justify-center p-4 overflow-y-auto overscroll-contain [&>*]:my-auto" onClick={closePurchase}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl my-8 p-5 space-y-4 text-xs" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div>

@@ -98,4 +98,4 @@ export const primaryBtn =
 export const secondaryBtn =
   "inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-base font-medium transition-colors";
 
-export const card = "bg-white border border-slate-200 rounded-xl p-5";
+export const card = "bg-white border border-slate-200 rounded-xl p-4 sm:p-5";

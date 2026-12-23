@@ -93,6 +93,20 @@ import { categoryOrDefault, cleanText, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_ME
 import { checkGstin, GST_STATE_CODES } from "@/lib/utils/gstin";
 import { sacCodeProblem } from "@/lib/books/sacCode";
 import { phoneDigits, findCustomerByPhone } from "@/lib/utils/phone";
+import {
+  REFLECT_FAILED_MESSAGE,
+  COMPANY_DISPLAY_FIELDS,
+  changedCompanyFields,
+  companySnapshotWithNewDetails,
+  sameText,
+  samePhoneOrBothEmpty,
+  sameAddress,
+  addressKey,
+  sameSize,
+  resizeItemOnLines,
+  patchBranchItems,
+  patchRows,
+} from "./reflectChanges";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function toValidUuid(val?: string | null): string {
@@ -127,6 +141,12 @@ export function renameItemOnLines(lines: unknown, productId: string, newName: st
 /** Count for messages: 1 bill, 2 bills, 2 gate passes. */
 function countOf(n: number, word: string, plural = `${word}s`): string {
   return `${n} ${n === 1 ? word : plural}`;
+}
+
+/** "2 bills, 1 quotation and 3 payments" (empty parts left out). */
+function listCounts(parts: string[]): string {
+  const list = parts.filter(Boolean);
+  return list.length <= 1 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 }
 
 export class SupabaseStore {
@@ -356,10 +376,94 @@ export class SupabaseStore {
     return gstin;
   }
 
-  async updateCompany(id: string, updates: Partial<Company>, actorRole?: string): Promise<Company> {
+  /**
+   * Changes a company. A changed name, address, phone, email, bank details, signatory, logo or SAC code also
+   * goes on every old bill, quotation and gate pass of the company (same transaction: all or nothing). The
+   * GSTIN, GST type and state on old bills stay as they were, and bill numbers never change (a new prefix is
+   * only for new bills).
+   */
+  async updateCompany(id: string, updates: Partial<Company>, actorRole?: string, actorName?: string | null): Promise<Company> {
     if (actorRole && actorRole !== "SUPER_ADMIN") {
       throw new Error("Forbidden: Only Super Administrator can update issuing companies.");
     }
+    // Only counters or on/off: nothing shown on old bills can change
+    if (!COMPANY_DISPLAY_FIELDS.some((k) => k in updates)) return this.saveCompanyChanges(id, updates);
+
+    return this.withTransaction(async (tx) => {
+      const before = await tx.getCompany(id, { forUpdate: Boolean(tx.executorOverride) });
+      if (!before) throw new Error("Company not found.");
+      const saved = await tx.saveCompanyChanges(id, updates);
+      const fields = changedCompanyFields(before, saved);
+      if (fields.length === 0) return saved;
+
+      let changed: { bills: number; quotations: number; gatePasses: number };
+      try {
+        changed = await tx.putNewCompanyDetailsOnRecords(saved);
+      } catch (err: any) {
+        console.error(`[SupabaseStore] Putting company "${saved.name}" details on old bills failed:`, err?.message || err);
+        throw new Error(REFLECT_FAILED_MESSAGE);
+      }
+      const words: Record<string, string> = {
+        name: "name", displayName: "display name", address: "address", phone: "phone", email: "email",
+        bankName: "bank details", bankAccountNo: "bank details", bankBranch: "bank details", bankIfsc: "bank details",
+        authorizedSignatoryTitle: "signatory", logoUrl: "logo", sacCode: "SAC code",
+      };
+      const what = [...new Set(fields.map((f) => words[f] || f))].join(", ");
+      const where =
+        changed.gatePasses > 0
+          ? `${countOf(changed.bills, "bill")}, ${countOf(changed.quotations, "quotation")} and ${countOf(changed.gatePasses, "gate pass", "gate passes")}`
+          : `${countOf(changed.bills, "bill")} and ${countOf(changed.quotations, "quotation")}`;
+      const label = `Company details changed (${what}); updated on ${where} (GSTIN on old bills kept)`;
+      const pick = (c: Company) => Object.fromEntries(fields.map((f) => [f, (c as any)[f] ?? null]));
+      await tx.recordAuditLog({
+        entityType: "COMPANY",
+        entityId: saved.id,
+        entityNumber: String(saved.displayName || saved.name || "").slice(0, 100),
+        action: "COMPANY_DETAILS_CHANGED",
+        actionLabel: label.length > 255 ? `${label.slice(0, 254)}…` : label,
+        actor: { id: "system", name: actorName || "System", role: actorRole || "SUPER_ADMIN" },
+        details: {
+          summary: label,
+          previousValues: pick(before),
+          newValues: pick(saved),
+          billsChanged: changed.bills,
+          quotationsChanged: changed.quotations,
+          gatePassesChanged: changed.gatePasses,
+        },
+      });
+      return saved;
+    });
+  }
+
+  /**
+   * Puts a company's shown / printed details (name, address, phone, email, bank details, signatory, logo, SAC
+   * code) on the company copy of every bill, quotation and gate pass of the company, whatever their status.
+   * GSTIN, GST type, state, state code, place of supply, PAN, the number prefixes and the terms stay as they
+   * were on each document. Call it inside the company change's transaction.
+   */
+  async putNewCompanyDetailsOnRecords(company: Company): Promise<{ bills: number; quotations: number; gatePasses: number }> {
+    const filter = { column: "company_id", value: company.id };
+    const full = (row: any) => {
+      const snapshot = companySnapshotWithNewDetails(row.company_snapshot, company as any);
+      return snapshot ? { company_snapshot: snapshot } : null;
+    };
+    const bills = await this.patchJsonRows("bills", "company_snapshot", full, filter);
+    const quotations = await this.patchJsonRows("quotations", "company_snapshot", full, filter);
+    // A gate pass keeps a short copy (name, phone, address): only those details change
+    const gatePasses = await this.patchJsonRows(
+      "gate_passes",
+      "company_snapshot",
+      (row) => {
+        const snapshot = companySnapshotWithNewDetails(row.company_snapshot, company as any, true);
+        return snapshot ? { company_snapshot: snapshot } : null;
+      },
+      filter
+    );
+    return { bills: bills.length, quotations: quotations.length, gatePasses: gatePasses.length };
+  }
+
+  /** Saves a company change (checked like a new company). No copies on old bills: see updateCompany. */
+  private async saveCompanyChanges(id: string, updates: Partial<Company>): Promise<Company> {
     const sacProblem = "sacCode" in updates ? sacCodeProblem(updates.sacCode) : null;
     if (sacProblem) throw new Error(sacProblem);
 
@@ -923,33 +1027,48 @@ export class SupabaseStore {
       const checked = await tx.checkProductDetails(details, live);
       const saved = await tx.updateProduct(live.id, checked);
 
-      // A new name goes on every quotation, bill and gate pass of this item too (same transaction: all or nothing)
-      if (checked.name !== undefined && saved.name !== live.name) {
-        let changed: { quotations: number; bills: number; gatePasses: number };
+      // A new name or size goes on every quotation, bill and gate pass of this item too (same transaction: all or
+      // nothing). A size goes only on lines that still show the old size; rates and quantities never change.
+      const renamed = checked.name !== undefined && saved.name !== live.name;
+      const resized = checked.sizeSpec !== undefined && String(saved.sizeSpec ?? "") !== String(live.sizeSpec ?? "");
+      if (renamed || resized) {
+        const quotationIds = new Set<string>();
+        const billIds = new Set<string>();
+        const gatePassIds = new Set<string>();
         try {
-          changed = await tx.putNewItemNameOnRecords(live.id, live.name, saved.name);
+          if (renamed) await tx.putNewItemNameOnRecords(live.id, live.name, saved.name, { quotationIds, billIds, gatePassIds });
+          if (resized) {
+            await tx.putNewItemSizeOnRecords(live.id, live.sizeSpec ?? null, saved.sizeSpec ?? null, { quotationIds, billIds, gatePassIds });
+          }
         } catch (err: any) {
-          console.error(`[SupabaseStore] Renaming "${live.name}" on quotations and bills failed:`, err?.message || err);
+          console.error(`[SupabaseStore] Putting "${saved.name}" on quotations and bills failed:`, err?.message || err);
+          const what = renamed && resized ? "name and size" : renamed ? "name" : "size";
           throw new Error(
-            `The name could not be changed on the old quotations and bills, so nothing was changed. Please try again. (${err?.message || "database error"})`
+            `The ${what} could not be changed on the old quotations and bills, so nothing was changed. Please try again. (${err?.message || "database error"})`
           );
         }
+        const changed = { quotations: quotationIds.size, bills: billIds.size, gatePasses: gatePassIds.size };
         const where =
           changed.gatePasses > 0
             ? `${countOf(changed.quotations, "quotation")}, ${countOf(changed.bills, "bill")} and ${countOf(changed.gatePasses, "gate pass", "gate passes")}`
             : `${countOf(changed.quotations, "quotation")} and ${countOf(changed.bills, "bill")}`;
-        const label = `Name changed: ${live.name} → ${saved.name}; updated on ${where}`;
+        const sizeText = (s: unknown) => String(s ?? "").trim() || "no size";
+        const sizeNote = `${renamed ? "size" : "Size"} changed: ${sizeText(live.sizeSpec)} → ${sizeText(saved.sizeSpec)}`;
+        const label = [
+          renamed ? `Name changed: ${live.name} → ${saved.name}` : "",
+          resized ? sizeNote : "",
+        ].filter(Boolean).join("; ") + `; updated on ${where}`;
         await tx.recordAuditLog({
           entityType: "PRODUCT",
           entityId: live.id,
           entityNumber: saved.name.slice(0, 100),
-          action: "PRODUCT_RENAMED",
+          action: renamed ? "PRODUCT_RENAMED" : "PRODUCT_SIZE_CHANGED",
           actionLabel: label.length > 255 ? `${label.slice(0, 254)}…` : label,
           actor: { id: "system", name: actorName || "System" },
           details: {
             summary: label,
-            previousValues: { name: live.name },
-            newValues: { name: saved.name },
+            previousValues: { ...(renamed ? { name: live.name } : {}), ...(resized ? { sizeSpec: live.sizeSpec ?? null } : {}) },
+            newValues: { ...(renamed ? { name: saved.name } : {}), ...(resized ? { sizeSpec: saved.sizeSpec ?? null } : {}) },
             quotationsChanged: changed.quotations,
             billsChanged: changed.bills,
             gatePassesChanged: changed.gatePasses,
@@ -971,11 +1090,12 @@ export class SupabaseStore {
   async putNewItemNameOnRecords(
     productId: string,
     oldName: string,
-    newName: string
+    newName: string,
+    into?: { quotationIds: Set<string>; billIds: Set<string>; gatePassIds: Set<string> }
   ): Promise<{ quotations: number; bills: number; gatePasses: number }> {
-    const quotationIds = new Set<string>();
-    const billIds = new Set<string>();
-    const gatePassIds = new Set<string>();
+    const quotationIds = into?.quotationIds ?? new Set<string>();
+    const billIds = into?.billIds ?? new Set<string>();
+    const gatePassIds = into?.gatePassIds ?? new Set<string>();
 
     // 1. Item rows of quotations, bills, gate passes and returns (one row per item line)
     const itemTables: { table: string; parent: string; ids?: Set<string> }[] = [
@@ -1063,33 +1183,76 @@ export class SupabaseStore {
   }
 
   /**
-   * Changes JSON columns row by row: reads every row, and for the rows `patchOf` wants to change reads them
-   * again locked (inside a transaction) so a save made at the same moment is not overwritten, then writes
-   * only the changed columns. Returns the ids of the rows changed.
+   * After an item's size is changed in Products: puts the new size on the lines of that item on quotations,
+   * bills and gate passes (any status) that still show the old size. A size typed differently on a line, note
+   * lines, other items, rates, quantities and amounts are never touched. Call it inside the change's
+   * transaction. Adds the changed documents' ids to `into` and returns how many changed.
+   */
+  async putNewItemSizeOnRecords(
+    productId: string,
+    oldSize: string | null,
+    newSize: string | null,
+    into?: { quotationIds: Set<string>; billIds: Set<string>; gatePassIds: Set<string> }
+  ): Promise<{ quotations: number; bills: number; gatePasses: number }> {
+    const quotationIds = into?.quotationIds ?? new Set<string>();
+    const billIds = into?.billIds ?? new Set<string>();
+    const gatePassIds = into?.gatePassIds ?? new Set<string>();
+    const size = String(newSize ?? "").trim() || null;
+
+    // 1. Item rows of quotations, bills and gate passes (returns keep no size)
+    const itemTables: { table: string; parent: string; ids: Set<string> }[] = [
+      { table: "quotation_items", parent: "quotation_id", ids: quotationIds },
+      { table: "bill_items", parent: "bill_id", ids: billIds },
+      { table: "gate_pass_items", parent: "gate_pass_id", ids: gatePassIds },
+    ];
+    for (const { table, parent, ids } of itemTables) {
+      const hasEntryType = table !== "gate_pass_items";
+      const parentOf = new Map<string, string>();
+      const rowIds = await this.patchJsonRows(
+        table,
+        `${parent}, size_spec${hasEntryType ? ", entry_type" : ""}`,
+        (r) => {
+          if (r.entry_type === "note" || !sameSize(r.size_spec, oldSize) || String(r.size_spec ?? "") === String(size ?? "")) return null;
+          if (r[parent]) parentOf.set(String(r.id), String(r[parent]));
+          return { size_spec: size };
+        },
+        { column: "product_id", value: productId }
+      );
+      for (const id of rowIds) if (parentOf.has(id)) ids.add(parentOf.get(id)!);
+    }
+
+    // 2. The lines kept on each quotation / bill (document_lines and old branch lists)
+    const linesOf = (lines: unknown) => resizeItemOnLines(lines, productId, oldSize, size);
+    const documentPatch = (row: any): Record<string, any> | null => {
+      const patch: Record<string, any> = {};
+      const lines = linesOf(row.document_lines);
+      if (lines) patch.document_lines = lines;
+      const branches = patchBranchItems(row.branches, linesOf);
+      if (branches) patch.branches = branches;
+      return Object.keys(patch).length > 0 ? patch : null;
+    };
+    for (const id of await this.patchJsonRows("quotations", "document_lines, branches", documentPatch)) quotationIds.add(id);
+    for (const id of await this.patchJsonRows("bills", "document_lines, branches", documentPatch)) billIds.add(id);
+
+    return { quotations: quotationIds.size, bills: billIds.size, gatePasses: gatePassIds.size };
+  }
+
+  /**
+   * Changes columns (JSON or plain) row by row: reads the rows (only those with `filter` when given), and for
+   * the rows `patchOf` wants to change reads them again locked (inside a transaction) so a save made at the
+   * same moment is not overwritten, then writes only the changed columns. Returns the ids of the rows changed.
    */
   private async patchJsonRows(
-    table: "quotations" | "bills" | "purchases",
+    table: string,
     columns: string,
-    patchOf: (row: any) => Record<string, any> | null
+    patchOf: (row: any) => Record<string, any> | null,
+    filter?: { column: string; value: string }
   ): Promise<string[]> {
-    const { data, error } = await this.supabase.from(table).select(`id, ${columns}`);
-    if (error) throw new Error(friendlyDbError(`reading ${table}`, error));
-    const wanted = (Array.isArray(data) ? data : []).filter((r: any) => patchOf(r)).map((r: any) => r.id);
-    const changedIds: string[] = [];
-    for (let i = 0; i < wanted.length; i += 200) {
-      let query = this.supabase.from(table).select(`id, ${columns}`).in("id", wanted.slice(i, i + 200));
-      if (this.executorOverride && typeof (query as any).forUpdate === "function") query = (query as any).forUpdate();
-      const { data: locked, error: lockError } = await query;
-      if (lockError) throw new Error(friendlyDbError(`reading ${table}`, lockError));
-      for (const row of Array.isArray(locked) ? locked : []) {
-        const patch = patchOf(row);
-        if (!patch) continue;
-        const { error: updError } = await this.supabase.from(table).update(patch).eq("id", row.id);
-        if (updError) throw new Error(friendlyDbError(`changing the item name on ${table}`, updError));
-        changedIds.push(String(row.id));
-      }
-    }
-    return changedIds;
+    return patchRows(this.supabase, table, columns, patchOf, {
+      filter,
+      lock: Boolean(this.executorOverride),
+      action: `changing the old ${table.replace(/_/g, " ")}`,
+    });
   }
 
   /** True when the item is on any bill, quotation, stock entry, purchase or customer rate. */
@@ -1185,13 +1348,89 @@ export class SupabaseStore {
     return mapCustomerFromRow(inserted);
   }
 
-  async updateCustomer(id: string, updates: Partial<Customer>): Promise<Customer> {
+  /**
+   * Changes a customer. A changed name, phone or address also goes on the customer's old bills and quotations
+   * (and the name on their payments, gate passes and special rates), but only where the copy there still shows
+   * the old value: a bill whose "Billed to" was changed on purpose keeps its own. The GST no. on old bills never
+   * changes, "Shipped to" is never touched, and a phone or address that is cleared is not wiped off old bills.
+   * Same transaction as the change: all or nothing.
+   */
+  async updateCustomer(id: string, updates: Partial<Customer>, actorName?: string | null): Promise<Customer> {
     const row = mapCustomerToRow({
       ...updates,
       updatedAt: new Date().toISOString(),
     });
     delete row.id;
+    // The mapper puts "Tamil Nadu, India" when no address is given: a change that does not send the address
+    // keeps the saved one (otherwise that stand-in would also go on the old bills)
+    const u = updates as Partial<Customer> & { phone?: string; address?: string };
+    if (u.billingAddress === undefined && u.address === undefined) delete row.billing_address;
 
+    const touches = [u.name, u.mobile, u.phone, u.billingAddress, u.address].some((v) => v !== undefined);
+    if (!touches) return this.saveCustomerRow(id, row);
+
+    return this.withTransaction(async (tx) => {
+      let lockQuery = tx.supabase.from("customers").select("*").eq("id", id);
+      if (tx.executorOverride && typeof (lockQuery as any).forUpdate === "function") lockQuery = (lockQuery as any).forUpdate();
+      const { data: beforeRow, error: readError } = await lockQuery.maybeSingle();
+      if (readError) throw new Error(friendlyDbError("fetching customer", readError));
+      if (!beforeRow) throw new Error("Customer not found.");
+      const before = mapCustomerFromRow(beforeRow);
+      const saved = await tx.saveCustomerRow(id, row);
+
+      const change = {
+        name: String(before.name ?? "") !== String(saved.name ?? ""),
+        // A phone or address that is cleared does not wipe it off old bills
+        phone: String(before.mobile ?? "") !== String(saved.mobile ?? "") && phoneDigits(saved.mobile) !== "",
+        address: String(before.billingAddress ?? "") !== String(saved.billingAddress ?? "") && addressKey(saved.billingAddress) !== "",
+      };
+      if (!change.name && !change.phone && !change.address) return saved;
+
+      let changed: Record<"bills" | "quotations" | "payments" | "gatePasses" | "rates", number>;
+      try {
+        changed = await tx.putNewCustomerDetailsOnRecords(id, before, saved, change);
+      } catch (err: any) {
+        console.error(`[SupabaseStore] Putting customer "${saved.name}" details on old bills failed:`, err?.message || err);
+        throw new Error(REFLECT_FAILED_MESSAGE);
+      }
+      const what = [change.name && "name", change.phone && "phone", change.address && "address"].filter(Boolean).join(", ");
+      const where = listCounts([
+        countOf(changed.bills, "bill"),
+        countOf(changed.quotations, "quotation"),
+        changed.payments > 0 ? countOf(changed.payments, "payment") : "",
+        changed.gatePasses > 0 ? countOf(changed.gatePasses, "gate pass", "gate passes") : "",
+        changed.rates > 0 ? countOf(changed.rates, "special rate") : "",
+      ]);
+      const label = `Customer details changed (${what}); updated on ${where} (GST no. on old bills kept)`;
+      const pick = (c: Customer) => ({
+        ...(change.name ? { name: c.name } : {}),
+        ...(change.phone ? { mobile: c.mobile } : {}),
+        ...(change.address ? { billingAddress: c.billingAddress } : {}),
+      });
+      await tx.recordAuditLog({
+        entityType: "CUSTOMER",
+        entityId: saved.id,
+        entityNumber: String(saved.name || "").slice(0, 100),
+        customerName: saved.name,
+        action: "CUSTOMER_DETAILS_CHANGED",
+        actionLabel: label.length > 255 ? `${label.slice(0, 254)}…` : label,
+        actor: { id: "system", name: actorName || "System" },
+        details: {
+          summary: label,
+          previousValues: pick(before),
+          newValues: pick(saved),
+          billsChanged: changed.bills,
+          quotationsChanged: changed.quotations,
+          paymentsChanged: changed.payments,
+          gatePassesChanged: changed.gatePasses,
+          ratesChanged: changed.rates,
+        },
+      });
+      return saved;
+    });
+  }
+
+  private async saveCustomerRow(id: string, row: Record<string, any>): Promise<Customer> {
     const { data: updated, error } = await this.supabase
       .from("customers")
       .update(row)
@@ -1201,6 +1440,48 @@ export class SupabaseStore {
 
     if (error) throw new Error(friendlyDbError("updating customer", error));
     return mapCustomerFromRow(updated);
+  }
+
+  /**
+   * After a customer's name, phone or address changed: puts the new value on the customer's bills and quotations
+   * (any status) where the copy still shows the old value, and the new name on their payments, gate passes and
+   * special rates where it still shows the old name. GST no., "Shipped to", delivery addresses, money and
+   * numbers are never touched. Call it inside the customer change's transaction.
+   */
+  async putNewCustomerDetailsOnRecords(
+    customerId: string,
+    before: Customer,
+    after: Customer,
+    change: { name: boolean; phone: boolean; address: boolean }
+  ): Promise<Record<"bills" | "quotations" | "payments" | "gatePasses" | "rates", number>> {
+    const filter = { column: "customer_id", value: customerId };
+    const newName = String(after.name ?? "");
+    const newPhone = String(after.mobile ?? "").trim();
+    const newAddress = String(after.billingAddress ?? "");
+    const documentPatch = (row: any): Record<string, any> | null => {
+      const patch: Record<string, any> = {};
+      if (change.name && sameText(row.customer_name, before.name) && row.customer_name !== newName) patch.customer_name = newName;
+      if (change.phone && samePhoneOrBothEmpty(row.customer_phone, before.mobile) && row.customer_phone !== newPhone) {
+        patch.customer_phone = newPhone;
+      }
+      if (change.address && sameAddress(row.customer_address, before.billingAddress) && row.customer_address !== newAddress) {
+        patch.customer_address = newAddress;
+      }
+      return Object.keys(patch).length > 0 ? patch : null;
+    };
+    const columns = "customer_name, customer_phone, customer_address";
+    const bills = await this.patchJsonRows("bills", columns, documentPatch, filter);
+    const quotations = await this.patchJsonRows("quotations", columns, documentPatch, filter);
+
+    const counts = { bills: bills.length, quotations: quotations.length, payments: 0, gatePasses: 0, rates: 0 };
+    if (change.name) {
+      const namePatch = (row: any) =>
+        sameText(row.customer_name, before.name) && row.customer_name !== newName ? { customer_name: newName } : null;
+      counts.payments = (await this.patchJsonRows("payments", "customer_name", namePatch, filter)).length;
+      counts.gatePasses = (await this.patchJsonRows("gate_passes", "customer_name", namePatch, filter)).length;
+      counts.rates = (await this.patchJsonRows("customer_rates", "customer_name", namePatch, filter)).length;
+    }
+    return counts;
   }
 
   async deleteCustomer(id: string): Promise<boolean> {

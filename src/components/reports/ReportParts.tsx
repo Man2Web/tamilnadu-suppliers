@@ -119,9 +119,10 @@ export function CompanyPicker({
   if (!companies || companies.length <= 1) return null;
   const known = !value || companies.some((c) => c.id === value);
   return (
-    <label className="flex items-center gap-2 text-sm text-slate-600 print:hidden">
-      Company
-      <select aria-label="Company" value={known ? value : ""} onChange={(e) => onChange(e.target.value)} className={className}>
+    <label className="flex items-center gap-2 min-w-0 max-w-full text-sm text-slate-600 print:hidden">
+      <span className="shrink-0">Company</span>
+      {/* Long company names must not push the page wider than the screen */}
+      <select aria-label="Company" value={known ? value : ""} onChange={(e) => onChange(e.target.value)} className={`${className} min-w-0 max-w-full sm:max-w-xs`}>
         {allowAll && <option value="">All companies</option>}
         {companies.map((c) => (
           <option key={c.id} value={c.id}>

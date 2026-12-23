@@ -21,8 +21,10 @@ export async function GET(
     const doc = generateQuotationPDF(quotation);
     const pdfBuffer = Buffer.from(doc.output("arraybuffer"));
 
+    // ?share=1: the PDF is only being made ready for WhatsApp; the send itself is recorded by /api/whatsapp/share
+    const forShare = new URL(req.url).searchParams.get("share") === "1";
     const actor = await getActorFromRequestAsync(req);
-    await store.recordAuditLog({
+    if (!forShare) await store.recordAuditLog({
       entityType: "QUOTATION",
       entityId: quotation.id,
       entityNumber: quotation.quotationNumber,

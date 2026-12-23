@@ -42,7 +42,7 @@
     color: #0f172a;
     font-size: 0.875rem;
     line-height: 1.45;
-    min-height: 100vh;
+    min-height: 100dvh;
     -webkit-font-smoothing: antialiased;
     font-feature-settings: "cv11", "ss01";
   }
@@ -52,6 +52,16 @@
   .font-mono,
   input[type="number"] {
     font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * Hidden labels (sr-only) and other absolute parts inside a table that scrolls sideways stay inside that table;
+   * without this they made the whole page slide sideways on phones.
+   */
+  .overflow-x-auto,
+  .overflow-auto,
+  .overflow-y-auto {
+    position: relative;
   }
 
   /* Visible keyboard focus everywhere, in the accent colour */
@@ -96,6 +106,20 @@
   background: #94a3b8;
   border: 2px solid transparent;
   background-clip: padding-box;
+}
+
+/* A pop-up covers the whole screen; spacing rules of the page around it (space-y) must not leave a strip open */
+.fixed.inset-0 {
+  margin: 0;
+}
+
+/* iPhones zoom the page when a box with small letters is tapped: 16px letters in every box on phones */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 @media print {

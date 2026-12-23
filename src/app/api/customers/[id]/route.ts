@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
+import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
@@ -64,7 +64,9 @@ export async function PUT(
       }
     }
 
-    const updated = await store.updateCustomer(id, fields);
+    // A changed name, phone or address also goes on the customer's old bills and quotations (not the GST no.)
+    const actor = await getActorFromRequestAsync(req);
+    const updated = await store.updateCustomer(id, fields, actor.name || actor.username || null);
     return NextResponse.json(updated);
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

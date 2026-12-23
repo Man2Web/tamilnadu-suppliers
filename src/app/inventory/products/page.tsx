@@ -299,13 +299,13 @@ export default function ProductsPage() {
       {/* Filter Bar */}
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row items-center gap-3 shadow-sm">
         <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+          <Search className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
           <input
             type="text"
             placeholder="Search by name, short name or size..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 h-10 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
 
@@ -314,7 +314,7 @@ export default function ProductsPage() {
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 focus:outline-none"
+            className="flex-1 sm:flex-none min-w-0 h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 text-sm text-slate-700 focus:outline-none"
           >
             <option value="">All categories</option>
             {categoryNames.map((n) => (
@@ -326,20 +326,21 @@ export default function ProductsPage() {
 
       {/* Table */}
       <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm">
-        <div className="overflow-x-auto">
+        {/* Long list: from tablets up it scrolls in its own box, so the column names stay in view */}
+        <div className="overflow-auto md:max-h-[75dvh]">
           <table className="w-full text-left text-xs">
-            <thead>
+            <thead className="[&_th]:bg-slate-50 md:[&_th]:sticky md:[&_th]:top-0 md:[&_th]:z-[2]">
               <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
-                <th className="py-3 px-4">Item</th>
-                <th className="py-3 px-3">Category</th>
-                <th className="py-3 px-3">Size / Unit</th>
-                <th className="py-3 px-3 text-right">Rent per day</th>
-                <th className="py-3 px-3 text-center">Owned</th>
-                <th className="py-3 px-3 text-center">In godown</th>
-                <th className="py-3 px-3 text-center">On rent</th>
-                <th className="py-3 px-3 text-center">Damaged</th>
-                <th className="py-3 px-3 text-center">Missing</th>
-                <th className="py-3 px-4 text-right">Edit</th>
+                <th className="py-3 px-3 sm:px-4">Item</th>
+                <th className="py-3 px-3 hidden sm:table-cell">Category</th>
+                <th className="py-3 px-3 hidden sm:table-cell">Size / Unit</th>
+                <th className="py-3 px-3 text-right hidden sm:table-cell">Rent per day</th>
+                <th className="py-3 px-2 sm:px-3 text-center">Owned</th>
+                <th className="py-3 px-2 sm:px-3 text-center">In godown</th>
+                <th className="py-3 px-3 text-center hidden sm:table-cell">On rent</th>
+                <th className="py-3 px-3 text-center hidden sm:table-cell">Damaged</th>
+                <th className="py-3 px-3 text-center hidden sm:table-cell">Missing</th>
+                <th className="py-3 px-4 text-right max-md:sticky max-md:right-0">Edit</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
@@ -352,41 +353,45 @@ export default function ProductsPage() {
               ) : (
                 products.map((p) => (
                   <tr key={p.id} className={p.isActive === false ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50 transition"}>
-                    <td className="py-2.5 px-4 font-medium text-slate-900">
+                    <td className="py-2.5 px-3 sm:px-4 max-sm:text-sm font-medium text-slate-900">
                       <div>
                         {p.name}
                         {p.isActive === false && (
                           <span className="ml-2 text-2xs bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-semibold">Not in use</span>
                         )}
                       </div>
+                      <div className="sm:hidden text-2xs font-normal text-slate-500">
+                        {[p.sizeSpec, p.categoryName || DEFAULT_CATEGORY, p.defaultRentalRate > 0 ? `${formatINR(p.defaultRentalRate)} a day` : "No rate", p.rentedQuantity > 0 ? `${p.rentedQuantity} on rent` : ""].filter(Boolean).join(" · ")}
+                      </div>
                       {p.alias && <div className="text-2xs text-slate-500">Short name: {p.alias}</div>}
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-2.5 px-3 hidden sm:table-cell">
                       <span className="text-2xs bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium">
                         {p.categoryName || DEFAULT_CATEGORY}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-600">
+                    <td className="py-2.5 px-3 text-slate-600 hidden sm:table-cell">
                       {p.sizeSpec || "-"} <span className="text-2xs text-slate-500">({p.unit || "Nos"})</span>
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600">
+                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600 hidden sm:table-cell">
                       {p.defaultRentalRate > 0 ? (
                         formatINR(p.defaultRentalRate)
                       ) : (
                         <span className="text-slate-500 text-2xs">No rate</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-900">{p.totalOwnedQuantity}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-emerald-600">{p.availableQuantity}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-amber-600">{p.rentedQuantity}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600">{p.damagedQuantity}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-600">{p.missingQuantity || 0}</td>
-                    <td className="py-2.5 px-4 text-right">
+                    <td className="py-2.5 px-2 sm:px-3 text-center font-mono font-semibold text-slate-900">{p.totalOwnedQuantity}</td>
+                    <td className="py-2.5 px-2 sm:px-3 text-center font-mono font-semibold text-emerald-600">{p.availableQuantity}</td>
+                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-amber-600 hidden sm:table-cell">{p.rentedQuantity}</td>
+                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600 hidden sm:table-cell">{p.damagedQuantity}</td>
+                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-600 hidden sm:table-cell">{p.missingQuantity || 0}</td>
+                    <td className="py-2.5 px-4 text-right max-md:sticky max-md:right-0 max-md:bg-white">
                       {canEdit && (
                         <button
                           onClick={() => setEditingProduct({ ...p })}
-                          className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-blue-600 transition border border-slate-200"
+                          className="p-2.5 md:p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-blue-600 transition border border-slate-200"
                           title="Edit item"
+                          aria-label={`Edit ${p.name}`}
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -402,7 +407,7 @@ export default function ProductsPage() {
 
       {/* Add Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto overscroll-contain [&>*]:my-auto">
           <div className="bg-white border border-slate-200 rounded-xl p-6 max-w-lg w-full my-8 space-y-4 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -522,7 +527,7 @@ export default function ProductsPage() {
 
       {/* Edit Modal */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto overscroll-contain [&>*]:my-auto">
           <div className="bg-white border border-slate-200 rounded-xl p-6 max-w-lg w-full my-8 space-y-4 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -570,7 +575,7 @@ export default function ProductsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-slate-700 font-medium mb-1">Unit</label>
                   <input
@@ -618,7 +623,7 @@ export default function ProductsPage() {
               </label>
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 space-y-2">
-                <div className="grid grid-cols-5 gap-2 text-center">
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-x-2 gap-y-3 text-center">
                   {(
                     [
                       ["Owned", editingProduct.totalOwnedQuantity, "text-slate-900"],

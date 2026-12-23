@@ -155,7 +155,7 @@ export default function EditCompanyPage({
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12">
       {/* Top Header */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Link
             href="/companies"
@@ -355,7 +355,7 @@ export default function EditCompanyPage({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">State Code</label>
                 <input
@@ -456,6 +456,10 @@ export default function EditCompanyPage({
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 font-mono text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
+
+              <p className="sm:col-span-3 text-slate-600">
+                Bills already made keep their numbers. New bills use the new prefix.
+              </p>
             </div>
 
             {nextBill && (

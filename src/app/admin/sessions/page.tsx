@@ -214,14 +214,14 @@ export default function AdminSessionsPage() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="py-24 flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50/50 pb-16">
+    <div className="pb-16">
       {/* Header */}
       <div className="bg-white border-b border-slate-200 px-4 sm:px-8 py-6">
         <div className="max-w-[1600px] mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-4">

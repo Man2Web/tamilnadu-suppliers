@@ -8,6 +8,7 @@ import {
   buildQuotationWhatsAppMessage,
   generateWhatsAppHandoffUrl,
   createWhatsAppLogRecord,
+  whatsAppPdfFileName,
 } from "@/lib/whatsapp/share";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 
@@ -16,9 +17,18 @@ export async function POST(req: Request) {
   if (denied) return denied;
   try {
     const body = await req.json();
-    const { documentType, documentId, phone, appUrl } = body;
-    if (typeof phone !== "string" || phone.replace(/\D/g, "").length < 7) {
-      return NextResponse.json({ error: "A valid recipient phone number is required." }, { status: 400 });
+    const { documentType, documentId } = body;
+    // prepareOnly: just the message and file name (nothing is recorded). via SHARE_FILE: the PDF went through the
+    // phone's share sheet, where staff choose the customer in WhatsApp, so a number is not needed.
+    const prepareOnly = body.prepareOnly === true;
+    const via: "SHARE_FILE" | "CHAT" = body.via === "SHARE_FILE" ? "SHARE_FILE" : "CHAT";
+    const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+    const phoneOk = phone.replace(/\D/g, "").length >= 10;
+    if (phone && !phoneOk) {
+      return NextResponse.json({ error: "Type the customer's 10-digit WhatsApp number." }, { status: 400 });
+    }
+    if (!phone && !prepareOnly && via === "CHAT") {
+      return NextResponse.json({ error: "Type the customer's WhatsApp number." }, { status: 400 });
     }
 
     let message = "";
@@ -28,20 +38,22 @@ export async function POST(req: Request) {
     if (documentType === "BILL") {
       const bill = await store.getBill(documentId);
       if (!bill) return NextResponse.json({ error: "Bill not found" }, { status: 404 });
-      message = buildBillWhatsAppMessage(bill, appUrl || "http://localhost:3000");
+      message = buildBillWhatsAppMessage(bill);
       docNumber = bill.billNumber;
       recipientName = bill.customerName;
     } else if (documentType === "QUOTATION") {
       const quotation = await store.getQuotation(documentId);
       if (!quotation) return NextResponse.json({ error: "Quotation not found" }, { status: 404 });
-      message = buildQuotationWhatsAppMessage(quotation, appUrl || "http://localhost:3000");
+      message = buildQuotationWhatsAppMessage(quotation);
       docNumber = quotation.quotationNumber;
       recipientName = quotation.customerName;
     } else {
       return NextResponse.json({ error: "Invalid document type" }, { status: 400 });
     }
 
-    const handoffUrl = generateWhatsAppHandoffUrl(phone, message);
+    const fileName = whatsAppPdfFileName(documentType === "BILL" ? "Bill" : "Quotation", docNumber);
+    const handoffUrl = phone ? generateWhatsAppHandoffUrl(phone, message) : null;
+    if (prepareOnly) return NextResponse.json({ success: true, message, fileName, handoffUrl });
 
     const logRecord = createWhatsAppLogRecord(
       {
@@ -76,6 +88,7 @@ export async function POST(req: Request) {
       success: true,
       handoffUrl,
       message,
+      fileName,
       log: logRecord,
     });
   } catch (err: any) {
