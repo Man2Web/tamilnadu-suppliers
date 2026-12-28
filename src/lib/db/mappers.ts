@@ -913,7 +913,7 @@ export function mapSessionFromRow(row: any): UserSession {
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at || row.created_at,
     expiresAt: row.expires_at,
-    status: row.status || "ACTIVE",
+    status: row.status === "INACTIVE" ? "SIGNED_OUT" : row.status || "ACTIVE",
     rejectedAt: row.rejected_at,
     rejectedBy: row.rejected_by,
     rejectedByUserId: row.rejected_by_user_id,

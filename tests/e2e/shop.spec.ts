@@ -45,7 +45,7 @@ test("items: add, change the name, stock in, stock count", async ({ page }) => {
   await page.waitForTimeout(300);
   expect(await item(name), "one item").toHaveLength(1);
 
-  await page.getByPlaceholder("Search by name, short name or size...").fill(name);
+  await page.getByPlaceholder("Item name, short name or size").fill(name);
   await page.getByRole("button", { name: `Edit ${name}` }).click();
   const box = page.locator("form").filter({ has: page.getByRole("button", { name: "Save", exact: true }) });
   await box.locator("input[type=text]").first().fill(renamed);
@@ -141,17 +141,28 @@ test("menus: every page in the menu opens", async ({ page }, info) => {
     // The round red button: new bill, quotation, payment
     await page.getByRole("button", { name: "New bill, quotation or payment" }).click();
     const sheet = page.getByRole("dialog", { name: "Make new" });
-    await sheet.getByRole("link", { name: "New bill entry" }).click();
+    await sheet.getByRole("link", { name: "New bill" }).click();
     await page.waitForURL("**/bills/create");
-    await expect(page.getByRole("button", { name: "Save bill entry" })).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Save bill" })).toBeInViewport();
     await page.goto("/dashboard");
     await loaded(page);
     await page.getByRole("button", { name: "More" }).click();
     await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
-  } else for (const b of await page.locator('nav[aria-label="Main menu"] button[aria-expanded="false"]').all().then((l) => l.reverse())) await b.click();
+  }
   const menu = phone ? page.getByRole("dialog", { name: "Menu" }) : page.locator('nav[aria-label="Main menu"]');
   const links = [...new Set(await menu.locator("a").evaluateAll((a) => a.map((x) => new URL((x as HTMLAnchorElement).href).pathname)))];
-  expect(links.length).toBeGreaterThan(20);
+  if (!phone) {
+    // The side menu has ten words; the other pages are the tabs at the top of each and the list on Reports
+    expect(links).toHaveLength(10);
+    for (const l of [...links]) {
+      await page.goto(l);
+      await loaded(page);
+      for (const h of await page.locator('nav[aria-label$=" pages"] a, main section a[href^="/reports"]').evaluateAll((a) => a.map((x) => new URL((x as HTMLAnchorElement).href).pathname))) if (!links.includes(h)) links.push(h);
+    }
+    await page.goto("/dashboard");
+    await loaded(page);
+  }
+  expect(links.length).toBeGreaterThan(25);
   for (const l of links.slice(0, 3)) {
     // By pressing it, as people do
     if (phone && !(await page.getByRole("dialog", { name: "Menu" }).isVisible())) await page.getByRole("button", { name: "More" }).click();

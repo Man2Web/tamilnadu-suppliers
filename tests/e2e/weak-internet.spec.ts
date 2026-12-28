@@ -60,7 +60,7 @@ test("a half-typed bill comes back after a refresh, once", async ({ page }) => {
   await expect(page.getByPlaceholder("Start typing the name")).toHaveValue(name);
   await expect(page.getByLabel("Quantity").first()).toHaveValue("7");
   await expect(page.getByLabel(/transport/i).first()).toHaveValue("250.00");
-  await page.getByRole("button", { name: "Save bill entry" }).click();
+  await page.getByRole("button", { name: "Save bill" }).click();
   await page.waitForURL(/\/bills\/[0-9a-f-]{36}/);
   const [bill] = await billsOf(page, name);
   expect([Number(bill.transportCharges), bill.documentLines[0].quantity]).toEqual([250, 7]);
@@ -78,11 +78,29 @@ test("the answer to Save is lost: pressing again does not make a second bill", a
     await r.fetch(); // it reaches the server and is saved
     await r.abort("connectionreset"); // and the answer never arrives
   });
-  await page.getByRole("button", { name: "Save bill entry" }).click();
+  await page.getByRole("button", { name: "Save bill" }).click();
   await expect(page.getByText(/No internet\. Nothing is lost/).first()).toBeVisible();
-  await page.getByRole("button", { name: "Save bill entry" }).click();
+  await page.getByRole("button", { name: "Save bill" }).click();
   await page.waitForURL(/\/bills\/[0-9a-f-]{36}/);
   expect(await billsOf(page, name)).toHaveLength(1);
+});
+
+test("the items are still on their way: the box says so, and offers no new item", async ({ page }) => {
+  let go = () => {};
+  const wait = new Promise<void>((done) => (go = done));
+  await page.route("**/api/products", async (r) => {
+    await wait;
+    await r.continue();
+  });
+  await page.goto("/bills/create");
+  await page.getByRole("combobox", { name: "Item" }).first().click();
+  const find = page.getByRole("searchbox").last();
+  await find.fill("Red Carpet");
+  await expect(page.getByRole("listbox")).toContainText("Loading the list");
+  await expect(page.getByText(/Add new item/)).toHaveCount(0);
+  await find.press("Enter"); // not lost: the item is taken as soon as the list is here
+  go();
+  await expect(page.getByRole("combobox", { name: "Item" }).first()).toContainText("Red Carpet");
 });
 
 test("an item without a quantity or a rate is never saved by mistake", async ({ page }) => {
@@ -94,7 +112,7 @@ test("an item without a quantity or a rate is never saved by mistake", async ({ 
     return answer ? d.accept() : d.dismiss();
   });
   await typeBill(page, name);
-  const save = page.getByRole("button", { name: "Save bill entry" });
+  const save = page.getByRole("button", { name: "Save bill" });
   await typeInto(page.getByLabel("Quantity").first(), "0");
   await save.click();
   await expect(page.getByText(/Type how many of Red Carpet/)).toBeVisible();
@@ -160,6 +178,13 @@ test("a rate typed by hand stays when the customer is chosen afterwards", async 
     await typeInto(page.getByLabel("Rate").first(), "123");
     const name = page.getByPlaceholder("Start typing the name");
     await name.fill("Anbu");
+    // Left the box and came straight back: the list of saved customers stays
+    await page.evaluate(() => {
+      const box = document.activeElement as HTMLElement;
+      box.blur();
+      box.focus();
+    });
+    await page.waitForTimeout(250);
     await page.getByRole("option", { name: /Anbu/ }).or(page.getByRole("button", { name: /Anbu/ })).first().click();
     await page.waitForTimeout(800);
     await expect(page.getByLabel("Rate").first()).toHaveValue("123.00");
@@ -202,8 +227,8 @@ for (const who of ["owner", "accounts"] as const) {
       await route.continue().catch(() => {});
     });
     const i = ids();
-    const pages = ["/records/import", "/customers", "/customers/rates", `/customers/${i.customer}/statement`, "/vendors", "/purchases", "/purchases/payments", "/expenses", "/banking", "/gst-search", "/eway-bills", "/reprint",
-      "/inventory/products", "/inventory/stock-entry", "/inventory/stock-count", "/inventory/import", "/finance/payments", "/finance/received", "/bills/make", "/bills/pending", "/settings/financial-years", "/reports/gst", "/reports/profit-loss", "/reports/balance-sheet", "/reports/tds",
+    const pages = ["/records/import", "/customers", "/customers/rates", `/customers/${i.customer}/statement`, "/vendors", "/purchases", "/purchases/payments", "/expenses", "/banking", "/gst-search", "/eway-bills", "/operations/gate-passes", "/reports/stock", "/reports/bills",
+      "/inventory/products", "/inventory/stock-entry", "/inventory/stock-count", "/inventory/import", "/finance/payments", "/finance/received", "/alerts", "/bills/pending", "/settings/financial-years", "/reports/gst", "/reports/profit-loss", "/reports/balance-sheet", "/reports/tds",
       ...(who === "owner" ? ["/admin/users", "/accounts/new", `/accounts/${i.user}/edit`, "/companies", "/companies/new", `/companies/${i.company}/edit`, "/admin/sessions"] : [])];
     const refused: string[] = [];
     await Promise.all([1, 2, 3].map(async () => {

@@ -4,7 +4,9 @@ import { useLatest } from "@/lib/utils/useLatest";
 import { say } from "@/components/ui/Notice";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Package, Search, Filter, Plus, Edit2, X, Tags, Lock } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { iconBtn, ListSearch, rowOpens } from "@/components/documents/ListParts";
+import { Plus, Edit2, X, Tags, Lock } from "lucide-react";
 import { Product } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -43,6 +45,8 @@ export default function ProductsPage() {
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
+  const [onlyOut, setOnlyOut] = useState(false);
+  const router = useRouter();
 
   // Pre-fill the search from ?q= (links from the top-menu search).
   useEffect(() => {
@@ -68,7 +72,15 @@ export default function ProductsPage() {
     fetch(`/api/products?all=1&q=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`)
       .then((res) => res.json())
       .then((data) => {
-        if (isLatest() && Array.isArray(data)) setProducts(data);
+        if (!isLatest() || !Array.isArray(data)) return;
+        setProducts(data);
+        // Opened from an item's page with ?edit=: its edit box opens once
+        const edit = new URLSearchParams(window.location.search).get("edit");
+        const item = edit && data.find((p: Product) => p.id === edit);
+        if (item) {
+          window.history.replaceState(null, "", window.location.pathname);
+          setEditingProduct({ ...item });
+        }
       })
       .catch(() => {})
       .finally(() => setLoaded(true));
@@ -201,44 +213,32 @@ export default function ProductsPage() {
     );
   }
 
-  const COLUMNS = 10;
+  const COLUMNS = 9;
+  const rows = onlyOut ? products.filter((p) => p.rentedQuantity > 0) : products;
 
   return (
-    <div className="space-y-6 max-w-[1600px] mx-auto">
+    <div className="space-y-4 max-w-[1600px] mx-auto pb-12">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
-            <Package className="w-6 h-6 text-blue-600" />
-            Products and stock
-          </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Every item with its stock. Edit changes the item&apos;s details. To change stock, use{" "}
-            <Link href="/inventory/stock-count" className="font-semibold text-blue-700 underline">Stock count</Link> or{" "}
-            <Link href="/inventory/stock-entry" className="font-semibold text-blue-700 underline">Stock entry</Link>.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1>Items</h1>
+        <div className="flex items-center gap-2">
           {canEdit && (
             <button
+              type="button"
               onClick={() => {
                 setShowCategories((v) => !v);
                 setCategoryMessage(null);
               }}
-              className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition"
+              className="inline-flex items-center gap-2 h-11 px-4 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-base font-medium text-slate-800"
             >
-              <Tags className="w-4 h-4" />
-              <span>Categories</span>
+              <Tags className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              Categories
             </button>
           )}
           {canCreate && (
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add item</span>
+            <button type="button" onClick={() => setShowAddModal(true)} className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium">
+              <Plus className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              Add item
             </button>
           )}
         </div>
@@ -304,104 +304,68 @@ export default function ProductsPage() {
         </div>
       )}
 
-      {/* Filter Bar */}
-      <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row items-center gap-3 shadow-sm">
-        <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
-          <input
-            type="text"
-            placeholder="Search by name, short name or size..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 h-10 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Filter className="w-4 h-4 text-slate-500" />
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="flex-1 sm:flex-none min-w-0 h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 text-sm text-slate-700 focus:outline-none"
-          >
-            <option value="">All categories</option>
-            {categoryNames.map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-        </div>
+      {/* Search and category */}
+      <div className="flex flex-wrap items-center gap-3">
+        <ListSearch value={search} onChange={setSearch} placeholder="Item name, short name or size" />
+        <select aria-label="Category" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)} className="h-11 px-3 rounded-lg border border-slate-300 bg-white text-base text-slate-900 max-sm:w-full">
+          <option value="">All categories</option>
+          {categoryNames.map((n) => (
+            <option key={n} value={n}>{n}</option>
+          ))}
+        </select>
+        <label className="flex items-center gap-2 h-11 text-base text-slate-800">
+          <input type="checkbox" checked={onlyOut} onChange={(e) => setOnlyOut(e.target.checked)} className="w-5 h-5" />
+          Only items out on rent
+        </label>
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm">
+      {/* Every item. Press one to see where its pieces are and its stock history */}
+      <div className="bg-white rounded-xl overflow-hidden border border-slate-200">
         {/* Long list: from tablets up it scrolls in its own box, so the column names stay in view */}
         <div className="overflow-auto md:max-h-[75dvh]">
-          <table className="cards cards-grid w-full text-left text-xs">
-            <thead className="[&_th]:bg-slate-50 md:[&_th]:sticky md:[&_th]:top-0 md:[&_th]:z-[2]">
-              <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
-                <th className="py-3 px-3 sm:px-4">Item</th>
-                <th className="py-3 px-3 hidden sm:table-cell">Category</th>
-                <th className="py-3 px-3 hidden sm:table-cell">Size / Unit</th>
-                <th className="py-3 px-3 text-right hidden sm:table-cell">Rent per day</th>
-                <th className="py-3 px-2 sm:px-3 text-center">Owned</th>
-                <th className="py-3 px-2 sm:px-3 text-center">In godown</th>
-                <th className="py-3 px-3 text-center hidden sm:table-cell">On rent</th>
-                <th className="py-3 px-3 text-center hidden sm:table-cell">Damaged</th>
-                <th className="py-3 px-3 text-center hidden sm:table-cell">Missing</th>
-                <th className="py-3 px-4 text-right max-md:sticky max-md:right-0">Edit</th>
+          <table className="cards cards-grid w-full text-left text-base">
+            <thead className="md:[&_th]:sticky md:[&_th]:top-0 md:[&_th]:z-[2]">
+              <tr className="border-b border-slate-200 text-sm">
+                <th className="py-2.5 px-4 font-medium">Item</th>
+                <th className="py-2.5 px-3 font-medium hidden lg:table-cell">Category</th>
+                <th className="py-2.5 px-3 font-medium text-right hidden sm:table-cell">Rent a day</th>
+                <th className="py-2.5 px-3 font-medium text-right">We own</th>
+                <th className="py-2.5 px-3 font-medium text-right">In godown</th>
+                <th className="py-2.5 px-3 font-medium text-right">On rent</th>
+                <th className="py-2.5 px-3 font-medium text-right hidden sm:table-cell">Damaged</th>
+                <th className="py-2.5 px-3 font-medium text-right hidden sm:table-cell">Missing</th>
+                <th className="py-2.5 px-4"><span className="sr-only">Edit</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {products.length === 0 ? (
+            <tbody className="divide-y divide-slate-100">
+              {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={COLUMNS} className="py-8 text-center text-slate-500">
-                    {!loaded ? "Loading items…" : `No items found.${canCreate ? " Press Add item." : ""}`}
+                  <td colSpan={COLUMNS} className="py-8 text-center text-slate-600">
+                    {!loaded ? "Loading…" : onlyOut ? "No items are out on rent." : `No items found.${canCreate ? " Press Add item." : ""}`}
                   </td>
                 </tr>
               ) : (
-                products.map((p) => (
-                  <tr key={p.id} className={p.isActive === false ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50 transition"}>
-                    <td className="card-title py-2.5 px-3 sm:px-4 max-sm:text-sm font-medium text-slate-900">
-                      <div>
-                        {p.name}
-                        {p.isActive === false && (
-                          <span className="ml-2 text-2xs bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-semibold">Not in use</span>
-                        )}
+                rows.map((p) => (
+                  <tr key={p.id} onClick={rowOpens(() => router.push(`/inventory/products/${p.id}`))} className={`cursor-pointer hover:bg-slate-50 ${p.isActive === false ? "text-slate-500" : ""}`}>
+                    <td className="card-title py-2.5 px-4">
+                      <Link href={`/inventory/products/${p.id}`} className="font-medium text-blue-700 hover:underline">{p.name}</Link>
+                      {p.isActive === false && <span className="ml-2 text-sm">Not in use</span>}
+                      <div className="text-sm font-normal text-slate-600">
+                        {[p.sizeSpec, p.unit && p.unit !== "Nos" ? p.unit : "", p.alias ? `short name ${p.alias}` : ""].filter(Boolean).join(" · ")}
+                        <span className="sm:hidden">{p.sizeSpec ? " · " : ""}{p.defaultRentalRate > 0 ? `${formatINR(p.defaultRentalRate)} a day` : "No rate"}</span>
                       </div>
-                      <div className="sm:hidden text-2xs font-normal text-slate-500">
-                        {[p.sizeSpec, p.categoryName || DEFAULT_CATEGORY, p.defaultRentalRate > 0 ? `${formatINR(p.defaultRentalRate)} a day` : "No rate", p.rentedQuantity > 0 ? `${p.rentedQuantity} on rent` : ""].filter(Boolean).join(" · ")}
-                      </div>
-                      {p.alias && <div className="text-2xs text-slate-500">Short name: {p.alias}</div>}
                     </td>
-                    <td data-label="Category" className="py-2.5 px-3 hidden sm:table-cell">
-                      <span className="pill pill-gray">
-                        {p.categoryName || DEFAULT_CATEGORY}
-                      </span>
-                    </td>
-                    <td data-label="Size / Unit" className="py-2.5 px-3 text-slate-600 hidden sm:table-cell">
-                      {p.sizeSpec || "-"} <span className="text-2xs text-slate-500">({p.unit || "Nos"})</span>
-                    </td>
-                    <td data-label="Rent per day" className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600 hidden sm:table-cell">
-                      {p.defaultRentalRate > 0 ? (
-                        formatINR(p.defaultRentalRate)
-                      ) : (
-                        <span className="text-slate-500 text-2xs">No rate</span>
-                      )}
-                    </td>
-                    <td data-label="Owned" className="py-2.5 px-2 sm:px-3 text-center font-mono font-semibold text-slate-900">{p.totalOwnedQuantity}</td>
-                    <td data-label="In godown" className="py-2.5 px-2 sm:px-3 text-center font-mono font-semibold text-emerald-600">{p.availableQuantity}</td>
-                    <td data-label="On rent" className="py-2.5 px-3 text-center font-mono font-semibold text-amber-600 hidden sm:table-cell">{p.rentedQuantity}</td>
-                    <td data-label="Damaged" className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600 hidden sm:table-cell">{p.damagedQuantity}</td>
-                    <td data-label="Missing" className="py-2.5 px-3 text-center font-mono font-semibold text-slate-600 hidden sm:table-cell">{p.missingQuantity || 0}</td>
-                    <td className="card-actions py-2.5 px-4 text-right max-md:sticky max-md:right-0 max-md:bg-white">
+                    <td data-label="Category" className="card-hide py-2.5 px-3 hidden lg:table-cell text-slate-700">{p.categoryName || DEFAULT_CATEGORY}</td>
+                    <td data-label="Rent a day" className="card-hide py-2.5 px-3 text-right tabular-nums hidden sm:table-cell">{p.defaultRentalRate > 0 ? formatINR(p.defaultRentalRate) : <span className="text-slate-500">No rate</span>}</td>
+                    <td data-label="We own" className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-900">{p.totalOwnedQuantity}</td>
+                    <td data-label="In godown" className="py-2.5 px-3 text-right tabular-nums font-semibold text-emerald-700">{p.availableQuantity}</td>
+                    <td data-label="On rent" className={`py-2.5 px-3 text-right tabular-nums ${p.rentedQuantity > 0 ? "font-semibold text-amber-800" : "text-slate-500"}`}>{p.rentedQuantity}</td>
+                    <td data-label="Damaged" className={`py-2.5 px-3 text-right tabular-nums hidden sm:table-cell ${p.damagedQuantity > 0 ? "text-rose-700" : "text-slate-500"}`}>{p.damagedQuantity}</td>
+                    <td data-label="Missing" className={`py-2.5 px-3 text-right tabular-nums hidden sm:table-cell ${(p.missingQuantity || 0) > 0 ? "text-rose-700" : "text-slate-500"}`}>{p.missingQuantity || 0}</td>
+                    <td className="card-actions py-1 px-4 text-right">
                       {canEdit && (
-                        <button
-                          onClick={() => setEditingProduct({ ...p })}
-                          className="p-2.5 md:p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-blue-600 transition border border-slate-200"
-                          title="Edit item"
-                          aria-label={`Edit ${p.name}`}
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
+                        <button type="button" onClick={() => setEditingProduct({ ...p })} title="Edit item" aria-label={`Edit ${p.name}`} className={iconBtn}>
+                          <Edit2 className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
                         </button>
                       )}
                     </td>

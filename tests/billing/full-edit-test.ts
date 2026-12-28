@@ -5,7 +5,7 @@ import store from "@/lib/db/store";
 import { SupabaseStore } from "@/lib/db/supabaseStore";
 import { postgresExecutor } from "@/lib/db/postgresClient";
 import { IMPORTED_BILL_NOTE } from "@/lib/excel/importedBill";
-import { billDatesAfterEdit, billYearOf, sentCountsByProduct, sentPiecesToTakeOff } from "@/lib/billEdit";
+import { billDatesFromDays, billYearOf, sentCountsByProduct, sentPiecesToTakeOff } from "@/lib/billEdit";
 
 if (!String(process.env.DATABASE_URL).endsWith("/tns_items")) { console.log("REFUSING: not the test copy"); process.exit(2); }
 let fails = 0;
@@ -288,34 +288,53 @@ const rowsOf = async (table: string, col: string, v: string) => ((await db.from(
       check("sent beyond stock, then taken off: counts still add up", s.r === 0 && s.a === 8 && s.o === 8 && balanced(s), s);
     }
 
-    // ---------------------------------------------------------------- 8. Dates
+    // ---------------------------------------------------------------- 8. One Date, and the Days on the item lines
     {
       const start = day(-2);
       const id = await makeBill([{ p: chair, q: 10 }, { p: sofa, q: 1 }]);
       const b0 = await get(id);
-      await save(id, (await list(id)).map((l) => (l.productId === sofa.id ? { ...l, days: 7 } : l)));
+      const by = (b: any) => [String(b.rentalStartDate).slice(0, 10), String(b.expectedReturnDate).slice(0, 10), b.rentalDuration];
+      const dayOf = (p: any, days: number) => async () => (await list(id)).map((l) => (l.productId === p.id ? { ...l, days } : l));
       const gp = await send(id, [[chair, 10]]);
-      const noDays = async () => (await list(id)).map((l) => { const { days, ...rest } = l; void days; return rest; });
-      const to = plus(start, 5);
-      let b = await save(id, await noDays(), { dates: { toDate: to } });
-      check("to date later: bill days follow", b0.rentalDuration === 2 && b.rentalDuration === 5 && String(b.expectedReturnDate).slice(0, 10) === to && String(b.rentalEndDate).slice(0, 10) === to, [b.rentalDuration, b.expectedReturnDate]);
-      check("lines with the bill's days follow, a line with its own days stays", same(b.documentLines!.map((l: any) => l.days), [5, 7]) && subtotalRight(b), b.documentLines!.map((l: any) => l.days));
-      check("gate pass return date follows", String((await store.getGatePass(gp.id))!.expectedReturnDate).slice(0, 10) === to);
-      check("history says the dates", /to date \d+ \w+ \d{4} → \d+ \w+ \d{4}; bill days 2 → 5/.test((await lastChange(id)).text), (await lastChange(id)).text);
-      check("to date before from date refused", /to date cannot be before the from date/.test(await err(async () => save(id, await list(id), { dates: { toDate: plus(start, -1) } }))));
-      check("a date that does not exist refused", /correct from date/.test(await err(async () => save(id, await list(id), { dates: { fromDate: "2026-02-31" } }))));
+      const backBy = async () => String((await store.getGatePass(gp.id))!.expectedReturnDate).slice(0, 10);
 
-      // extra days from Change bill
+      let b = await save(id, await list(id));
+      check("nothing changed: the bill keeps the dates it has", same(by(b), by(b0)), [by(b0), by(b)]);
+      b = await save(id, await dayOf(sofa, 7)());
+      check("the longest Days decides the last day", same(by(b), [start, plus(start, 6), 7]) && subtotalRight(b), by(b));
+      check("each line keeps its own Days", same(b.documentLines!.map((l: any) => l.days), [2, 7]), b.documentLines!.map((l: any) => l.days));
+      check("gate pass return date follows", (await backBy()) === plus(start, 6), await backBy());
+      check("history says the return date and days", /return by \d+ \w+ \d{4} → \d+ \w+ \d{4}; days 2 → 7/.test((await lastChange(id)).text), (await lastChange(id)).text);
+      b = await save(id, await dayOf(sofa, 3)());
+      check("fewer Days: back earlier", same(by(b), [start, plus(start, 2), 3]) && (await backBy()) === plus(start, 2), by(b));
+      b = await save(id, await list(id), { dates: { fromDate: plus(start, 5) } });
+      check("a new Date moves the whole rental, Days stay", same(by(b), [plus(start, 5), plus(start, 7), 3]) && same(b.documentLines!.map((l: any) => l.days), [2, 3]) && subtotalRight(b), by(b));
+      check("date of supply follows the Date", String(b.supplyDate).slice(0, 10) === plus(start, 5), b.supplyDate);
+      b = await save(id, await list(id), { dates: { fromDate: start } });
+      check("and back again", same(by(b), [start, plus(start, 2), 3]), by(b));
+      check("a date that does not exist refused", /correct date/.test(await err(async () => save(id, await list(id), { dates: { fromDate: "2026-02-31" } }))));
+
+      // extra days added on the bill page
       await store.amendBill(id, { reason: "Kept longer", additionalRentalDays: 3 }, actor);
       const am = await get(id);
       const perDay = 10 * 5 + 1 * 50;
-      check("Change bill added 3 extra days", am.additionalRentalDays === 3 && am.additionalRentalCharges === 3 * perDay, am.additionalRentalCharges);
-      b = await save(id, await noDays(), { dates: { toDate: plus(to, 1) } });
-      check("to date 2 days earlier: 2 extra days come off first", b.additionalRentalDays === 1 && b.additionalRentalCharges === perDay && b.rentalDuration === 5, [b.additionalRentalDays, b.additionalRentalCharges, b.rentalDuration]);
-      b = await save(id, await noDays(), { dates: { toDate: plus(start, 4) } });
-      check("earlier still: no extra days left, bill days shorter", b.additionalRentalDays === 0 && b.additionalRentalCharges === 0 && b.rentalDuration === 4 && subtotalRight(b), [b.additionalRentalDays, b.rentalDuration]);
-      b = await save(id, await noDays(), { dates: { fromDate: plus(start, 1) } });
-      check("from date later: one day less, date of supply follows", b.rentalDuration === 3 && String(b.supplyDate).slice(0, 10) === plus(start, 1), [b.rentalDuration, b.supplyDate]);
+      check("Add extra days: 3 days and their rent", am.additionalRentalDays === 3 && am.additionalRentalCharges === 3 * perDay && same(by(am), [start, plus(start, 5), 3]), [am.additionalRentalCharges, by(am)]);
+      b = await save(id, await list(id));
+      check("an edit that leaves the dates alone keeps the extra days", b.additionalRentalDays === 3 && b.additionalRentalCharges === 3 * perDay && same(by(b), by(am)), [b.additionalRentalDays, by(b)]);
+      b = await save(id, await list(id), { dates: { extraDays: 1 } });
+      check("extra days 3 to 1: rent and return date follow", b.additionalRentalDays === 1 && b.additionalRentalCharges === perDay && same(by(b), [start, plus(start, 3), 3]) && subtotalRight(b), [b.additionalRentalCharges, by(b)]);
+      b = await save(id, await dayOf(sofa, 4)());
+      check("Days longer with 1 extra day: both counted", same(by(b), [start, plus(start, 4), 4]) && b.additionalRentalDays === 1, by(b));
+      b = await save(id, await list(id), { dates: { extraDays: 0 } });
+      check("extra days taken off", b.additionalRentalDays === 0 && b.additionalRentalCharges === 0 && same(by(b), [start, plus(start, 3), 4]), [b.additionalRentalCharges, by(b)]);
+      check("extra days cannot start here", /Add extra days/.test(await err(async () => save(id, await list(id), { dates: { extraDays: 2 } }))));
+      check("half a day refused", /whole number/.test(await err(async () => save(id, await list(id), { dates: { extraDays: 1.5 } }))));
+
+      // A page opened before there was one Date still sends its to date
+      const noDays = async () => (await list(id)).map((l) => { const { days, ...rest } = l; void days; return rest; });
+      b = await save(id, await noDays(), { dates: { toDate: plus(start, 6) } });
+      check("an old page's to date still works", same(by(b), [start, plus(start, 6), 6]) && subtotalRight(b), by(b));
+      check("its to date before the from date is refused", /to date cannot be before the from date/.test(await err(async () => save(id, await list(id), { dates: { toDate: plus(start, -1) } }))));
 
       // bill date: only inside the year of the number
       const year = billYearOf(today);
@@ -324,7 +343,7 @@ const rowsOf = async (table: string, col: string, v: string) => ((await db.from(
       check("bill date changed, number stays", String(b.billDate).slice(0, 10) === other && b.billNumber === b0.billNumber);
       const badYear = await err(async () => save(id, await list(id), { dates: { billDate: plus(year.start, -1) } }));
       check("bill date in another year refused in plain words", badYear.includes(`is for the year ${year.label}`), badYear);
-      check("same rule on screen and server", same(billDatesAfterEdit(am, { to: plus(to, 1) }).days, 5) && billDatesAfterEdit(am, { to: plus(to, 1) }).extraDays === 1);
+      check("same rule on screen and server", same([billDatesFromDays(am, { longestBefore: 3, longestNow: 4, extraDays: 1 }).to, billDatesFromDays(am, { longestBefore: 3, longestNow: 3 }).changed], [plus(start, 4), false]));
     }
 
     // ---------------------------------------------------------------- 9. The same save twice (double press, or a retry after a lost reply)

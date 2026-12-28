@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { api, day, field, getBill, loaded, pick, pressTwice, rows, unique, watch } from "./helpers";
+import { addItem, api, day, getBill, line, loaded, openEdit, pressTwice, rows, saveEdit, unique, watch } from "./helpers";
 
 // One rental from the first phone call to the finished bill, the way the staff do it, on every device.
 // Every save button is pressed twice in a row: there must still be one quotation, one bill, one gate pass, one payment.
@@ -14,20 +14,17 @@ test("a rental from quotation to finished bill", async ({ page }) => {
     await page.goto("/quotations/create");
     await loaded(page);
     await page.getByPlaceholder("Start typing the name").fill(customer);
-    await page.locator("#ord-phone").fill("9876501234");
-    await page.locator("#ord-place").fill("Main Hall, Vellore");
-    await page.locator("#ord-from").fill(day(1));
-    await pick(page, page.getByRole("combobox", { name: "Item" }).first(), "Red Carpet");
-    await page.getByRole("spinbutton", { name: "Quantity" }).or(page.getByLabel("Quantity")).first().fill("8");
-    await page.getByLabel("Rate").first().fill("50");
-    await page.locator('input[id^="place-"]').first().fill("Stage");
-    await page.getByRole("button", { name: "Same item, another place" }).first().click();
-    await page.locator('input[id^="place-"]').nth(1).fill("Entrance");
-    await page.getByLabel("Quantity").nth(1).fill("4");
-    await page.getByRole("button", { name: "Add another item" }).click();
-    await pick(page, page.getByRole("combobox", { name: "Item" }).nth(2), "LED Par Light");
-    await page.getByLabel("Quantity").nth(2).fill("6");
-    await page.getByLabel("Rate").nth(2).fill("100");
+    await page.locator("#form-phone").fill("9876501234");
+    await page.locator("#form-hall").fill("Main Hall, Vellore");
+    await page.locator("#form-date").fill(day(1));
+    const red = await addItem(page, "Red Carpet", "8", "50");
+    await red.row.getByRole("button", { name: "Place in the hall" }).click();
+    await red.row.getByLabel("Place", { exact: true }).fill("Stage");
+    await red.row.getByRole("button", { name: "Same item, another place" }).click();
+    const again = line(page, "Red Carpet", 1);
+    await again.row.getByLabel("Place", { exact: true }).fill("Entrance");
+    await again.qty.fill("4");
+    await addItem(page, "LED Par Light", "6", "100");
     await pressTwice(page.getByRole("button", { name: "Save quotation" }));
     await page.waitForURL(/\/quotations(\/[0-9a-f-]{20,}.*)?$/);
     await loaded(page);
@@ -41,10 +38,10 @@ test("a rental from quotation to finished bill", async ({ page }) => {
     await page.goto(`/quotations/${quote.id}`);
     await loaded(page);
     await pressTwice(page.getByRole("button", { name: "Customer OK'd" }));
-    await expect(page.getByRole("button", { name: "Not OK'd yet" })).toBeVisible();
-    await page.getByRole("button", { name: "Make bill entry" }).first().click();
+    await expect(page.getByRole("button", { name: "Not agreed yet" })).toBeVisible();
+    await page.getByRole("button", { name: "Make bill", exact: true }).first().click();
     await page.locator("#make-bill-advance").fill("300");
-    await pressTwice(page.getByRole("button", { name: "Make bill entry" }).last());
+    await pressTwice(page.getByRole("dialog").getByRole("button", { name: "Make bill", exact: true }));
     await expect.poll(async () => mine(rows(await api(page, "/api/bills"))).length).toBe(1);
     await page.waitForTimeout(400);
     expect(mine(rows(await api(page, "/api/bills"))), "one bill").toHaveLength(1);
@@ -56,18 +53,13 @@ test("a rental from quotation to finished bill", async ({ page }) => {
     let b = await getBill(page, id);
     expect((await lines()).length).toBe(3);
     expect(Number(b.advancePaid || 0) + Number(b.amountPaid || 0), "advance taken once").toBe(300);
-    await page.goto(`/bills/${id}`);
-    await loaded(page);
-    await page.getByRole("button", { name: "Edit bill", exact: true }).click();
-    const box = page.getByRole("dialog").filter({ hasText: "Edit bill" });
-    await box.getByLabel("Size of LED Par Light").fill("54 LED big");
-    await box.getByLabel("How many LED Par Light").fill("9");
-    await box.getByLabel("Placed at, for LED Par Light").fill("Side hall");
-    await box.getByRole("button", { name: "Delete Red Carpet" }).nth(1).click();
-    await pick(page, box.getByRole("combobox", { name: "Add item" }), "Gas Stove Three Burner");
-    await box.getByLabel("How many Gas Stove Three Burner").fill("2");
-    await pressTwice(box.getByRole("button", { name: "Save changes" }));
-    await expect(box).toBeHidden();
+    await openEdit(page, id);
+    await line(page, "LED Par Light").size.fill("54 LED big");
+    await line(page, "LED Par Light").qty.fill("9");
+    await line(page, "Red Carpet", 1).remove.click();
+    await addItem(page, "Gas Stove Three Burner", "2");
+    page.once("dialog", (d) => d.accept()); // no rate typed for the stove: save it as free
+    await saveEdit(page, id);
     const l = await lines();
     expect(l.map((x: any) => [x.itemName, Number(x.quantity)])).toEqual([["Red Carpet", 8], ["LED Par Light", 9], ["Gas Stove Three Burner", 2]]);
     expect(l[1].sizeSpec).toBe("54 LED big");
@@ -94,22 +86,21 @@ test("a rental from quotation to finished bill", async ({ page }) => {
   });
 
   await test.step("after sending: delete an item that is out and lower another", async () => {
-    await page.goto(`/bills/${id}`);
-    await loaded(page);
-    await page.getByRole("button", { name: "Edit bill", exact: true }).click();
-    const box = page.getByRole("dialog").filter({ hasText: "Edit bill" }).first();
-    await box.getByRole("button", { name: "Delete Gas Stove Three Burner" }).click();
-    await box.getByLabel("How many LED Par Light").fill("7");
-    await expect(box.getByLabel("How many LED Par Light"), "typed number is in the box").toHaveValue("7");
-    await box.getByRole("button", { name: "Save changes" }).click();
-    await expect(box, "the question names what goes back").toContainText(/LED Par Light/);
-    await pressTwice(page.getByRole("button", { name: "Yes, put them back in stock" }));
-    await expect(box).toBeHidden();
+    await openEdit(page, id);
+    await line(page, "Gas Stove Three Burner").remove.click();
+    await line(page, "LED Par Light").qty.fill("7");
+    await expect(line(page, "LED Par Light").qty, "typed number is in the box").toHaveValue("7");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const ask = page.getByRole("button", { name: "Yes, put them back in stock" });
+    await expect(ask, "asked first").toBeVisible();
+    expect((await lines()).length, "nothing saved before the answer").toBe(3);
+    await pressTwice(ask);
+    await page.waitForURL((u) => u.pathname === `/bills/${id}`);
     expect((await lines()).map((x: any) => [x.itemName, Number(x.quantity)])).toEqual([["Red Carpet", 8], ["LED Par Light", 7]]);
   });
 
   await test.step("goods come back with one damaged", async () => {
-    await page.goto(`/bills/make?no=${encodeURIComponent((await getBill(page, id)).billNumber)}`);
+    await page.goto(`/bills/${id}#returns`);
     await loaded(page);
     await expect(page.getByRole("heading", { name: "Goods coming back" })).toBeVisible();
     await page.getByLabel("Red Carpet: came back OK").or(page.locator('input[aria-label^="Red Carpet"][aria-label$="came back OK"]')).first().fill("7");
@@ -118,7 +109,8 @@ test("a rental from quotation to finished bill", async ({ page }) => {
     await expect(charge).toBeVisible();
     await charge.fill("250");
     await pressTwice(page.getByRole("button", { name: "Save returned goods" }));
-    await expect(page.getByRole("heading", { name: "Final bill" })).toBeVisible();
+    await expect.poll(async () => Number((await getBill(page, id)).totalDamaged)).toBe(1);
+    await page.waitForTimeout(400);
     const b = await getBill(page, id);
     // 8 x 50 + 7 x 100 = 1100, GST 18% = 198, damage 250
     expect([Number(b.grandTotal), Number(b.balanceDue)], "damage charged once, advance taken off once").toEqual([1548, 1248]);
@@ -165,8 +157,7 @@ test("new bill straight away, with an item that is not in the list yet", async (
   await page.goto("/bills/create");
   await loaded(page);
   await page.getByPlaceholder("Start typing the name").fill(customer);
-  await page.locator("#bill-from").fill(day(0));
-  await page.locator("#bill-to").fill(day(2));
+  await page.locator("#form-date").fill(day(0));
   // Type a name nobody has: the list offers to add it
   await page.getByRole("combobox", { name: "Item" }).first().click();
   await page.getByRole("searchbox").last().fill(item);
@@ -175,20 +166,23 @@ test("new bill straight away, with an item that is not in the list yet", async (
   await page.locator("#new-item-size").fill("8x10");
   await page.locator("#new-item-rate").fill("400");
   await page.locator("#new-item-qty").fill("5");
-  await pressTwice(page.getByRole("button", { name: "Add item", exact: true }));
+  await pressTwice(page.getByRole("dialog").getByRole("button", { name: "Add item", exact: true }));
   await expect(page.locator("#new-item-name")).toBeHidden();
   expect(rows(await api(page, "/api/products")).filter((p: any) => p.name === item), "one new item").toHaveLength(1);
   await expect(page.getByLabel("Size").first()).toHaveValue("8x10");
   await page.getByLabel("Quantity").first().fill("2");
-  // Enter goes on to the next line
+  await page.getByLabel("Days", { exact: true }).first().fill("3");
+  // Enter in the last item opens the list for the next one; the empty line is left alone
   await page.getByLabel("Rate").first().press("Enter");
-  await expect(page.getByRole("combobox", { name: "Item" })).toHaveCount(2);
-  // The empty second line is left alone
-  await pressTwice(page.getByRole("button", { name: "Save bill entry" }));
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toBeHidden();
+  await pressTwice(page.getByRole("button", { name: "Save bill" }));
   await expect.poll(async () => rows(await api(page, "/api/bills")).filter((b: any) => b.customerName === customer).length).toBe(1);
   await page.waitForTimeout(400);
   const bills = rows(await api(page, "/api/bills")).filter((b: any) => b.customerName === customer);
   expect(bills, "one bill").toHaveLength(1);
+  expect([bills[0].rentalStartDate, bills[0].expectedReturnDate].map((d: string) => String(d).slice(0, 10)), "one Date and 3 Days: back on the third day").toEqual([day(0), day(2)]);
 
   await test.step("WhatsApp box opens with the message and no link", async () => {
     await page.goto(`/bills/${bills[0].id}`);
@@ -202,16 +196,11 @@ test("new bill straight away, with an item that is not in the list yet", async (
   });
 
   await test.step("change Billed to, then cancel the bill", async () => {
-    // What was opened before a save is still open after it: the page does not go blank and start again
-    const more = page.getByText("More options", { exact: false }).first();
-    if (!(await page.getByRole("button", { name: "Cancel bill" }).first().isVisible().catch(() => false))) await more.click();
-    await expect(page.getByRole("button", { name: "Cancel bill" }).first()).toBeVisible();
-    await page.getByRole("button", { name: "Change", exact: true }).click();
-    await page.locator("#bt-address").fill("12, Big Street, Katpadi");
-    await pressTwice(page.getByRole("button", { name: "Save changes" }));
-    await expect(page.locator("#bt-address")).toBeHidden();
+    await openEdit(page, bills[0].id);
+    await page.locator("#form-address").fill("12, Big Street, Katpadi");
+    await saveEdit(page, bills[0].id);
     await expect(page.locator("main")).toContainText("12, Big Street, Katpadi");
-    await expect(page.locator("main [aria-busy=true]")).toHaveCount(0);
+    await page.getByRole("tab", { name: "More" }).click();
     await page.getByRole("button", { name: "Cancel bill" }).first().click();
     await page.locator("#cancel-reason").fill("Function postponed");
     await pressTwice(page.getByRole("dialog").getByRole("button", { name: /cancel/i }).last());

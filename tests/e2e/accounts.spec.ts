@@ -117,7 +117,7 @@ test("every accounts list downloads to Excel with real dates and the same totals
   const back = (await page.getByText("Given back to customers").count()) ? await figure(page, "Given back to customers") : 0;
   expect(got).toBeCloseTo((await figure(page, "Money received")) + back, 2);
 
-  for (const [url, column] of [["/expenses", "Amount"], ["/purchases", "Total"], ["/purchases/payments", "Amount"], ["/bills/pending", "To collect"], ["/reports", "Bill total"]] as const) {
+  for (const [url, column] of [["/expenses", "Amount"], ["/purchases", "Total"], ["/purchases/payments", "Amount"], ["/bills/pending", "To collect"], ["/reports/bills", "Bill total"]] as const) {
     await page.goto(url);
     await loaded(page);
     check(await excel(page), column);
@@ -155,7 +155,7 @@ test("the lists open for the dates that are chosen", async ({ page }) => {
   await page.getByLabel("To", { exact: true }).fill(day(-3600));
   await expect(page.getByText("No payments in these dates")).toBeVisible();
   await expect(page.getByRole("button", { name: "Download Excel" })).toBeDisabled();
-  await page.goto("/reports");
+  await page.goto("/reports/bills");
   await loaded(page);
   await page.getByLabel("Dates").selectOption("month");
   await expect(page.getByRole("heading", { name: /^Bills · / })).toBeVisible();

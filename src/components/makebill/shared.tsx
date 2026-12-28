@@ -71,6 +71,14 @@ export function formatDate(value?: string | null): string {
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
+/** "07:30" -> "7:30 AM" */
+export function formatTime12(value?: string | null): string {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(value || ""));
+  if (!m) return String(value || "");
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h >= 12 ? "PM" : "AM"}`;
+}
+
 /** Today's date in India (the shop's time zone, whatever the computer's clock is set to), as YYYY-MM-DD. */
 export function todayISO(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());

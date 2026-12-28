@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { api, CACHE, day, field, getBill, ids, loaded, makeBill, pick, pressTwice, rows, state, typeInto, unique, watch } from "./helpers";
+import { api, CACHE, field, getBill, ids, line, loaded, makeBill, openEdit, pick, pressTwice, rows, saveEdit, state, typeInto, unique, watch } from "./helpers";
 
 // The features used now and then: signing in, missing pieces, giving money back, opening a finished bill again,
 // moving money, special rates, e-way bills, companies, financial years, staff accounts.
@@ -25,9 +25,13 @@ test("sign in: wrong password says so, right one opens the app, sign out closes 
   page.on("dialog", (d) => d.accept().catch(() => {}));
   const out = page.getByRole("button", { name: /sign out/i }).last();
   if (!(await out.isVisible().catch(() => false))) await page.getByRole("button", { name: /^(more|my account|account|menu)/i }).last().click();
+  const kept = await context.cookies();
   await page.getByRole("button", { name: /sign out/i }).last().click();
   await expect(page).toHaveURL(/\/login/);
   expect((await page.request.get("/api/bills")).status(), "nothing opens after signing out").toBe(401);
+  // A copy of the old sign-in is worth nothing either
+  await context.addCookies(kept);
+  await expect.poll(async () => (await page.request.get("/api/bills")).status(), { message: "the old sign-in is closed on the server too" }).toBe(401);
   await context.close();
 });
 
@@ -39,13 +43,9 @@ test("missing pieces are charged, extra money is given back, a finished bill ope
   expect([Number((await got()).grandTotal), Number((await got()).balanceDue)]).toEqual([1180, 0]);
 
   await test.step("the customer takes only 8 of the 10", async () => {
-    await page.goto(`/bills/${id}`);
-    await loaded(page);
-    await page.getByRole("button", { name: "Edit bill", exact: true }).click();
-    const box = page.getByRole("dialog").filter({ hasText: "Edit bill" });
-    await typeInto(box.getByLabel("How many Red Carpet"), "8");
-    await pressTwice(box.getByRole("button", { name: "Save changes" }));
-    await expect(box).toBeHidden();
+    await openEdit(page, id);
+    await typeInto(line(page, "Red Carpet").qty, "8");
+    await saveEdit(page, id);
     expect(Number((await got()).grandTotal)).toBe(944);
   });
 
@@ -56,13 +56,14 @@ test("missing pieces are charged, extra money is given back, a finished bill ope
     const box = page.getByRole("dialog").filter({ hasText: "Send goods" });
     await pressTwice(box.getByRole("button", { name: "Send goods" }));
     await expect(box).toBeHidden();
-    await page.goto(`/bills/make?no=${encodeURIComponent((await got()).billNumber)}`);
+    await page.goto(`/bills/${id}#returns`);
     await loaded(page);
     await typeInto(page.locator('input[aria-label^="Red Carpet"][aria-label$="came back OK"]').first(), "6");
     await typeInto(page.locator('input[aria-label^="Red Carpet"][aria-label$=": missing"]').first(), "2");
     await typeInto(page.locator('input[aria-label*="Red Carpet"][aria-label$="charge for missing pieces"]').first(), "100");
     await pressTwice(page.getByRole("button", { name: "Save returned goods" }));
-    await expect(page.getByRole("heading", { name: "Final bill" })).toBeVisible();
+    await expect.poll(async () => Number((await got()).totalMissing)).toBe(2);
+    await page.waitForTimeout(400);
     const b = await got();
     expect([Number(b.grandTotal), Number(b.balanceDue)]).toEqual([1044, 0]);
   });
@@ -88,7 +89,7 @@ test("missing pieces are charged, extra money is given back, a finished bill ope
     await expect.poll(async () => (await got()).status).toBe("CLOSED");
     await page.goto(`/bills/${id}`);
     await loaded(page);
-    if (!(await page.getByRole("button", { name: "Open again" }).first().isVisible())) await page.locator("#more-options > summary").click();
+    await page.getByRole("tab", { name: "More" }).click();
     await page.getByRole("button", { name: "Open again" }).first().click();
     await expect.poll(async () => (await got()).status).not.toBe("CLOSED");
     const b = await got();
@@ -102,7 +103,7 @@ test("a bill made by mistake is cancelled and leaves the money lists", async ({ 
   const id = await makeBill(page, name);
   await page.goto(`/bills/${id}`);
   await loaded(page);
-  await page.locator("#more-options > summary").click();
+  await page.getByRole("tab", { name: "More" }).click();
   await page.getByRole("button", { name: "Cancel bill" }).first().click();
   await page.locator("#cancel-reason").fill("Typed twice");
   await pressTwice(page.getByRole("dialog").getByRole("button", { name: /cancel (this )?bill/i }).last());

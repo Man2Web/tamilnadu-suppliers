@@ -16,7 +16,7 @@ import {
 
 // ============================================================================
 // Settings -> Shortcuts: each person picks their own Ctrl + letter for the pages they use most.
-// Every change is saved at once. The standard ones (Ctrl+Q New quotation, Ctrl+B New bill entry)
+// Every change is saved at once. The standard ones (Ctrl+Q New quotation, Ctrl+B New bill)
 // show until the person changes something.
 // ============================================================================
 
@@ -245,7 +245,7 @@ export default function ShortcutsPage() {
                 "These are the standard shortcuts."
               ) : (
                 <button type="button" onClick={backToStandard} disabled={saving} className="text-blue-700 underline hover:text-blue-900 disabled:opacity-60">
-                  Use the standard shortcuts again (Ctrl + Q New quotation, Ctrl + B New bill entry)
+                  Use the standard shortcuts again (Ctrl + Q New quotation, Ctrl + B New bill)
                 </button>
               )}
             </div>

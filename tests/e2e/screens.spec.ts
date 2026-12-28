@@ -12,9 +12,9 @@ export const OWNER_SCREENS: [string, string | ((i: any) => string)][] = [
   ["stock-availability", "/inventory/availability"], ["stock-import", "/inventory/import"], ["shortages", "/shortages"], ["customers", "/customers"], ["statement", (i) => `/customers/${i.customer}/statement`], ["customer-rates", "/customers/rates"],
   ["quotations", "/quotations"], ["quotation-new", "/quotations/create"], ["quotation", (i) => `/quotations/${i.quote}`], ["quotation-ok", (i) => `/quotations/${i.quoteOk}?make=1`], ["orders", "/orders"],
   ["bills", "/bills"], ["bill-new", "/bills/create"], ["bill-booked", (i) => `/bills/${i.booked}`], ["bill-out", (i) => `/bills/${i.out}`], ["bill-part-sent", (i) => `/bills/${i.part}`], ["bill-back", (i) => `/bills/${i.back}`], ["bill-cancelled", (i) => `/bills/${i.cancelled}`],
-  ["deliveries-due", "/alerts"], ["make-bill", "/bills/make"], ["make-bill-open", (i) => `/bills/make?no=${encodeURIComponent(i.outNo)}`], ["take-payment", "/finance/payments"], ["payments-received", "/finance/received"], ["money-to-collect", "/bills/pending"], ["finished", "/bills/finished"], ["cancelled", "/bills/cancelled"], ["attachments", "/bills/attachments"],
+  ["deliveries-due", "/alerts"], ["bills-out", "/bills?show=out"], ["bills-all", "/bills?show=all"], ["bill-goods", (i) => `/bills/${i.out}#returns`], ["bill-payments", (i) => `/bills/${i.out}#payments`], ["bill-more", (i) => `/bills/${i.out}#more-options`], ["bill-edit", (i) => `/bills/${i.out}/edit`], ["quotation-edit", (i) => `/quotations/${i.quote}/edit`], ["take-payment", "/finance/payments"], ["payments-received", "/finance/received"], ["money-to-collect", "/bills/pending"], ["finished", "/bills/finished"], ["cancelled", "/bills/cancelled"], ["attachments", "/bills/attachments"],
   ["vendors", "/vendors"], ["purchases", "/purchases"], ["payments-made", "/purchases/payments"], ["expenses", "/expenses"], ["banking", "/banking"], ["bank-account", (i) => (i.account ? `/banking/${i.account}` : "/banking")],
-  ["gst-search", "/gst-search"], ["eway-bills", "/eway-bills"], ["reprint", "/reprint"], ["import-records", "/records/import"],
+  ["gst-search", "/gst-search"], ["eway-bills", "/eway-bills"], ["item", (i) => `/inventory/products/${i.products[0].id}`], ["report-bills", "/reports/bills"], ["report-stock", "/reports/stock"], ["report-stock-out", "/reports/stock?show=out"], ["report-stock-most", "/reports/stock?show=most"], ["report-stock-damaged", "/reports/stock?show=damaged"], ["import-records", "/records/import"],
   ["reports", "/reports"], ["report-gst", "/reports/gst"], ["report-pl", "/reports/profit-loss"], ["report-bs", "/reports/balance-sheet"], ["report-tds", "/reports/tds"], ["overview", "/overview"],
   ["users", "/admin/users"], ["user-new", "/accounts/new"], ["user-edit", (i) => `/accounts/${i.user}/edit`], ["sessions", "/admin/sessions"], ["companies", "/companies"], ["company-new", "/companies/new"], ["company-edit", (i) => `/companies/${i.company}/edit`], ["years", "/settings/financial-years"], ["shortcuts", "/settings/shortcuts"], ["my-account", "/my-account"], ["change-password", "/change-password"],
   ["gate-passes", "/operations/gate-passes"], ["returns", "/operations/returns"],
@@ -32,6 +32,17 @@ export const measure = (touch: boolean) => {
   for (const e of Array.from((main || document.body).querySelectorAll("*")).filter((e) => vis(e) && !scrolls(e) && (e.getBoundingClientRect().right > W + 1 || e.getBoundingClientRect().left < -1)).slice(0, 4)) bad.push(`outside the screen: ${nm(e)}`);
   // Side scrolling tables hide columns on a phone: the buttons in them must still be reachable without guessing
   for (const e of Array.from(document.querySelectorAll("button,a,th,label")).filter((e) => vis(e) && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 0 && getComputedStyle(e).display !== "inline" && !e.querySelector(".truncate") && !String(e.className).includes("truncate")).slice(0, 4)) bad.push(`words cut: ${nm(e)}`);
+  // Words that run under a neighbour, like a total going behind the button next to it
+  const bar = (e: Element | null) => { for (; e; e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) return e; return null; };
+  const clipped = (e: Element | null, x: number) => { for (; e; e = e.parentElement) if (getComputedStyle(e).overflowX !== "visible" && e.getBoundingClientRect().right < x + 1) return true; return false; };
+  for (const e of Array.from(document.querySelectorAll("span,p,dd,dt,strong,b,h1,h2,h3")).filter((e) => vis(e) && !e.children.length && (e.textContent || "").trim())) {
+    const range = document.createRange(); range.selectNodeContents(e);
+    const r = range.getBoundingClientRect(), x = r.right - 3, y = r.top + r.height / 2;
+    if (r.width < 8 || x >= innerWidth || y < 0 || y >= innerHeight || clipped(e, x)) continue;
+    const top = document.elementFromPoint(x, y);
+    const seen = (t: Element) => !!(t as HTMLElement).innerText?.trim() || !/rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(t).backgroundColor);
+    if (top && !e.contains(top) && !top.contains(e) && seen(top) && bar(top) === bar(e)) bad.push(`words covered: "${(e.textContent || "").trim().slice(0, 30)}" by ${nm(top)}`);
+  }
   // A list or a table must fit the screen: nobody should have to slide it to find a column or a button
   for (const t of Array.from(document.querySelectorAll("table")).filter(vis)) { for (let p = t.parentElement; p && p.tagName !== "MAIN"; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth + 2) { bad.push(`list slides sideways ${p.scrollWidth} > ${p.clientWidth}: ${(t.querySelector("thead") as HTMLElement | null)?.innerText.replace(/\s+/g, " ").slice(0, 60)}`); break; } }
   // A button's words stay on one line where there is room for it

@@ -168,7 +168,7 @@ const cash = (d: any) => d.cashAndBank.accounts.find((a: any) => a.kind === "CAS
     check("amend: part of a day is refused", /whole number/i.test(fracDays), fracDays);
     let beforeFrom = "";
     try { await store.amendBill(b1.id, { reason: "x", newExpectedReturnDate: "2020-01-01" }, actor); } catch (e) { beforeFrom = (e as Error).message; }
-    check("amend: to-date before from-date is refused", /before the from-date/i.test(beforeFrom), beforeFrom);
+    check("amend: return date before the function date is refused", /before the function date/i.test(beforeFrom), beforeFrom);
     const oldTo = String(b3db.expectedReturnDate || b3db.rentalEndDate).slice(0, 10);
     await store.amendBill(b1.id, { reason: "Customer kept goods 2 more days", additionalRentalDays: 2 }, actor);
     const b3a = (await store.getBill(b1.id))!;

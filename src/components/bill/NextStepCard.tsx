@@ -30,15 +30,14 @@ export default function NextStepCard({
   return (
     <section
       aria-labelledby="next-step-title"
-      className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
     >
       <div className="min-w-0">
-        <div className="text-xs font-medium text-slate-500">{done ? "Status" : "Next step"}</div>
-        <h2 id="next-step-title" className="mt-0.5 text-lg font-semibold text-slate-900 flex items-center gap-2">
+        <h2 id="next-step-title" className="text-lg font-semibold text-slate-900 flex items-center gap-2">
           {done && <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />}
           {title}
         </h2>
-        <p className="mt-1 text-sm text-slate-600">{text}</p>
+        <p className="mt-0.5 text-base text-slate-600">{text}</p>
       </div>
       <div className="shrink-0 flex flex-wrap items-center gap-3">
         {secondaryHref && secondaryLabel && (

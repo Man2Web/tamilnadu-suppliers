@@ -5,7 +5,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import type { Bill, GatePass } from "@/lib/types";
 import NumberInput from "@/components/ui/NumberInput";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { card, formatDate, indiaDateOf, primaryBtn, productLines, todayISO } from "./shared";
+import { formatDate, indiaDateOf, primaryBtn, productLines, todayISO } from "./shared";
 import { formatINR } from "@/lib/calculations/financial";
 
 /**
@@ -244,16 +244,8 @@ export default function ReturnsForm({
   };
 
   return (
-    <section className={card} aria-labelledby="returns-title">
+    <section aria-label="Count what came back">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 id="returns-title" className="text-lg font-semibold text-slate-900">
-            Goods coming back
-          </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Count what came back. If some are damaged or missing, type how many and the charge for them.
-          </p>
-        </div>
         <label className="flex flex-col gap-1 text-sm text-slate-600">
           Date goods came back
           <input

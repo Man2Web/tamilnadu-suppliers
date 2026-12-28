@@ -32,7 +32,7 @@ export default async function globalSetup() {
 
   const log = fs.openSync(path.join(CACHE, "server.log"), "w");
   const appDir = process.env.E2E_APP_DIR || ROOT;
-  const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "-p", String(PORT)], { cwd: appDir, env: appEnv, stdio: ["ignore", log, log], detached: Boolean(process.env.E2E_KEEP) });
+  const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "-p", String(PORT), "--keepAliveTimeout", "70000"], { cwd: appDir, env: appEnv, stdio: ["ignore", log, log], detached: Boolean(process.env.E2E_KEEP) });
   fs.writeFileSync(path.join(CACHE, "server.pid"), String(server.pid));
   if (process.env.E2E_KEEP) server.unref();
   for (let i = 0; i < 120 && !(await up()); i++) await new Promise((r) => setTimeout(r, 250));

@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Plus, Search, X } from "lucide-react";
+import { focusNextFrom } from "@/lib/utils/formKeys";
 
 export interface SearchableOption {
   value: string;
@@ -33,6 +34,10 @@ interface SearchableSelectProps {
   openSignal?: number;
   /** Called after an item is chosen (e.g. to move to the quantity box) */
   onChosen?: () => void;
+  /** Looks like a "+ Add item" button instead of a box; the words are the placeholder */
+  asButton?: boolean;
+  /** The list is still on its way: says so instead of "not found", and offers nothing new to add */
+  loading?: boolean;
 }
 
 const MAX_VISIBLE = 100; // keeps very large lists responsive; the search narrows them
@@ -40,6 +45,7 @@ const MAX_VISIBLE = 100; // keeps very large lists responsive; the search narrow
 /**
  * A select with a search box inside the open list. Filters as you type (case-insensitive, partial match on the label,
  * hint and extra search text), supports Arrow/Enter/Escape, keeps the chosen value, and works inside scrolling tables.
+ * Typing on the closed box opens the list and searches; Tab in the list takes the marked item when something was typed.
  */
 export default function SearchableSelect({
   options,
@@ -57,6 +63,8 @@ export default function SearchableSelect({
   createLabel = "Add new item",
   openSignal,
   onChosen,
+  asButton,
+  loading = false,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -70,6 +78,8 @@ export default function SearchableSelect({
   const listRef = useRef<HTMLUListElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const listId = useId();
+  // Enter pressed while the list was still on its way: the first match is taken when it arrives
+  const enterWaits = useRef(false);
 
   const selected = options.find((o) => o.value === value);
 
@@ -87,7 +97,7 @@ export default function SearchableSelect({
   const place = () => {
     const r = buttonRef.current?.getBoundingClientRect();
     if (!r || r.bottom < 0 || r.top > window.innerHeight) return false;
-    const width = Math.min(Math.max(r.width, 260), window.innerWidth - 16);
+    const width = Math.min(Math.max(r.width, asButton ? 480 : 260), window.innerWidth - 16);
     const spaceBelow = window.innerHeight - r.bottom;
     setRect({
       top: spaceBelow < 280 && r.top > spaceBelow ? r.top : r.bottom + 4,
@@ -98,12 +108,16 @@ export default function SearchableSelect({
     return true;
   };
 
-  const openPopup = () => {
+  const openPopup = (typed = "") => {
     if (disabled) return;
     setSheet(window.matchMedia("(max-width: 1023px), (pointer: coarse)").matches);
-    place();
-    setQuery("");
-    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+    if (!place()) {
+      // Not on the screen (reached with the keyboard): bring it there, or the list has nowhere to open
+      buttonRef.current?.scrollIntoView({ block: "center", behavior: "instant" });
+      place();
+    }
+    setQuery(typed);
+    setActive(typed ? 0 : Math.max(0, options.findIndex((o) => o.value === value)));
     setOpen(true);
   };
 
@@ -118,21 +132,28 @@ export default function SearchableSelect({
     onChosen?.();
   };
 
-  // Opened from outside: bring it into view first (scrolling closes an open list), then open it
+  // Opened from outside: bring it into view, then open it at once, so what is typed next goes into the search
   useEffect(() => {
     if (!openSignal) return;
-    buttonRef.current?.scrollIntoView({ block: "center" });
-    const t = window.setTimeout(() => {
-      buttonRef.current?.focus();
-      openPopup();
-    }, 150);
-    return () => window.clearTimeout(t);
+    buttonRef.current?.scrollIntoView({ block: "center", behavior: "instant" });
+    buttonRef.current?.focus({ preventScroll: true });
+    openPopup();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal]);
 
   useEffect(() => {
+    if (loading || !enterWaits.current) return;
+    enterWaits.current = false;
+    if (open && visible[0]) choose(visible[0].value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+
+  useEffect(() => {
     // On a phone the keyboard hides half the list, so a short list opens without it
-    if (open && (!sheet || options.length > 8)) searchRef.current?.focus();
+    if (!open || (sheet && options.length <= 8 && !query)) return;
+    const box = searchRef.current;
+    box?.focus({ preventScroll: true });
+    box?.setSelectionRange(box.value.length, box.value.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -189,13 +210,27 @@ export default function SearchableSelect({
       e.preventDefault(); // never submit the surrounding form from the search box
       const opt = visible[active];
       if (opt) choose(opt.value);
+      else if (loading) enterWaits.current = query.trim() !== "";
+      else if (onCreate && !loading && query.trim()) create();
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       close();
     } else if (e.key === "Tab") {
-      setOpen(false);
+      // The list is drawn outside the form, so the way on to the next box is worked out here
+      e.preventDefault();
+      const opt = query.trim() && !e.shiftKey ? visible[active] : undefined;
+      if (opt) choose(opt.value);
+      else close();
+      if ((!opt || !onChosen) && buttonRef.current) focusNextFrom(buttonRef.current, e.shiftKey);
     }
+  };
+
+  const create = () => {
+    const typed = query.trim();
+    setOpen(false);
+    setQuery("");
+    onCreate?.(typed);
   };
 
   const searchBox = (
@@ -211,6 +246,7 @@ export default function SearchableSelect({
         onChange={(e) => {
           setQuery(e.target.value);
           setActive(0);
+          enterWaits.current = false;
         }}
         onKeyDown={onSearchKey}
         placeholder={searchPlaceholder}
@@ -239,7 +275,7 @@ export default function SearchableSelect({
         </li>
       )}
       {visible.length === 0 ? (
-        <li className="px-3 py-3 text-center text-slate-500">{emptyText}</li>
+        <li className="px-3 py-3 text-center text-slate-500">{loading ? "Loading the list. Please wait…" : emptyText}</li>
       ) : (
         visible.map((o, i) => (
           <li
@@ -267,16 +303,11 @@ export default function SearchableSelect({
     </ul>
   );
 
-  const createButton = onCreate ? (
+  const createButton = onCreate && !loading ? (
     <button
       type="button"
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        const typed = query.trim();
-        setOpen(false);
-        setQuery("");
-        onCreate(typed);
-      }}
+      onClick={create}
       className={`w-full shrink-0 flex items-center gap-2 px-4 border-t border-slate-200 text-left text-blue-700 font-medium hover:bg-blue-50 ${sheet ? "min-h-14 pb-[env(safe-area-inset-bottom)]" : "h-11"}`}
     >
       <Plus className="w-4 h-4 shrink-0" />
@@ -297,15 +328,25 @@ export default function SearchableSelect({
         aria-label={ariaLabel}
         onClick={() => (open ? close(false) : openPopup())}
         onKeyDown={(e) => {
-          if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          if (open) return onSearchKey(e);
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             openPopup();
+          } else if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && !e.nativeEvent.isComposing) {
+            // Start typing the name: the list opens and searches
+            e.preventDefault();
+            openPopup(e.key);
           }
         }}
-        className="w-full min-h-11 flex items-center justify-between gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 text-left text-base text-slate-900 disabled:opacity-60 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+        className={
+          asButton
+            ? "w-full h-11 px-5 inline-flex items-center justify-center gap-2 rounded-lg border-2 border-blue-700 text-blue-800 bg-transparent hover:bg-blue-50 text-base font-medium disabled:opacity-60"
+            : "w-full min-h-11 flex items-center justify-between gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 text-left text-base text-slate-900 disabled:opacity-60 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+        }
       >
-        <span className={`truncate ${selected ? "" : "text-slate-500"}`}>{selected ? selected.label : placeholder}</span>
-        <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+        {asButton && <Plus className="w-5 h-5 shrink-0" aria-hidden="true" />}
+        <span className={`truncate ${selected || asButton ? "" : "text-slate-500"}`}>{selected ? selected.label : placeholder}</span>
+        {!asButton && <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />}
       </button>
 
       {/* Lets the browser's required-field check work with a custom control */}
@@ -321,7 +362,8 @@ export default function SearchableSelect({
         />
       )}
 
-      {open && !sheet && rect && (
+      {/* Drawn on the page itself, not inside the form: nothing around the box can cut it off or move it */}
+      {open && !sheet && rect && createPortal(
         <div
           ref={popupRef}
           style={{
@@ -329,14 +371,15 @@ export default function SearchableSelect({
             left: rect.left,
             width: rect.width,
             ...(rect.up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.top }),
-            zIndex: 1000,
+            zIndex: 1200,
           }}
           className="bg-white rounded-xl shadow-[var(--shadow-float)] text-base overflow-hidden"
         >
           {searchBox}
           {list}
           {createButton}
-        </div>
+        </div>,
+        document.body
       )}
 
       {open &&

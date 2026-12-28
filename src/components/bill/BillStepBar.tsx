@@ -36,7 +36,7 @@ export default function BillStepBar({ status, currentHint }: { status: string; c
   const finished = current === BILL_STEPS.length - 1;
 
   return (
-    <nav aria-label="Bill progress" className="bg-white border border-slate-200 rounded-xl px-1.5 sm:px-5 py-4">
+    <nav aria-label="Bill progress" className="px-1.5 sm:px-5 py-3">
       <ol className="grid grid-cols-5">
         {BILL_STEPS.map((label, i) => {
           const done = i < current || (finished && i === current);

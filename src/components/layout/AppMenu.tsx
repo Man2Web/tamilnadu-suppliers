@@ -5,83 +5,61 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
-  BellRing,
-  CheckCircle2,
   ChevronRight,
-  FileCheck2,
   FileText,
   FolderOpen,
   Home,
   IndianRupee,
   KeyRound,
-  Landmark,
   LogOut,
   MoreHorizontal,
   Package,
-  PackageX,
   Plus,
-  Printer,
-  Receipt,
   ReceiptText,
   Search,
   Settings,
-  ShoppingBag,
+  Truck,
   User,
   Users,
   Wallet,
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { visibleSidebarSections, visibleStaffSections, type SideSectionData } from "./menuLinks";
+import { canSearch as maySearch, tabsOf, visibleMenu, type MenuSection } from "./menuLinks";
 import { useAlertCount } from "./useAlertCount";
 import { useMyShortcuts } from "./useMyShortcuts";
 import { NotificationsBell, type Notifications } from "./NotificationsBell";
 
 // ============================================================================
-// The frame around every screen, laid out like Geetha Timbers:
-//   computer         light side menu with the logo, Search, a red "New bill entry" button and the person at the bottom
+// The frame around every screen, laid out like Zoho Books, in the logo's charcoal and red:
+//   computer         charcoal side menu with ten words; bar at the top with search, New quotation and New bill
 //   phone and tablet slim bar at the top, tab bar at the bottom (Home, Quotations, +, Bills, More)
-// Owner and staff see their own links (menuLinks.ts); the names are the same as on the pages.
+// The pages inside a menu word are tabs at the top of the screen (SectionTabs).
 // ============================================================================
 
 type Icon = React.ComponentType<{ className?: string; strokeWidth?: number }>;
 
 const ICONS: Record<string, Icon> = {
   home: Home,
-  items: Package,
-  rentals: Receipt,
-  purchases: ShoppingBag,
-  banking: Wallet,
-  gst: Landmark,
-  documents: FolderOpen,
+  quotations: FileText,
+  bills: ReceiptText,
+  goods: Truck,
+  stock: Package,
+  customers: Users,
+  payments: IndianRupee,
+  expenses: Wallet,
   reports: BarChart3,
   settings: Settings,
-  "bill-entry": ReceiptText,
-  "make-bill": FileCheck2,
-  quotations: FileText,
-  alerts: BellRing,
-  reprint: Printer,
-  finished: CheckCircle2,
-  pending: Wallet,
-  shortage: PackageX,
-  account: IndianRupee,
-  "home-Stock and purchase": Package,
-  "home-Customers and GST": Users,
-  "home-Settings": Settings,
 };
 const iconFor = (key: string): Icon => ICONS[key] || FolderOpen;
 
-const OPEN_KEY = "tns.sidebar.open";
-
-/** This person's menu. "Search" is the box at the top, so it is not repeated in the list. */
 export function useMenu() {
   const { hasPermission, isSuperAdmin, isAdmin } = useAuth();
   return useMemo(() => {
-    const allow = (p: string) => hasPermission(p);
-    const all: SideSectionData[] = isAdmin ? visibleSidebarSections(allow, isSuperAdmin) : visibleStaffSections(allow);
+    const account = { isAdmin, isSuperAdmin, hasPermission: (p: string) => hasPermission(p) };
     return {
-      sections: all.filter((s) => s.key !== "search"),
-      canSearch: all.some((s) => s.key === "search"),
+      sections: visibleMenu(account),
+      canSearch: maySearch(account),
       canQuote: hasPermission("quotations:create"),
       canBill: hasPermission("bills:create"),
       canPay: hasPermission("payments:record"),
@@ -89,17 +67,14 @@ export function useMenu() {
   }, [hasPermission, isSuperAdmin, isAdmin]);
 }
 
-/** The link whose address is the longest match for the page, so /bills/pending lights "Money to collect", not "Bills". */
-export function activeHref(sections: SideSectionData[], pathname: string): string | null {
-  // New quotation and new bill pages belong to Quotations and Bills
-  const path = pathname.startsWith("/quotations/create") ? "/quotations" : pathname;
-  let best: string | null = null;
-  const consider = (href: string) => {
-    if ((path === href || path.startsWith(`${href}/`)) && (!best || href.length > best.length)) best = href;
-  };
-  for (const s of sections) {
-    if (s.href) consider(s.href);
-    s.links?.forEach((l) => consider(l.href));
+/** The menu word a page belongs to: the longest address that fits, so /bills/pending is Payments and not Bills. */
+export function sectionOf(sections: MenuSection[], pathname: string): { section: MenuSection; href: string } | null {
+  let best: { section: MenuSection; href: string } | null = null;
+  for (const section of sections) {
+    for (const l of section.links) {
+      if (l.href.includes("?")) continue;
+      if ((pathname === l.href || pathname.startsWith(`${l.href}/`)) && (!best || l.href.length > best.href.length)) best = { section, href: l.href };
+    }
   }
   return best;
 }
@@ -124,7 +99,7 @@ function Avatar({ name }: { name?: string }) {
     .slice(0, 2)
     .toUpperCase();
   return (
-    <span aria-hidden className="w-8 h-8 rounded-full bg-gradient-to-b from-[#6b6a6d] to-[#414042] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+    <span aria-hidden className="w-8 h-8 rounded-full bg-[#414042] text-white text-xs font-semibold flex items-center justify-center shrink-0">
       {initials}
     </span>
   );
@@ -134,8 +109,8 @@ export function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <span className="flex items-center gap-2.5 min-w-0">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/mark.png" alt="" width={compact ? 34 : 46} height={compact ? 30 : 40} className={compact ? "h-[30px] w-auto shrink-0" : "h-10 w-auto shrink-0"} />
-      <span className={`font-bold tracking-tight text-[#414042] leading-tight ${compact ? "text-base truncate" : "text-[15px]"}`}>Tamilnadu Suppliers</span>
+      <img src="/brand/mark.png" alt="" width={compact ? 34 : 40} height={compact ? 30 : 35} className={compact ? "h-[30px] w-auto shrink-0" : "h-9 w-auto shrink-0"} />
+      <span className={`font-bold tracking-tight text-[#414042] leading-tight ${compact ? "text-base truncate" : "text-sm"}`}>Tamilnadu Suppliers</span>
     </span>
   );
 }
@@ -144,189 +119,81 @@ export function Brand({ compact = false }: { compact?: boolean }) {
 // Computer: side menu
 // ---------------------------------------------------------------------------
 
-export function SideMenu({ notifications }: { notifications: Notifications }) {
+export function SideMenu() {
   const pathname = usePathname() || "/";
-  const router = useRouter();
-  const { currentUser, isSuperAdmin, logout } = useAuth();
-  const { sections, canSearch, canQuote, canBill } = useMenu();
-  const { hint } = useMyShortcuts();
-  const active = activeHref(sections, pathname);
-  const activeSection = sections.find((s) => s.href === active || s.links?.some((l) => l.href === active))?.key;
-  const alertCount = useAlertCount(sections.some((s) => s.badge === "alerts" || s.links?.some((l) => l.badge === "alerts")));
-  const [find, setFind] = useState("");
-
-  // Only rendered in the browser after sign-in is known, so localStorage is safe to read here.
-  const [open, setOpen] = useState<Record<string, boolean>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const saved = JSON.parse(localStorage.getItem(OPEN_KEY) || "{}");
-      return saved && typeof saved === "object" ? saved : {};
-    } catch {
-      return {};
-    }
-  });
-  const toggle = (key: string, isOpen: boolean) =>
-    setOpen((prev) => {
-      const next = { ...prev, [key]: !isOpen };
-      try {
-        localStorage.setItem(OPEN_KEY, JSON.stringify(next));
-      } catch {
-        /* private mode */
-      }
-      return next;
-    });
-
-  const row = "w-full flex items-center gap-2.5 h-9 px-2.5 rounded-lg text-sm transition-colors";
-  const quoteKeys = hint("/quotations/create");
-  const billKeys = hint("/bills/create");
+  const { sections } = useMenu();
+  const here = sectionOf(sections, pathname)?.section.key;
+  const alertCount = useAlertCount(sections.some((s) => s.badge === "alerts"));
 
   return (
-    <aside className="hidden lg:flex w-60 shrink-0 flex-col sticky top-0 h-dvh bg-[#f7f7f9] border-r border-[var(--hairline)] print:hidden">
-      <div className="px-3 pt-4 pb-3 flex items-center gap-1">
-        <Link href="/dashboard" className="flex-1 min-w-0 rounded-lg p-1 hover:bg-black/5">
-          <Brand />
-        </Link>
-        <NotificationsBell notifications={notifications} align="left" />
-      </div>
-
-      <div className="px-3 pb-3 space-y-2">
-        {canSearch && (
-          <form
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              router.push(find.trim() ? `/search?q=${encodeURIComponent(find.trim())}` : "/search");
-            }}
-            className="relative"
-          >
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" strokeWidth={1.75} />
-            <input
-              type="search"
-              value={find}
-              onChange={(e) => setFind(e.target.value)}
-              placeholder="Search"
-              aria-label="Search bills, customers and items"
-              className="w-full h-9 pl-8 pr-2.5 rounded-lg border border-transparent bg-white text-sm text-slate-900 [&::-webkit-search-cancel-button]:hidden"
-            />
-          </form>
-        )}
-        {canBill && (
-          <Link href="/bills/create" className="flex items-center justify-center gap-1.5 h-10 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold">
-            <Plus className="w-4 h-4" strokeWidth={2.25} /> New bill entry
-            {billKeys && <kbd className="ml-1 text-2xs font-normal text-white/80">{billKeys}</kbd>}
-          </Link>
-        )}
-        {canQuote && (
-          <Link href="/quotations/create" className="flex items-center justify-center gap-1.5 h-10 rounded-lg bg-black/5 hover:bg-black/10 text-slate-900 text-sm font-semibold">
-            <Plus className="w-4 h-4" strokeWidth={2.25} /> New quotation
-            {quoteKeys && <kbd className="ml-1 text-2xs font-normal text-slate-500">{quoteKeys}</kbd>}
-          </Link>
-        )}
-      </div>
-
-      <nav aria-label="Main menu" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 pb-4 space-y-px">
+    <aside className="hidden lg:flex w-64 shrink-0 flex-col sticky top-0 h-dvh bg-[var(--menu)] print:hidden">
+      <Link href="/dashboard" className="h-14 shrink-0 px-3.5 flex items-center bg-white border-b border-r border-[var(--hairline)]">
+        <Brand />
+      </Link>
+      <nav aria-label="Main menu" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-3 space-y-0.5">
         {sections.map((s) => {
           const Icon = iconFor(s.key);
-          const holdsActive = s.key === activeSection;
-          if (s.href) {
-            return (
-              <Link
-                key={s.key}
-                href={s.href}
-                aria-current={holdsActive ? "page" : undefined}
-                className={`${row} ${holdsActive ? "bg-black/[0.07] text-slate-900 font-semibold" : "text-slate-700 hover:bg-black/5"}`}
-              >
-                <Icon className={`w-[18px] h-[18px] shrink-0 ${holdsActive ? "text-blue-700" : "text-slate-500"}`} strokeWidth={1.75} />
-                <span className="truncate">{s.name}</span>
-                {s.badge === "alerts" && <CountBadge n={alertCount} />}
-              </Link>
-            );
-          }
-          const isOpen = open[s.key] ?? holdsActive;
+          const on = s.key === here;
           return (
-            <div key={s.key}>
-              <button
-                type="button"
-                onClick={() => toggle(s.key, isOpen)}
-                aria-expanded={isOpen}
-                className={`${row} ${holdsActive && !isOpen ? "bg-black/[0.07] text-slate-900 font-semibold" : holdsActive ? "text-slate-900 font-semibold" : "text-slate-700 hover:bg-black/5"}`}
-              >
-                <Icon className={`w-[18px] h-[18px] shrink-0 ${holdsActive ? "text-blue-700" : "text-slate-500"}`} strokeWidth={1.75} />
-                <span className="flex-1 text-left truncate">{s.name}</span>
-                <ChevronRight className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${isOpen ? "rotate-90" : ""}`} strokeWidth={1.75} />
-              </button>
-              {isOpen && (
-                <ul className="mt-px mb-1.5 space-y-px">
-                  {s.links!.map((l) => {
-                    const on = active === l.href;
-                    return (
-                      <li key={l.href} className="group relative">
-                        <Link
-                          href={l.href}
-                          aria-current={on ? "page" : undefined}
-                          className={`flex items-center h-8 pl-[2.375rem] pr-2 rounded-lg text-sm transition-colors ${
-                            on ? "bg-black/[0.07] text-slate-900 font-semibold" : "text-slate-600 hover:bg-black/5 hover:text-slate-900"
-                          } ${l.create ? "pr-9" : ""}`}
-                        >
-                          <span className="truncate">{l.name}</span>
-                          {l.badge === "alerts" && <CountBadge n={alertCount} />}
-                        </Link>
-                        {l.create && (
-                          <Link
-                            href={l.create.href}
-                            title={l.create.label}
-                            aria-label={l.create.label}
-                            className="absolute right-1 top-1 w-6 h-6 rounded-md flex items-center justify-center text-slate-500 hover:bg-blue-700 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                          >
-                            <Plus className="w-3.5 h-3.5" strokeWidth={2} />
-                          </Link>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+            <Link
+              key={s.key}
+              href={tabsOf(s)[0].href}
+              aria-current={on ? "page" : undefined}
+              className={`flex items-center gap-2.5 h-10 px-3 rounded-lg text-[15px] transition-colors ${on ? "bg-[var(--color-blue-700)] text-white font-semibold" : "text-white/80 hover:bg-white/10 hover:text-white"}`}
+            >
+              <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+              <span className="truncate">{s.name}</span>
+              {s.badge === "alerts" && <CountBadge n={alertCount} />}
+            </Link>
           );
         })}
       </nav>
-
-      {currentUser && (
-        <div className="border-t border-[var(--hairline)] p-3 flex items-center gap-1">
-          <Link href="/my-account" title="My account" className="flex-1 min-w-0 flex items-center gap-2.5 p-1 rounded-lg hover:bg-black/5">
-            <Avatar name={currentUser.name} />
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-slate-900 truncate leading-tight">{currentUser.name}</span>
-              <span className="block text-2xs text-slate-500 leading-tight">{roleName(isSuperAdmin, currentUser.role)}</span>
-            </span>
-          </Link>
-          <button
-            type="button"
-            id="menu-logout-button"
-            onClick={() => logout()}
-            aria-label="Sign out"
-            title="Sign out"
-            className="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center text-slate-500 hover:bg-black/5 hover:text-slate-900"
-          >
-            <LogOut className="w-[18px] h-[18px]" strokeWidth={1.75} />
-          </button>
-        </div>
-      )}
     </aside>
   );
 }
 
+/** The pages inside the open menu word. Not shown on a page inside a page (one bill, one customer). */
+export function SectionTabs() {
+  const pathname = usePathname() || "/";
+  const { sections } = useMenu();
+  const here = sectionOf(sections, pathname);
+  const tabs = here ? tabsOf(here.section) : [];
+  if (!here || here.section.noTabs || tabs.length < 2 || !tabs.some((t) => t.href === pathname)) return null;
+  return (
+    <nav aria-label={`${here.section.name} pages`} className="bg-white border-b border-[var(--hairline)] print:hidden">
+      <div className="flex gap-1 overflow-x-auto overscroll-x-contain px-3 md:px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {tabs.map((t) => (
+          <Link
+            key={t.href}
+            href={t.href}
+            aria-current={t.href === pathname ? "page" : undefined}
+            ref={t.href === pathname ? (el) => el?.scrollIntoView({ block: "nearest", inline: "center" }) : undefined}
+            className={`shrink-0 h-11 px-3 inline-flex items-center border-b-2 text-[15px] whitespace-nowrap ${
+              t.href === pathname ? "border-[var(--brand)] text-slate-900 font-semibold" : "border-transparent text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {t.name}
+          </Link>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 // ---------------------------------------------------------------------------
-// Phone and tablet: top bar, tab bar, "+" and "More"
+// The bar at the top; phone and tablet: tab bar, "+" and "More"
 // ---------------------------------------------------------------------------
 
 export function TopBar({ notifications }: { notifications: Notifications }) {
-  const { currentUser } = useAuth();
-  const { canSearch } = useMenu();
+  const router = useRouter();
+  const { currentUser, isSuperAdmin, logout } = useAuth();
+  const { canSearch, canQuote, canBill } = useMenu();
+  const { hint } = useMyShortcuts();
+  const [find, setFind] = useState("");
   const iconButton = "w-11 h-11 rounded-full flex items-center justify-center text-slate-600 active:bg-black/5";
   return (
-    <header className="material-bar lg:hidden sticky top-0 z-30 border-b border-[var(--hairline)] pt-[env(safe-area-inset-top)] print:hidden">
-      <div className="h-[3.25rem] pl-4 pr-1.5 flex items-center gap-0.5">
+    <header className="sticky top-0 z-30 bg-white border-b border-[var(--hairline)] pt-[env(safe-area-inset-top)] print:hidden">
+      <div className="lg:hidden h-[3.25rem] pl-4 pr-1.5 flex items-center gap-0.5">
         <Link href="/dashboard" className="flex-1 min-w-0 flex items-center min-h-11">
           <Brand compact />
         </Link>
@@ -342,12 +209,60 @@ export function TopBar({ notifications }: { notifications: Notifications }) {
           </Link>
         )}
       </div>
+
+      <div className="max-lg:hidden h-14 px-6 flex items-center gap-2.5">
+        <div className="flex-1 min-w-0">
+          {canSearch && (
+            <form
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                router.push(find.trim() ? `/search?q=${encodeURIComponent(find.trim())}` : "/search");
+              }}
+              className="relative max-w-md"
+            >
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" strokeWidth={1.75} />
+              <input
+                type="search"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                placeholder="Find a bill, customer, phone or item"
+                aria-label="Search bills, customers and items"
+                className="w-full h-9 pl-9 pr-2.5 rounded-lg border border-transparent bg-slate-100 text-[15px] text-slate-900 focus:bg-white [&::-webkit-search-cancel-button]:hidden"
+              />
+            </form>
+          )}
+        </div>
+        {canQuote && (
+          <Link href="/quotations/create" title={hint("/quotations/create") || undefined} className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-[15px] font-semibold">
+            <Plus className="w-4 h-4" strokeWidth={2.25} /> New quotation
+          </Link>
+        )}
+        {canBill && (
+          <Link href="/bills/create" title={hint("/bills/create") || undefined} className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[15px] font-semibold">
+            <Plus className="w-4 h-4" strokeWidth={2.25} /> New bill
+          </Link>
+        )}
+        <NotificationsBell notifications={notifications} align="right" />
+        {currentUser && (
+          <Link href="/my-account" title="My account" className="flex items-center gap-2 p-1 rounded-lg hover:bg-black/5">
+            <Avatar name={currentUser.name} />
+            <span className="max-xl:hidden max-w-36">
+              <span className="block text-sm font-medium text-slate-900 truncate leading-tight">{currentUser.name}</span>
+              <span className="block text-2xs text-slate-500 leading-tight">{roleName(isSuperAdmin, currentUser.role)}</span>
+            </span>
+          </Link>
+        )}
+        <button type="button" id="menu-logout-button" onClick={() => logout()} aria-label="Sign out" title="Sign out" className="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center text-slate-500 hover:bg-black/5 hover:text-slate-900">
+          <LogOut className="w-[18px] h-[18px]" strokeWidth={1.75} />
+        </button>
+      </div>
     </header>
   );
 }
 
-/** Screens with their own bar at the bottom (new bill, new quotation) hide the tab bar, like the compose screens of a phone app. */
-export const isComposing = (pathname: string) => /^\/(bills|quotations)\/create$/.test(pathname);
+/** Screens with their own bar at the bottom (new and edit bill or quotation) hide the tab bar, like the compose screens of a phone app. */
+export const isComposing = (pathname: string) => /^\/(bills|quotations)\/(create|[^/]+\/edit)$/.test(pathname);
 
 export function TabBar() {
   const pathname = usePathname() || "/";
@@ -358,15 +273,10 @@ export function TabBar() {
   const show = (kind: "new" | "more") => setSheet(open === kind ? null : { kind, path: pathname });
   const close = () => setSheet(null);
 
-  const links = menu.sections.flatMap((s) => (s.href ? [s.href] : (s.links || []).map((l) => l.href)));
-  const active = activeHref(menu.sections, pathname);
-  const tabs = [
-    { href: "/dashboard", label: "Home", icon: Home, on: active === "/dashboard" },
-    { href: "/quotations", label: "Quotations", icon: FileText, on: active === "/quotations" },
-    { href: "/bills", label: "Bills", icon: ReceiptText, on: active === "/bills" || /^\/bills\/[0-9a-f-]{20,}/.test(pathname) },
-  ].filter((t) => t.href === "/dashboard" || links.includes(t.href));
+  const here = sectionOf(menu.sections, pathname)?.section.key;
+  const tabs = menu.sections.filter((s) => ["home", "quotations", "bills"].includes(s.key)).map((s) => ({ href: tabsOf(s)[0].href, label: s.name, icon: iconFor(s.key), on: s.key === here }));
   const actions = [
-    menu.canBill && { href: "/bills/create", label: "New bill entry", icon: ReceiptText },
+    menu.canBill && { href: "/bills/create", label: "New bill", icon: ReceiptText },
     menu.canQuote && { href: "/quotations/create", label: "New quotation", icon: FileText },
     menu.canPay && { href: "/finance/payments", label: "Take payment", icon: IndianRupee },
   ].filter(Boolean) as { href: string; label: string; icon: Icon }[];
@@ -445,8 +355,8 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
   const pathname = usePathname() || "/";
   const { currentUser, isSuperAdmin, logout } = useAuth();
   const { sections } = useMenu();
-  const alertCount = useAlertCount(sections.some((s) => s.badge === "alerts" || s.links?.some((l) => l.badge === "alerts")));
-  const active = activeHref(sections, pathname);
+  const alertCount = useAlertCount(sections.some((s) => s.badge === "alerts"));
+  const here = sectionOf(sections, pathname)?.href;
   useEffect(() => {
     const before = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
@@ -455,9 +365,9 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  // Single links stand together in one card; each group gets its own card, like the settings of a phone
-  const single = sections.filter((s) => s.href);
-  const groups = sections.filter((s) => !s.href);
+  // A word with one page is a row of the first card; a word with more pages gets its own card, like the settings of a phone
+  const single = sections.filter((s) => tabsOf(s).length === 1 || s.noTabs);
+  const groups = sections.filter((s) => !single.includes(s));
   const rowCls = "relative flex items-center gap-3 min-h-12 px-4 text-base text-slate-900 active:bg-black/5 after:absolute after:left-4 after:right-0 after:bottom-0 after:h-px after:bg-[var(--hairline)] last:after:hidden";
   const card = "bg-white rounded-xl overflow-hidden shadow-[var(--shadow-card)]";
 
@@ -475,11 +385,11 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
           <div className={card}>
             {single.map((s) => {
               const Icon = iconFor(s.key);
+              const href = tabsOf(s)[0].href;
               return (
-                <Link key={s.key} href={s.href!} onClick={onClose} className={`${rowCls} ${active === s.href ? "font-semibold" : ""}`}>
-                  <Icon className={`w-5 h-5 shrink-0 ${active === s.href ? "text-blue-700" : "text-slate-500"}`} strokeWidth={1.75} />
+                <Link key={s.key} href={href} onClick={onClose} className={`${rowCls} ${here === href ? "font-semibold" : ""}`}>
+                  <Icon className={`w-5 h-5 shrink-0 ${here === href ? "text-blue-700" : "text-slate-500"}`} strokeWidth={1.75} />
                   <span className="flex-1">{s.name}</span>
-                  {s.badge === "alerts" && <CountBadge n={alertCount} />}
                   <ChevronRight className="w-4 h-4 text-slate-400" />
                 </Link>
               );
@@ -490,10 +400,10 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
             <section key={s.key}>
               <h3 className="px-4 mb-1.5 text-xs font-semibold text-slate-500">{s.name}</h3>
               <div className={card}>
-                {s.links!.map((l) => (
-                  <Link key={l.href} href={l.href} onClick={onClose} className={`${rowCls} ${active === l.href ? "font-semibold text-blue-700" : ""}`}>
+                {tabsOf(s).map((l, i) => (
+                  <Link key={l.href} href={l.href} onClick={onClose} className={`${rowCls} ${here === l.href ? "font-semibold text-blue-700" : ""}`}>
                     <span className="flex-1">{l.name}</span>
-                    {l.badge === "alerts" && <CountBadge n={alertCount} />}
+                    {i === 0 && s.badge === "alerts" && <CountBadge n={alertCount} />}
                     <ChevronRight className="w-4 h-4 text-slate-400" />
                   </Link>
                 ))}

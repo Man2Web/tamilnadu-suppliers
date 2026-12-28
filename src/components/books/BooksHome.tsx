@@ -146,11 +146,11 @@ export default function BooksHome() {
   };
 
   return (
-    <div className="max-w-[1440px] mx-auto flex flex-col gap-6">
+    <div className="flex flex-col gap-4 pt-2">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Home</h1>
-          <p className="mt-1 text-base text-slate-500">
+          <h2 className="text-lg font-semibold text-slate-900">Money</h2>
+          <p className="text-base text-slate-600">
             {data ? `${data.financialYear.label} · 1 Apr ${data.financialYear.start.slice(0, 4)} to 31 Mar ${data.financialYear.end.slice(0, 4)}` : "Money billed, received, spent and still to collect"}
           </p>
         </div>
@@ -205,7 +205,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
   return (
     <>
       {/* Money to collect, money we owe vendors, cash and bank */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card className="lg:col-span-2 pb-5">
           <CardHead
             title="Money to collect"
@@ -299,7 +299,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
       </div>
 
       {/* This month */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card className="px-5 py-5">
           <p className="text-sm text-slate-500">Billed in {thisMonth.label}</p>
           <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{rupees(thisMonth.billed)}</p>
@@ -387,7 +387,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
       </Card>
 
       {/* Who owes the most, where the money went, latest payments */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
         <Card className="pb-2">
           <CardHead title="Who owes the most" meta="Money to collect, by customer" href="/bills/pending" linkLabel="All pending" />
           {data.topCustomers.length === 0 ? (

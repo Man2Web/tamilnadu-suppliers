@@ -99,3 +99,42 @@ export async function makeBill(page: Page, customerName: string, extra: Record<s
   expect(r.status(), await r.text()).toBeLessThan(300);
   return (await r.json()).id as string;
 }
+
+/** The boxes of one item line on the New / Edit form of bills and quotations. n: which line, when the item is there twice. */
+export function line(page: Page, item: string, n = 0) {
+  const row = page.locator("[data-line]").filter({ has: page.getByRole("combobox", { name: "Item" }).filter({ hasText: item }) }).nth(n);
+  return {
+    row,
+    item: row.getByRole("combobox", { name: "Item" }),
+    size: row.getByLabel("Size", { exact: true }),
+    qty: row.getByLabel("Quantity", { exact: true }),
+    days: row.getByLabel("Days", { exact: true }),
+    rate: row.getByLabel("Rate", { exact: true }),
+    remove: row.getByRole("button", { name: "Remove line" }),
+  };
+}
+
+/** Adds an item in the empty line at the end, the way staff do it. */
+export async function addItem(page: Page, item: string, quantity?: string, rate?: string) {
+  await pick(page, page.getByRole("combobox", { name: "Item" }).last(), item);
+  const added = line(page, item, (await page.locator("[data-line]").filter({ has: page.getByRole("combobox", { name: "Item" }).filter({ hasText: item }) }).count()) - 1);
+  if (quantity) await added.qty.fill(quantity);
+  if (rate) await added.rate.fill(rate);
+  return added;
+}
+
+/** Opens a saved bill to change it. */
+export async function openEdit(page: Page, id: string) {
+  await page.goto(`/bills/${id}`);
+  await loaded(page);
+  await page.getByRole("link", { name: "Edit bill", exact: true }).click();
+  await page.waitForURL(`**/bills/${id}/edit`);
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
+}
+
+/** Saves the opened bill (pressed twice) and waits until the bill page is back with what was saved. */
+export async function saveEdit(page: Page, id: string) {
+  await pressTwice(page.getByRole("button", { name: "Save changes" }));
+  await page.waitForURL((u) => u.pathname === `/bills/${id}`);
+  await expect(page.getByText(/^Bill saved\./)).toBeVisible();
+}

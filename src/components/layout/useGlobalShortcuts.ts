@@ -34,7 +34,7 @@ function pressedLetter(e: KeyboardEvent): string {
 
 /**
  * Ctrl/Cmd + letter opens the page this person set in Settings -> Shortcuts (the standard ones are
- * Ctrl+Q New quotation, Ctrl+B New bill entry and Ctrl+C Customers; Ctrl+C still copies selected text). Mounted once (in AppShell). Does nothing while typing,
+ * Ctrl+Q New quotation, Ctrl+B New bill and Ctrl+C Customers; Ctrl+C still copies selected text). Mounted once (in AppShell). Does nothing while typing,
  * while a dialog is open, or when the page is not in this person's menu (no permission).
  */
 export function useGlobalShortcuts() {

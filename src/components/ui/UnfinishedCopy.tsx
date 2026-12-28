@@ -20,7 +20,7 @@ interface Copy<T> {
   sending?: boolean;
 }
 
-export function useTypedCopy<T>({ name, data, about, worthKeeping }: { name: "bill" | "quotation"; data: T; about: string; worthKeeping: boolean }) {
+export function useTypedCopy<T>({ name, data, about, worthKeeping }: { name: string; data: T; about: string; worthKeeping: boolean }) {
   const { currentUser } = useAuth();
   const key = currentUser ? `${KEEP_PREFIX}${name}_${currentUser.id}` : null;
   const [found, setFound] = useState<Copy<T> | null>(null);

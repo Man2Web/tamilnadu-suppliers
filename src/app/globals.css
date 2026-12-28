@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 /*
- * Look: the same design language as Geetha Timbers (Apple style), in the colours of the Tamilnadu Suppliers logo.
- * Grey page, white rounded cards with hairlines, system font, one red accent, filled boxes, soft grey
- * buttons, light side menu, bottom tab bar on phones. The colour names the screens already use are mapped here,
+ * Look: a working ledger, laid out like Zoho Books, in the colours of the Tamilnadu Suppliers logo.
+ * Light page, white sheets with a thin line around them, white boxes with a clear border to type in, one red accent,
+ * charcoal side menu, bottom tab bar on phones. The colour names the screens already use are mapped here,
  * in one place: "blue"/"indigo" are the accent, "slate" the greys, green / red / amber the Apple
  * status colours darkened enough to read as text.
  * Nothing in the app is smaller than 12px (text-2xs); text-xs is 13px; text-sm (14px) is the normal body size.
@@ -19,9 +19,9 @@
 
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
-  --radius-lg: 0.6875rem;
-  --radius-xl: 1.125rem;
-  --radius-2xl: 1.25rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.875rem;
 
   /*
    * Logo colours: red #EE1B24 and charcoal #414042.
@@ -122,18 +122,19 @@
 }
 
 :root {
-  --page: #f2f2f7;
+  --page: #f5f5f7;
+  --menu: #343336;
   --brand: #ee1b24;
   --tint: #d3151d;
   --charcoal: #414042;
   --fill: rgb(118 118 128 / 0.1);
   --fill-strong: rgb(118 118 128 / 0.17);
   --hairline: rgb(60 60 67 / 0.13);
-  --bar: rgb(249 249 251 / 0.93);
-  --shadow-card: 0 0 0 1px rgb(0 0 0 / 0.055), 0 1px 2px rgb(0 0 0 / 0.04);
+  --bar: #fff;
+  --shadow-card: 0 0 0 1px rgb(0 0 0 / 0.08);
   --shadow-float: 0 8px 30px rgb(0 0 0 / 0.14), 0 0 0 0.5px rgb(0 0 0 / 0.06);
-  /* Height of the bar at the top on phones and tablets, and of the tab bar at the bottom */
-  --top-bar: 0px;
+  /* Height of the bar at the top, and of the tab bar at the bottom on phones and tablets */
+  --top-bar: 3.5rem;
   --tab-bar: 0px;
 }
 @media (max-width: 1023px) {
@@ -141,7 +142,7 @@
     --top-bar: calc(3.25rem + env(safe-area-inset-top));
     --tab-bar: calc(3.5rem + env(safe-area-inset-bottom));
   }
-  /* New bill and new quotation have their own bar at the bottom instead of the tab bar */
+  /* New and edit bill or quotation have their own bar at the bottom instead of the tab bar */
   .app-frame.composing {
     --tab-bar: 0px;
   }
@@ -218,50 +219,42 @@
   }
 }
 
-/* See-through bars (top bar, tab bar, bars at the bottom of a form) */
+/* Bars that stay on the screen (tab bar, save bar). Solid: words sliding behind them must not show through */
 @utility material-bar {
   background: var(--bar);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
 }
 
 /* ---------- Shared parts. Unlayered, so they win over the class names on each screen ---------- */
 
-/* Page title: large and bold, like a page header in Geetha Timbers */
+/* Page title */
 main h1 {
-  font-size: 1.625rem;
-  line-height: 1.15;
+  font-size: 1.375rem;
+  line-height: 1.25;
   font-weight: 700;
-  letter-spacing: -0.022em;
-}
-@media (min-width: 640px) {
-  main h1 {
-    font-size: 1.75rem;
-  }
+  letter-spacing: -0.015em;
 }
 
-/* White cards: a hairline and a very soft shadow */
+/* White sheets: a thin line around them, no shadow */
 main :is(div, section, form, article, details).bg-white:is(.rounded-xl, .rounded-2xl).border:is(.border-slate-200, .border-slate-300, .border-slate-100) {
-  border-color: transparent;
-  box-shadow: var(--shadow-card);
+  border-color: #e2e2e6;
+  box-shadow: none;
 }
 
-/* Boxes to type in: soft grey fill; white with a charcoal ring while typing */
+/* Boxes to type in: white with a clear border; a charcoal ring while typing */
 :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea):is(.bg-white, .bg-slate-50, .border:not([class*=" bg-"])):not(.bg-transparent),
 button[aria-haspopup="listbox"].bg-white {
-  background-color: var(--fill);
-  border-color: transparent;
+  background-color: #ffffff;
+  border-color: #c6c6cc;
   box-shadow: none;
-  transition:
-    background-color 160ms ease,
-    box-shadow 160ms ease;
 }
 :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea):is(.bg-white, .bg-slate-50, .border:not([class*=" bg-"])):not(.bg-transparent):focus,
 button[aria-haspopup="listbox"].bg-white:is(:focus-visible, [aria-expanded="true"]) {
-  background-color: #ffffff;
   border-color: var(--charcoal);
-  box-shadow: 0 0 0 4px rgb(65 64 66 / 0.14);
+  box-shadow: 0 0 0 3px rgb(65 64 66 / 0.16);
   outline: none;
+}
+:is(input, select, textarea):is(:disabled, :read-only:not(select, [type="checkbox"], [type="radio"], [type="file"])) {
+  background-color: #f5f5f7;
 }
 select:not([multiple]) {
   -webkit-appearance: none;
@@ -272,16 +265,9 @@ select:not([multiple]) {
   padding-right: 2rem;
 }
 
-/* Second buttons: grey fill, no line. The main button stays solid red */
+/* Second buttons: white with a border. The main button is solid red */
 :is(a, button, label):is(.border-slate-300, .border-slate-200).bg-white:is(.rounded-lg, .rounded-md, .rounded, .rounded-xl):not([aria-haspopup="listbox"]):not(.shadow-lg):not(.card-button) {
-  background-color: var(--fill);
-  border-color: transparent;
-  box-shadow: none;
-}
-@media (hover: hover) {
-  :is(a, button, label):is(.border-slate-300, .border-slate-200).bg-white:is(.rounded-lg, .rounded-md, .rounded, .rounded-xl):not([aria-haspopup="listbox"]):not(.shadow-lg):not(.card-button):hover {
-    background-color: var(--fill-strong);
-  }
+  border-color: #c6c6cc;
 }
 :is(button, a):is(.rounded-lg, .rounded-md, .rounded-xl, .rounded) {
   transition:
@@ -330,13 +316,13 @@ select:not([multiple]) {
   }
 }
 
-/* Tables: quiet headings on white, roomy rows, hairlines */
+/* Tables: a grey heading row, hairlines between the rows */
 main thead tr:is(.bg-slate-50, .bg-slate-100) {
-  background-color: transparent;
+  background-color: #f5f5f7;
 }
 main thead th {
-  color: #6b6b70;
-  font-weight: 500;
+  color: #58585d;
+  font-weight: 600;
 }
 
 /* Status: a soft grey pill with a small coloured dot (the word always says it too) */
@@ -371,12 +357,24 @@ main thead th {
 /* Pop-ups: light dimming, rounder box, soft floating shadow */
 .fixed.inset-0:is([class*="bg-slate-900/40"], [class*="bg-slate-900/50"], [class*="bg-slate-900/60"], [class*="bg-black/40"]) {
   background-color: rgb(0 0 0 / 0.36);
+}
+/* The blur is on its own layer. On the pop-up itself it would make every list that opens inside the pop-up scroll
+   away with it: item lists then opened off the screen in a long bill. */
+.fixed.inset-0:is([class*="bg-slate-900/40"], [class*="bg-slate-900/50"], [class*="bg-slate-900/60"], [class*="bg-black/40"], [class*="backdrop-blur"]) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.fixed.inset-0:is([class*="bg-slate-900/40"], [class*="bg-slate-900/50"], [class*="bg-slate-900/60"], [class*="bg-black/40"], [class*="backdrop-blur"])::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
 }
 .fixed.inset-0 > .bg-white:is(.rounded-xl, .rounded-2xl) {
   border-color: transparent;
-  border-radius: 1.25rem;
+  border-radius: 0.875rem;
   box-shadow: var(--shadow-float);
 }
 

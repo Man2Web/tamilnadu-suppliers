@@ -72,7 +72,10 @@ export default function CustomerNameInput({
           setActive(0);
           setOpen(true);
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          if (blurTimer.current) clearTimeout(blurTimer.current); // left and came straight back: stay open
+          setOpen(true);
+        }}
         onBlur={() => {
           blurTimer.current = setTimeout(() => setOpen(false), 150);
         }}

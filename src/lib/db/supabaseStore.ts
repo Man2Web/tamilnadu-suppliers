@@ -91,6 +91,7 @@ import { indiaToday, indiaDateIn } from "@/lib/utils/indiaDate";
 import {
   billDatesAfterEdit,
   billDatesNow,
+  billDatesFromDays,
   billYearOf,
   extraDaysRentAfterEdit,
   isRealDate,
@@ -98,6 +99,7 @@ import {
   sentCountsByProduct,
   sentPiecesToTakeOff,
   SentItemsError,
+  type BillParties,
   type ChangeBillInput,
 } from "@/lib/billEdit";
 import { longestLineDays, quoteEndDate } from "@/lib/calculations/quoteDates";
@@ -4084,7 +4086,7 @@ export class SupabaseStore {
     const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) && !preview });
     if (!bill) throw new Error("Bill not found.");
     if (bill.status === "CLOSED") {
-      throw new Error("This bill is finished, so it cannot be changed. The owner or admin can open it again first (More options → Open again).");
+      throw new Error("This bill is finished, so it cannot be changed. The owner or admin can open it again first (More → Open again).");
     }
     if (bill.status === "CANCELLED") {
       throw new Error("This bill is cancelled, so it cannot be changed.");
@@ -4095,7 +4097,7 @@ export class SupabaseStore {
     }
     // Extra rent is never typed by hand: it always comes from the extra days
     if (Number(amendment.additionalCharges) > 0 || legacy.additionalRentalCharges !== undefined || legacy.lateFeeCharges !== undefined) {
-      throw new Error("Extra days rent is worked out from the extra days. Type the new to-date or the extra days only.");
+      throw new Error("Extra days rent is worked out from the extra days. Type the new return date or the extra days only.");
     }
 
     const actor = this.resolveActor(actorId || legacy.actor);
@@ -4121,17 +4123,17 @@ export class SupabaseStore {
     const rawTo = String(amendment.newExpectedReturnDate || legacy.expectedReturnDate || legacy.rentalEndDate || "").trim().slice(0, 10);
     let newTo = "";
     if (rawTo && rawTo !== toDateNow) {
-      if (!isDate(rawTo)) throw new Error("Type a correct new to-date.");
-      if (fromDate && rawTo < fromDate) throw new Error(`The new to-date cannot be before the from-date (${fromDate}).`);
+      if (!isDate(rawTo)) throw new Error("Type a correct new return date.");
+      if (fromDate && rawTo < fromDate) throw new Error(`The new return date cannot be before the function date (${fromDate}).`);
       if (toDateNow && rawTo < toDateNow) {
-        throw new Error(`The new to-date cannot be before the current to-date (${toDateNow}). Extra days only moves the to-date later.`);
+        throw new Error(`The new return date cannot be before the current return date (${toDateNow}). Extra days only moves it later.`);
       }
       newTo = rawTo;
     }
     if (newTo && toDateNow) {
       const daysFromDate = calculateRentalDays(toDateNow, newTo);
       if (extraDays > 0 && extraDays !== daysFromDate) {
-        throw new Error(`The new to-date adds ${daysFromDate} day${daysFromDate === 1 ? "" : "s"}, but Extra days says ${extraDays}. Change one of them.`);
+        throw new Error(`The new return date adds ${daysFromDate} day${daysFromDate === 1 ? "" : "s"}, but Extra days says ${extraDays}. Change one of them.`);
       }
       extraDays = daysFromDate;
     } else if (!newTo && extraDays > 0 && toDateNow) {
@@ -4151,7 +4153,7 @@ export class SupabaseStore {
 
     const changeNote = typeof amendment.notes === "string" ? amendment.notes.trim() : "";
     if (!newTo && extraDays === 0 && !changeNote && legacy.notes === undefined) {
-      throw new Error("Nothing to change. Choose a new to-date or type the extra days.");
+      throw new Error("Nothing to change. Choose a new return date or type the extra days.");
     }
     const reason = String(amendment.reason || "").trim();
     if (!preview && !reason) throw new Error("Please write why you are changing this bill.");
@@ -4221,7 +4223,7 @@ export class SupabaseStore {
       details: {
         summary:
           `Bill #${bill.billNumber} changed: ${amendmentRecord.reason}` +
-          (newTo ? `. To-date ${toDateNow || "-"} → ${newTo}` : "") +
+          (newTo ? `. Return by ${toDateNow || "-"} → ${newTo}` : "") +
           (extraDays > 0 ? `. ${extraDays} extra day${extraDays === 1 ? "" : "s"}, extra days rent ${formatINR(extraRent)}` : ""),
         amendmentNumber: amendmentRecord.amendmentNumber,
         reason: amendmentRecord.reason,
@@ -4249,8 +4251,12 @@ export class SupabaseStore {
    * stock. That needs `putSentBack` (the person said yes to it). Damaged and missing pieces stay on the gate pass.
    */
   async changeBillItems(billId: string, input: ChangeBillInput, actorId?: any): Promise<Bill> {
-    if (this.executorOverride) return this.executeChangeBillItems(billId, input, actorId);
-    return this.withTransaction((txStore) => txStore.executeChangeBillItems(billId, input, actorId));
+    // Everything of one press on Save changes is saved, or nothing
+    const save = async (store: SupabaseStore) => {
+      const saved = await store.executeChangeBillItems(billId, input, actorId);
+      return input.parties ? store.changeBillParties(billId, { ...input.parties, allowFinished: input.allowFinished }, actorId) : saved;
+    };
+    return this.executorOverride ? save(this) : this.withTransaction((txStore) => save(txStore));
   }
 
   private async executeChangeBillItems(billId: string, input: ChangeBillInput, actorId?: any): Promise<Bill> {
@@ -4268,7 +4274,7 @@ export class SupabaseStore {
     if (!sent) throw new Error("No items were sent. Press Edit bill again.");
     const fullList = input.fullList === true;
 
-    // Dates: bill date, from-date and to-date
+    // Dates: the bill date and the Date. The last day follows from the Days on the item lines (worked out below)
     const askedDate = (v: unknown, name: string): string | undefined => {
       const d = String(v ?? "").trim().slice(0, 10);
       if (!d) return undefined;
@@ -4278,7 +4284,7 @@ export class SupabaseStore {
     const datesBefore = billDatesNow(bill);
     const billDateBefore = String(bill.billDate || "").slice(0, 10);
     const billDate = askedDate(input.dates?.billDate, "bill date") || billDateBefore;
-    const askedFrom = askedDate(input.dates?.fromDate, "from date");
+    const askedFrom = askedDate(input.dates?.fromDate, "date");
     const askedTo = askedDate(input.dates?.toDate, "to date");
     if (billDate !== billDateBefore && isRealDate(billDateBefore)) {
       const year = billYearOf(billDateBefore);
@@ -4288,12 +4294,19 @@ export class SupabaseStore {
         );
       }
     }
+    // With one Date the last day follows it, so only a to date that was sent (by an older page) can be wrong
     const newFrom = askedFrom || datesBefore.from;
-    const newTo = askedTo || datesBefore.to;
-    if ((newFrom !== datesBefore.from || newTo !== datesBefore.to) && newFrom && newTo && newTo < newFrom) {
+    if (askedTo && newFrom && askedTo < newFrom && (newFrom !== datesBefore.from || askedTo !== datesBefore.to)) {
       throw new Error("The to date cannot be before the from date.");
     }
-    const dates = billDatesAfterEdit(bill, { from: askedFrom, to: askedTo });
+    const rawExtra = input.dates?.extraDays;
+    const askedExtra = rawExtra === undefined || rawExtra === null || String(rawExtra).trim() === "" ? undefined : Number(rawExtra);
+    if (askedExtra !== undefined && (!Number.isInteger(askedExtra) || askedExtra < 0 || askedExtra > 366)) {
+      throw new Error("Extra days must be a whole number, like 1 or 2.");
+    }
+    if (askedExtra && datesBefore.extraDays === 0) throw new Error('To add extra days, use "Add extra days" on the bill page.');
+    // A page opened before there was one Date still sends its own to date
+    let dates = askedTo ? billDatesAfterEdit(bill, { from: askedFrom, to: askedTo }) : { ...datesBefore, changed: false };
 
     const prevLines: any[] =
       bill.documentLines && bill.documentLines.length > 0 ? bill.documentLines : (bill.branches || []).flatMap((b) => b.items || []);
@@ -4418,7 +4431,7 @@ export class SupabaseStore {
         unitPrice,
         amount: round2(quantity * days * unitPrice),
         notes: checkText(raw.notes, prev?.notes ?? null, 500, "note", name),
-        deliveryLocation: checkText(raw.deliveryLocation, (prev ? prev.deliveryLocation : bill.deliveryLocation) || null, 200, "place", name),
+        deliveryLocation: checkText(raw.deliveryLocation, (prev ? prev.deliveryLocation : bill.deliveryLocation || bill.placeOfSupply) || null, 200, "place", name),
       });
     }
 
@@ -4439,6 +4452,42 @@ export class SupabaseStore {
     const nextById = new Map<string, any>(nextLines.map((l) => [String(l.id), l]));
     const productLines = nextLines.filter((l) => l.entryType !== "note");
     if (productLines.length === 0) throw new Error("A bill needs at least one item. To drop every item, cancel the bill instead.");
+
+    // Hall, function and delivery
+    const asked = input.event || {};
+    const eventBefore = {
+      place: textOf(bill.placeOfSupply || bill.deliveryLocation),
+      eventName: textOf(bill.eventName),
+      deliveryDate: textOf(bill.deliveryDate).slice(0, 10),
+      deliveryTime: textOf(bill.deliveryTime).slice(0, 5),
+    };
+    const event = {
+      place: asked.place === undefined ? eventBefore.place : checkText(asked.place, null, 200, "place", "this bill") || "",
+      eventName: asked.eventName === undefined ? eventBefore.eventName : checkText(asked.eventName, null, 200, "function name", "this bill") || "",
+      deliveryDate: asked.deliveryDate === undefined ? eventBefore.deliveryDate : askedDate(asked.deliveryDate, "delivery date") || "",
+      deliveryTime: asked.deliveryTime === undefined ? eventBefore.deliveryTime : textOf(asked.deliveryTime).slice(0, 5),
+    };
+    if (event.deliveryTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(event.deliveryTime)) throw new Error("Type a correct delivery time.");
+    const placeChanged = event.place !== eventBefore.place;
+    // Items that were at the old hall go to the new one; an item with a place of its own (Stage, Entrance) keeps it
+    if (placeChanged) {
+      nextLines = nextLines.map((l) =>
+        l.entryType !== "note" && (!textOf(l.deliveryLocation) || textOf(l.deliveryLocation) === eventBefore.place)
+          ? { ...l, deliveryLocation: event.place || null }
+          : l
+      );
+    }
+
+    // One Date: the rental runs for the longest Days on the item lines
+    if (!askedTo) {
+      const longest = (ls: any[]) => longestLineDays(ls.map((l) => ({ entryType: l?.entryType, days: l?.days || billDaysBefore })));
+      dates = billDatesFromDays(bill, {
+        from: askedFrom,
+        longestBefore: longest(prevLines),
+        longestNow: longest(nextLines),
+        extraDays: askedExtra,
+      });
+    }
 
     // Pieces already sent that are no longer on the bill
     const gatePasses = await this.getGatePassesByBillId(billId);
@@ -4536,9 +4585,15 @@ export class SupabaseStore {
       return t.length > 80 ? `${t.slice(0, 79)}…` : t;
     };
     if (billDate !== billDateBefore) changes.push(`bill date ${plainDate(billDateBefore)} → ${plainDate(billDate)}`);
-    if (dates.from !== datesBefore.from) changes.push(`from date ${plainDate(datesBefore.from)} → ${plainDate(dates.from)}`);
-    if (dates.to !== datesBefore.to) changes.push(`to date ${plainDate(datesBefore.to)} → ${plainDate(dates.to)}`);
-    if (dates.days !== datesBefore.days) changes.push(`bill days ${datesBefore.days} → ${dates.days}`);
+    if (dates.from !== datesBefore.from) changes.push(`date ${plainDate(datesBefore.from)} → ${plainDate(dates.from)}`);
+    if (dates.to !== datesBefore.to) changes.push(`return by ${plainDate(datesBefore.to)} → ${plainDate(dates.to)}`);
+    if (dates.days !== datesBefore.days) changes.push(`days ${datesBefore.days} → ${dates.days}`);
+    if (placeChanged) changes.push(`hall or place ${short(eventBefore.place) || "not set"} → ${short(event.place) || "not set"}`);
+    if (event.eventName !== eventBefore.eventName) changes.push(`function ${short(eventBefore.eventName) || "not set"} → ${short(event.eventName) || "not set"}`);
+    if (event.deliveryDate !== eventBefore.deliveryDate || event.deliveryTime !== eventBefore.deliveryTime) {
+      const when = (d: string, t: string) => [d ? plainDate(d) : "", t].filter(Boolean).join(" ") || "not set";
+      changes.push(`delivery ${when(eventBefore.deliveryDate, eventBefore.deliveryTime)} → ${when(event.deliveryDate, event.deliveryTime)}`);
+    }
     if (dates.extraDays !== datesBefore.extraDays) changes.push(`extra days ${datesBefore.extraDays} → ${dates.extraDays}`);
     for (const l of prevLines) {
       if (!l?.id) continue;
@@ -4558,7 +4613,8 @@ export class SupabaseStore {
         continue;
       }
       if (textOf(now.sizeSpec) !== textOf(l.sizeSpec)) changes.push(`${l.itemName} size ${short(l.sizeSpec) || "not set"} → ${short(now.sizeSpec) || "not set"}`);
-      if (textOf(now.deliveryLocation) !== textOf(l.deliveryLocation)) {
+      const wentWithHall = placeChanged && textOf(l.deliveryLocation) === eventBefore.place && textOf(now.deliveryLocation) === event.place;
+      if (textOf(now.deliveryLocation) !== textOf(l.deliveryLocation) && !wentWithHall) {
         changes.push(`${l.itemName} placed at ${short(l.deliveryLocation) || "not set"} → ${short(now.deliveryLocation) || "not set"}`);
       }
       if (textOf(now.notes) !== textOf(l.notes)) {
@@ -4730,6 +4786,15 @@ export class SupabaseStore {
           }
         : {}),
       ...(placeSent ? { supplyState: newPlace } : {}),
+      ...(placeChanged
+        ? {
+            placeOfSupply: event.place,
+            ...(!textOf(bill.deliveryLocation) || textOf(bill.deliveryLocation) === eventBefore.place ? { deliveryLocation: event.place || null } : {}),
+          }
+        : {}),
+      ...(event.eventName !== eventBefore.eventName ? { eventName: event.eventName || null } : {}),
+      ...(event.deliveryDate !== eventBefore.deliveryDate ? { deliveryDate: event.deliveryDate || null } : {}),
+      ...(event.deliveryTime !== eventBefore.deliveryTime ? { deliveryTime: event.deliveryTime || null } : {}),
       // Changed after it was sent: the bill page asks staff to send the new bill again
       ...(bill.sentAt ? { changedAfterSentAt: new Date().toISOString() } : {}),
       ...(newCompany && newNumber
@@ -5915,7 +5980,7 @@ export class SupabaseStore {
    */
   async changeBillParties(
     billId: string,
-    input: { customerName?: string; customerPhone?: string; customerAddress?: string; customerGstin?: string; shipToName?: string; shipToAddress?: string; allowFinished?: boolean },
+    input: BillParties & { allowFinished?: boolean },
     actor?: any
   ): Promise<Bill> {
     const bill = await this.getBill(billId);
@@ -5927,8 +5992,11 @@ export class SupabaseStore {
     const multi = (v: unknown, max: number) => String(v ?? "").replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).join("\n").slice(0, max);
     const name = txt(input.customerName, 120);
     if (!name) throw new Error("Type the Billed to name.");
-    const phone = String(input.customerPhone ?? "").replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
-    if (phone && phone.length !== 10) throw new Error("Type a 10-digit phone number, or leave it empty.");
+    // A phone number that was not touched stays as it is, also an old one like "0" or a landline
+    const phoneBefore = String(bill.customerPhone ?? "").trim();
+    const phoneStays = String(input.customerPhone ?? "").trim() === phoneBefore;
+    const phone = phoneStays ? phoneBefore : String(input.customerPhone ?? "").replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+    if (phone && !phoneStays && phone.length !== 10) throw new Error("Type a 10-digit phone number, or leave it empty.");
     const address = multi(input.customerAddress, 500);
     const gstin = txt(input.customerGstin, 20).toUpperCase().replace(/\s+/g, "");
     if (gstin && gstin !== String(bill.customerGstin || "").toUpperCase()) {
@@ -6884,7 +6952,7 @@ export class SupabaseStore {
       .order("created_at", { ascending: false });
 
     if (filter?.status) {
-      query = query.eq("status", filter.status);
+      query = query.eq("status", filter.status === "SIGNED_OUT" ? "INACTIVE" : filter.status);
     }
     if (filter?.userId) {
       query = query.eq("user_id", filter.userId);
@@ -6975,7 +7043,7 @@ export class SupabaseStore {
   async markSessionSignedOut(sessionId: string): Promise<UserSession | null> {
     const { data, error } = await this.supabase
       .from("sessions")
-      .update({ status: "SIGNED_OUT", last_activity_at: new Date().toISOString() })
+      .update({ status: "INACTIVE", last_activity_at: new Date().toISOString() }) // the database's word for signed out
       .eq("id", sessionId)
       .select()
       .maybeSingle();

@@ -13,11 +13,13 @@ const textOrLeftOut = (v: unknown) => (typeof v === "string" ? v : v === null ? 
  * Each line: id, productId (another item than now = swapped), sizeSpec, deliveryLocation, notes, quantity, unitPrice, days;
  * or { id, entryType: "note", text }. A field left out stays as it is. Lines left out are removed.
  * fullList: the list has the note lines too and its order is saved.
- * dates (optional): { billDate, fromDate, toDate }.
+ * dates (optional): { billDate, fromDate (the Date), extraDays }.
  * putSentBack: the person said yes to putting pieces that were sent back in stock. Without it the answer is 409 with
  * code "SENT_ITEMS" and the list of those pieces, and nothing is saved.
  * companyId (optional) moves the bill to another company: its GST and its bill number follow that company.
  * supplyState (optional): the state of the place; another state than the company's means IGST.
+ * parties (optional): Billed to and Shipped to (customerName, customerPhone, customerAddress, customerGstin, shipToName,
+ * shipToAddress), saved in the same step as the items.
  * A finished bill can be edited by the owner or admin only.
  */
 export const POST = withRequestKey(async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -65,11 +67,29 @@ export const POST = withRequestKey(async function POST(req: Request, { params }:
           billDate: typeof d.billDate === "string" ? d.billDate : undefined,
           fromDate: typeof d.fromDate === "string" ? d.fromDate : undefined,
           toDate: typeof d.toDate === "string" ? d.toDate : undefined,
+          extraDays: d.extraDays,
         }
+      : undefined;
+    const p = body?.parties && typeof body.parties === "object" ? body.parties : null;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    const parties = p
+      ? {
+          customerName: str(p.customerName),
+          customerPhone: str(p.customerPhone),
+          customerAddress: str(p.customerAddress),
+          customerGstin: str(p.customerGstin),
+          shipToName: str(p.shipToName),
+          shipToAddress: str(p.shipToAddress),
+        }
+      : undefined;
+    const e = body?.event && typeof body.event === "object" ? body.event : null;
+    const eventText = (v: unknown) => (typeof v === "string" ? v : undefined);
+    const event = e
+      ? { place: eventText(e.place), eventName: eventText(e.eventName), deliveryDate: eventText(e.deliveryDate), deliveryTime: eventText(e.deliveryTime) }
       : undefined;
     const bill = await store.changeBillItems(
       id,
-      { lines, fullList: body?.fullList === true, dates, putSentBack: body?.putSentBack === true, charges, companyId, supplyState, allowFinished },
+      { lines, fullList: body?.fullList === true, dates, putSentBack: body?.putSentBack === true, charges, companyId, supplyState, parties, event, allowFinished },
       actor
     );
     return NextResponse.json({ success: true, bill });

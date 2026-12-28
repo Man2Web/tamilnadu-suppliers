@@ -29,6 +29,14 @@ for (const who of ["staff", "accounts"] as const) {
     // Last one first: an opened group leaves the list, and the ones after it would move up. (The phone menu is open in full.)
     else for (const b of (await menu.locator('button[aria-expanded="false"]').all()).reverse()) if (await b.isVisible()) await b.click().catch(() => {});
     for (const h of await menu.locator('a[href^="/"]').evaluateAll((a) => a.map((x) => x.getAttribute("href")!))) links.add(h);
+    // The side menu has ten words: the other pages are the tabs inside each, and the list on Reports
+    for (const h of [...links]) {
+      await page.goto(h);
+      await loaded(page);
+      for (const t of await page.locator('nav[aria-label$=" pages"] a, nav[aria-label="Bills"] a, nav[aria-label="Quotations"] a, main section a[href^="/reports"]').evaluateAll((a) => a.map((x) => x.getAttribute("href")!))) links.add(t);
+    }
+    await page.goto("/dashboard");
+    await loaded(page);
     // and every link and button-link the home page itself offers
     for (const h of await page.locator('main a[href^="/"]').evaluateAll((a) => a.map((x) => x.getAttribute("href")!))) links.add(h);
     expect(links.size, "the phone menu has the same pages as the computer menu").toBeGreaterThan(who === "accounts" ? 40 : 24);

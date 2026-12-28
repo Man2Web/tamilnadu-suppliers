@@ -14,7 +14,8 @@ import { companyLabel } from "@/lib/books/companies";
 // Pages that use these must be inside <Suspense> (they read the address).
 
 const REPORTS = [
-  { href: "/reports", label: "Bills report" },
+  { href: "/reports/bills", label: "Bills report" },
+  { href: "/reports/stock", label: "Stock report" },
   { href: "/reports/gst", label: "GST report" },
   { href: "/reports/profit-loss", label: "Profit and loss" },
   { href: "/reports/balance-sheet", label: "Balance sheet" },

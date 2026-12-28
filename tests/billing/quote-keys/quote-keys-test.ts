@@ -226,8 +226,12 @@ const pdfText = (doc: any) => String(doc.output()).replace(/\\([()])/g, "$1");
     check("each person has their own list", (await getUserShortcuts(owner.id)) === null && (await getUserShortcuts(staff.id))?.length === 2);
 
     // Store directly
-    await saveUserShortcuts(owner.id, [{ key: "m", href: "/bills/make" }]);
-    check("store: saves and loads", JSON.stringify(await getUserShortcuts(owner.id)) === JSON.stringify([{ key: "m", href: "/bills/make" }]));
+    await saveUserShortcuts(owner.id, [{ key: "m", href: "/bills/pending" }]);
+    check("store: saves and loads", JSON.stringify(await getUserShortcuts(owner.id)) === JSON.stringify([{ key: "m", href: "/bills/pending" }]));
+    // Finished, cancelled, Make bill and Print again are tabs of the Bills page now
+    await saveUserShortcuts(owner.id, ["/bills/make", "/bills/finished", "/bills/cancelled", "/reprint"].map((href, i) => ({ key: "egik"[i], href })));
+    check("a shortcut saved for an old page opens the Bills page", ((await getUserShortcuts(owner.id)) || []).map((s: any) => s.href).join() === "/bills,/bills,/bills,/bills");
+    check("the Bills page is one a shortcut may open", ownerTargets.includes("/bills") && staffTargets.includes("/bills"));
     await saveUserShortcuts(owner.id, null);
     check("store: null clears", (await getUserShortcuts(owner.id)) === null);
   } catch (e) {

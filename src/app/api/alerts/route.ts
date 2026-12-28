@@ -19,7 +19,24 @@ export interface DeliveryAlert {
   dateFromRentalStart: boolean;
   status: string;
   amount: number;
+  /** Pieces still to send (bills) or on the quotation. */
+  pieces: number;
   daysAway: number; // negative = overdue, 0 = today
+  href: string;
+}
+
+/** Goods that have to come back: a bill with pieces still out. */
+export interface ReturnDue {
+  id: string;
+  number: string;
+  customerName: string;
+  customerPhone?: string | null;
+  placeOfSupply?: string | null;
+  eventName?: string | null;
+  backBy: string;
+  /** Pieces still with the customer. */
+  piecesOut: number;
+  daysAway: number; // negative = late, 0 = today
   href: string;
 }
 
@@ -58,7 +75,8 @@ const daysBetween = (from: string, to: string) =>
  *   - quotations the customer has OK'd (status ACCEPTED) that are not billed yet, and
  *   - bills with goods still to send (old bills from Import old records are left out).
  * The delivery date falls back to the rental start date when none was entered.
- * GET /api/alerts?countOnly=1 returns { dueCount } (overdue + today) for the menu badge.
+ * "returns" lists the bills with pieces still out, by the day they must be back.
+ * GET /api/alerts?countOnly=1 returns { dueCount, returnsDue } (late + today) for the menu badge.
  */
 export async function GET(req: Request) {
   const canOrders = [...ROUTE_PERMISSIONS.quotationRead];
@@ -100,6 +118,7 @@ export async function GET(req: Request) {
         dateFromRentalStart: !q.deliveryDate,
         status: q.status,
         amount: Number(q.grandTotal) || 0,
+        pieces: piecesOnBill(q.documentLines as Parameters<typeof piecesOnBill>[0]) || 0,
         daysAway,
         href: `/quotations/${q.id}`,
       });
@@ -125,13 +144,38 @@ export async function GET(req: Request) {
         dateFromRentalStart: !b.deliveryDate,
         status: b.status,
         amount: Number(b.grandTotal) || 0,
+        pieces: b.piecesLeftToSend ?? piecesOnBill(b.documentLines as Parameters<typeof piecesOnBill>[0]) ?? 0,
         daysAway,
         href: `/bills/${b.id}`,
       });
     }
 
+    const returns: ReturnDue[] = [];
+    for (const b of bills) {
+      if (b.status === "CANCELLED" || b.status === "CLOSED" || isImportedBill(b)) continue;
+      const piecesOut = Number(b.totalDispatched || 0) - Number(b.totalReturnedGood || 0) - Number(b.totalDamaged || 0) - Number(b.totalMissing || 0);
+      const backBy = String(b.expectedReturnDate || b.rentalEndDate || "").slice(0, 10);
+      if (piecesOut <= 0 || !backBy) continue;
+      const daysAway = daysBetween(today, backBy);
+      if (daysAway > daysAhead) continue;
+      returns.push({
+        id: b.id,
+        number: b.billNumber,
+        customerName: b.customerName,
+        customerPhone: b.customerPhone,
+        placeOfSupply: b.placeOfSupply || b.deliveryLocation,
+        eventName: b.eventName,
+        backBy,
+        piecesOut,
+        daysAway,
+        href: `/bills/${b.id}#returns`,
+      });
+    }
+    returns.sort((a, b) => a.backBy.localeCompare(b.backBy) || a.number.localeCompare(b.number));
+
     const dueCount = alerts.filter((a) => a.daysAway <= 0).length;
-    if (countOnly) return NextResponse.json({ dueCount });
+    const returnsDue = returns.filter((r) => r.daysAway <= 0).length;
+    if (countOnly) return NextResponse.json({ dueCount, returnsDue });
 
     alerts.sort(
       (a, b) =>
@@ -139,7 +183,7 @@ export async function GET(req: Request) {
         (a.deliveryTime || "99:99").localeCompare(b.deliveryTime || "99:99") ||
         a.number.localeCompare(b.number)
     );
-    return NextResponse.json({ today, daysAhead, dueCount, alerts });
+    return NextResponse.json({ today, daysAhead, dueCount, returnsDue, alerts, returns });
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not load delivery alerts.") }, { status: 500 });
   }

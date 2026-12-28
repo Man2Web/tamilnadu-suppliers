@@ -113,6 +113,9 @@ export function checkShortcuts(input: unknown, allowedHrefs: Iterable<string>): 
   return { ok: true, shortcuts: clean, error: "" };
 }
 
+/** Pages that became tabs of the Bills page: a shortcut saved for one of them opens the Bills page. */
+const NOW_IN_BILLS = new Set(["/bills/finished", "/bills/cancelled", "/bills/make", "/reprint"]);
+
 /** The saved list as stored, or null when there is none (or it cannot be read). Never throws. */
 export function readSavedShortcuts(raw: unknown): UserShortcut[] | null {
   let value = raw;
@@ -126,6 +129,7 @@ export function readSavedShortcuts(raw: unknown): UserShortcut[] | null {
   if (!Array.isArray(value)) return null;
   return value
     .map((s) => ({ key: String(s?.key ?? "").toLowerCase(), href: String(s?.href ?? "") }))
+    .map((s) => (NOW_IN_BILLS.has(s.href) ? { ...s, href: "/bills" } : s))
     .filter((s) => /^[a-z]$/.test(s.key) && s.href.startsWith("/"));
 }
 

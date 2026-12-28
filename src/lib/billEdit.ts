@@ -1,4 +1,5 @@
 import { calculateRentalDays, round2 } from "@/lib/calculations/financial";
+import { quoteEndDate } from "@/lib/calculations/quoteDates";
 
 // ============================================================================
 // EDIT BILL: the rules the "Edit bill" box and the server both use, so the box always shows what will be saved.
@@ -122,6 +123,29 @@ export function billDatesAfterEdit(bill: BillDates, next: { from?: string; to?: 
   return { from, to, days: Math.max(1, calculateRentalDays(from, addDays(to, -extraDays))), extraDays, changed: true };
 }
 
+/**
+ * Dates of a bill that has one Date and the Days on its item lines, as on a quotation: the last day is the Date
+ * plus the longest Days, less one, plus any extra days. While the Date, the longest Days and the extra days stay
+ * the same, the bill keeps the dates it has (older bills were made with a To date of their own).
+ */
+export function billDatesFromDays(
+  bill: BillDates,
+  next: { from?: string; longestBefore: number; longestNow: number; extraDays?: number }
+) {
+  const now = billDatesNow(bill);
+  const from = next.from || now.from;
+  const extraDays = next.extraDays ?? now.extraDays;
+  const sameDays = next.longestNow === next.longestBefore || next.longestNow < 1;
+  if (!isRealDate(from) || (from === now.from && sameDays && extraDays === now.extraDays)) return { ...now, changed: false };
+  const days = next.longestNow >= 1 ? next.longestNow : now.days;
+  // Only fewer extra days: the rest of the bill's dates stay as they are
+  if (from === now.from && sameDays && isRealDate(now.to)) {
+    const to = addDays(now.to, extraDays - now.extraDays);
+    return { from, to: to < from ? from : to, days: now.days, extraDays, changed: true };
+  }
+  return { from, to: addDays(quoteEndDate(from, days), extraDays), days, extraDays, changed: true };
+}
+
 /** Extra days rent after an edit: follows the new rent per day and the extra days that are left. */
 export function extraDaysRentAfterEdit(p: {
   charge: number;
@@ -166,17 +190,35 @@ export type ChangeBillLine = {
   days?: unknown;
 };
 
+/** Billed to (customer...) and Shipped to (shipTo..., empty = same as Billed to) of one bill */
+export type BillParties = {
+  customerName?: string;
+  customerPhone?: string;
+  customerAddress?: string;
+  customerGstin?: string;
+  shipToName?: string;
+  shipToAddress?: string;
+};
+
+/** Where and when the goods go: hall or venue, name of the function, delivery date (YYYY-MM-DD) and time (HH:MM) */
+export type BillEvent = { place?: string; eventName?: string; deliveryDate?: string; deliveryTime?: string };
+
 /** What "Edit bill" saves: the bill as it should be afterwards. */
 export type ChangeBillInput = {
   lines?: ChangeBillLine[];
   /** The list has the note lines too, and its order is the bill's order */
   fullList?: boolean;
-  dates?: { billDate?: string; fromDate?: string; toDate?: string };
+  /** fromDate is the bill's Date. toDate comes only from a page opened before there was one Date */
+  dates?: { billDate?: string; fromDate?: string; toDate?: string; extraDays?: unknown };
   /** The person said yes: pieces still out that were taken off the bill go back to stock */
   putSentBack?: boolean;
   charges?: any;
   companyId?: string;
   supplyState?: string;
+  /** Billed to and Shipped to, saved together with the rest. Left out = they stay as they are */
+  parties?: BillParties;
+  /** The function: hall, function name and delivery. A field left out stays as it is */
+  event?: BillEvent;
   /** Owner or admin: may edit a finished bill and an old imported bill */
   allowFinished?: boolean;
 };

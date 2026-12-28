@@ -71,7 +71,11 @@ export default function StockEntryPage() {
     fetch("/api/products", { credentials: "include" })
       .then((r) => r.json().catch(() => []))
       .then((data) => {
-        if (!cancelled && Array.isArray(data)) setProducts(data);
+        if (cancelled || !Array.isArray(data)) return;
+        setProducts(data);
+        // Opened from an item's page (?item=): that item is already chosen
+        const item = new URLSearchParams(window.location.search).get("item");
+        if (item && data.some((p: Product) => p.id === item)) setProductId((was) => was || item);
       });
     return () => {
       cancelled = true;
@@ -239,7 +243,7 @@ export default function StockEntryPage() {
           href="/inventory/products"
           className="text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 self-start sm:self-auto"
         >
-          <Boxes className="w-3.5 h-3.5" /> Products and stock
+          <Boxes className="w-3.5 h-3.5" /> All items
         </Link>
       </div>
 

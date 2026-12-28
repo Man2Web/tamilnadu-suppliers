@@ -94,8 +94,8 @@ function Card({ children, className = "" }: { children: React.ReactNode; classNa
 
 function CardHeader({ title, meta, href, linkLabel }: { title: string; meta?: string; href?: string; linkLabel?: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-3">
-      <div className="min-w-0">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-5 pt-4 pb-3">
+      <div>
         <h2 className="text-[15px] font-semibold text-slate-900">{title}</h2>
         {meta && <p className="text-xs text-slate-500 mt-0.5">{meta}</p>}
       </div>
@@ -266,7 +266,7 @@ function ActivityChart({ days }: { days: Summary["charts"]["rentalActivityOverTi
                   </div>
                   <span
                     className={`mt-2 text-2xs whitespace-nowrap ${isToday ? "text-slate-900 font-medium" : "text-slate-500"} ${
-                      i % 2 === 1 && !isToday ? "hidden md:inline" : ""
+                      (days.length - 1 - i) % 2 === 1 ? "hidden 2xl:inline" : ""
                     }`}
                   >
                     {isToday ? "Today" : d.label}
@@ -462,7 +462,7 @@ export default function OverviewPage() {
           />
         </Card>
         <Card>
-          <CardHeader title="Stock" meta={`${count(c.stockCondition.owned)} units owned`} href={canSeeStock ? "/inventory/products" : undefined} linkLabel="Products and stock" />
+          <CardHeader title="Stock" meta={`${count(c.stockCondition.owned)} units owned`} href={canSeeStock ? "/inventory/products" : undefined} linkLabel="All items" />
           <BarList
             total={c.stockCondition.owned}
             rows={[

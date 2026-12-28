@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
-/** Deliveries due today or late, for the number beside "Deliveries due" in the menu. */
+/** Goods to send and goods to come back, today or late: the number beside "Goods out and back" in the menu. */
 export function useAlertCount(enabled: boolean): number {
   const [count, setCount] = useState(0);
   const pathname = usePathname();
@@ -13,7 +13,7 @@ export function useAlertCount(enabled: boolean): number {
     fetch("/api/alerts?countOnly=1", { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d && typeof d.dueCount === "number") setCount(d.dueCount);
+        if (!cancelled && d && typeof d.dueCount === "number") setCount(d.dueCount + (Number(d.returnsDue) || 0));
       })
       .catch(() => {});
     return () => {

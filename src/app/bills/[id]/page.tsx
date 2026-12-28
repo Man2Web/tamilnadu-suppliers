@@ -13,20 +13,15 @@ import {
   Download,
   Share2,
   FileCheck,
-  Calendar,
   Lock,
   PlusCircle,
   CreditCard,
-  Info,
-  ChevronDown,
   XCircle,
   X,
   FileText,
   Trash2,
   Plus,
-  Layers,
   Ban,
-  MapPin,
   FileSpreadsheet,
   PackageCheck,
   Scale,
@@ -39,7 +34,6 @@ import ReturnsForm, { buildOutRows } from "@/components/makebill/ReturnsForm";
 import { formatDate } from "@/components/makebill/shared";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { isImportedBill, IMPORTED_BILL_NO_DISPATCH } from "@/lib/excel/importedBill";
-import { otherChargeLines } from "@/lib/extraCharges";
 import { additionsGst, billTaxRatePercent, formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { DocumentActivityHistory } from "@/components/history/DocumentActivityHistory";
@@ -47,9 +41,9 @@ import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
 import type { EwayBill } from "@/lib/types/modules";
 import BillStepBar, { getBillStepIndex } from "@/components/bill/BillStepBar";
 import NextStepCard from "@/components/bill/NextStepCard";
-import EditBillDialog from "@/components/bill/EditBillDialog";
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
-import BillPartiesDialog from "@/components/bill/BillPartiesDialog";
+import DocumentPaper from "@/components/documents/DocumentPaper";
+import { takeSavedMessage } from "@/lib/utils/savedMessage";
 import { invoiceStage, invoiceStageInfo } from "@/lib/books/invoiceStatus";
 
 const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -103,14 +97,6 @@ function buildSavePayload(cur: {
     documentLines: lines,
     incidentDecisions,
   };
-}
-
-/** "07:30" -> "7:30 AM" */
-function formatTime12(value: string): string {
-  const m = /^(\d{1,2}):(\d{2})/.exec(value);
-  if (!m) return value;
-  const h = Number(m[1]);
-  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
 }
 
 /** "1 day", "3 days" */
@@ -179,11 +165,17 @@ const primaryBtnCls =
 const secondaryBtnCls =
   "inline-flex items-center justify-center gap-2 min-h-11 py-2 text-center px-5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
 // Shown after Send goods; the message then offers the gate pass to print
-const GOODS_SENT_MESSAGE = "Goods sent. Stock updated. Print the gate pass and give it to the staff loading the goods.";
+const GOODS_SENT_MESSAGE = "Goods sent. Print the gate pass for the staff loading the goods.";
 
 const smallBtnCls =
   "inline-flex items-center justify-center gap-1.5 min-h-10 py-1.5 text-center px-4 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
 const cardCls = "bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4";
+
+type TabKey = "bill" | "goods" | "pay" | "more";
+/** Which tab a part of the bill is on. Links from other screens name the part: /bills/…#payments */
+const TAB_OF: Record<string, TabKey> = {
+  returns: "goods", damage: "goods", "extra-days": "goods", payments: "pay", finish: "pay", "more-options": "more", "document-activity-history-section": "more",
+};
 
 export default function BillWorkspacePage({
   params,
@@ -248,7 +240,6 @@ export default function BillWorkspacePage({
   const [sendError, setSendError] = useState<string | null>(null);
 
   // Location filter for products table
-  const [selectedLocationFilter, setSelectedLocationFilter] = useState("ALL");
 
   // Ordered bill lines (products and inline document notes)
   const [billLines, setBillLines] = useState<any[]>([]);
@@ -284,7 +275,7 @@ export default function BillWorkspacePage({
     };
   }, [rowStates, deliveryLocation, eventName, deliveryDate, billLines, incidentDecisions]);
 
-  // Inline Amend Panel State ("Change bill": a later to-date or extra days; the server works out the extra days rent)
+  // Inline Amend Panel State ("Change bill": a later return date or extra days; the server works out the extra days rent)
   const [showAmendPanel, setShowAmendPanel] = useState(false);
   const [amendReason, setAmendReason] = useState("");
   const [amendReturnDate, setAmendReturnDate] = useState("");
@@ -326,20 +317,22 @@ export default function BillWorkspacePage({
   const [ewayError, setEwayError] = useState<string | null>(null);
 
   // "Edit bill" box (items, rates, charges and discount; a finished bill too, for the owner or admin)
-  const [showChangeItems, setShowChangeItems] = useState(false);
-  // "Billed to" and "Shipped to" dialog
-  const [showParties, setShowParties] = useState(false);
-
+  const [tab, setTab] = useState<TabKey>("bill");
   // Section briefly outlined after the "Next step" button scrolls to it
   const [flashSection, setFlashSection] = useState<string | null>(null);
 
+  // Only the newest reading counts: an older answer must not draw the boxes again under somebody's typing
+  const readNo = React.useRef(0);
+  const sendingNow = React.useRef(false);
   const fetchBill = async () => {
+    const mine = ++readNo.current;
     try {
       if (bill?.id === billId) setRefreshing(true);
       else setLoading(true);
       const res = await fetchWithAuth(`/api/bills/${billId}`);
       if (!res.ok) throw new Error("Bill not found");
       const data: Bill = await res.json();
+      if (mine !== readNo.current) return;
       dispatchedRef.current =
         (data.totalDispatched || 0) > 0 || !["ACTIVE", "ISSUED", "DRAFT"].includes(String(data.status));
 
@@ -349,10 +342,12 @@ export default function BillWorkspacePage({
         try {
           const gpRes = await fetchWithAuth(`/api/operations/gate-passes?billId=${encodeURIComponent(data.id)}`);
           const gpData = await gpRes.json().catch(() => null);
+          if (mine !== readNo.current) return;
           if (gpRes.status === 403) throw new Error("You do not have permission to see the goods sent for this bill.");
           if (!gpRes.ok) throw new Error(gpData?.error || "Could not load the goods sent for this bill.");
           setGatePasses((Array.isArray(gpData) ? gpData : gpData?.gatePasses || []).filter((g: GatePass) => g.billId === data.id));
         } catch (e: any) {
+          if (mine !== readNo.current) return;
           setGatePasses([]);
           setGatePassError(e?.message || "Could not load the goods sent for this bill.");
         }
@@ -427,10 +422,12 @@ export default function BillWorkspacePage({
       lastSavedPayloadRef.current = JSON.stringify(buildSavePayload(stateRef.current));
       setTimesRead((n) => n + 1);
     } catch (err: any) {
-      setError(err.message);
+      if (mine === readNo.current) setError(err.message);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (mine === readNo.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -476,21 +473,33 @@ export default function BillWorkspacePage({
         setShowPaymentPanel(true);
       }
     }
-    const target = hash ? document.getElementById(hash) : null;
-    if (target) {
-      // Sections under "More options" sit inside a closed <details>; open it so the link lands on something visible
-      const folded = target.closest("details");
-      if (folded && !folded.open) folded.open = true;
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    // The link names a part of the bill: open its tab first
+    if (hash && TAB_OF[hash]) {
+      setTab(TAB_OF[hash]);
+      window.setTimeout(() => document.getElementById(hash)?.scrollIntoView({ block: "start" }), 40);
     }
+    // Come back from Edit bill: say what was saved
+    const saved = takeSavedMessage(bill.id);
+    if (saved) setActionSuccess(saved);
   }, [loading, bill?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The address of this same bill with another part (#payments): open that tab
+  useEffect(() => {
+    const onHash = () => {
+      const part = window.location.hash.slice(1);
+      if (!TAB_OF[part]) return;
+      setTab(TAB_OF[part]);
+      window.setTimeout(() => document.getElementById(part)?.scrollIntoView({ block: "start" }), 40);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   useEffect(() => {
     fetchBill();
   }, [billId]);
 
-  // Change bill: ask the server what the new to-date / extra days would add (nothing is saved), shortly after typing
+  // Change bill: ask the server what the new return date / extra days would add (nothing is saved), shortly after typing
   useEffect(() => {
     if (!showAmendPanel || !bill) return;
     const currentTo = String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10);
@@ -580,9 +589,6 @@ export default function BillWorkspacePage({
   const importedOldBill = isImportedBill(bill);
   // Edit bill: dates, every part of the item lines, charges and discount. A finished bill, and an old bill from Import old
   // records, only by the owner or admin (the server checks the same). Pieces already sent can be taken off: they go back to stock.
-  // Billed to / Shipped to: like Edit bill, a finished bill only by the owner or admin
-  const canChangeParties =
-    !isCancelled && (bill.status === "CLOSED" ? isSuperAdmin || isAdmin : isSuperAdmin || hasPermission("bills:amend"));
   const canEditBill =
     !isCancelled &&
     (bill.status === "CLOSED" || importedOldBill ? isSuperAdmin || isAdmin : isSuperAdmin || hasPermission("bills:amend"));
@@ -633,25 +639,6 @@ export default function BillWorkspacePage({
     const d = decisionOf(inc);
     return s + (d.decision === "ADD_CHARGE" ? Math.max(0, Number(d.amount) || 0) : 0);
   }, 0);
-
-  // Unique delivery locations across all items for filtering
-  const uniqueLocations = Array.from(
-    new Set(
-      billLines
-        .map((it) => (rowStates[it.id]?.deliveryLocation || it.deliveryLocation || "").trim())
-        .filter(Boolean)
-    )
-  );
-
-  const displayedLines =
-    selectedLocationFilter === "ALL"
-      ? billLines
-      : billLines.filter(
-          (it) =>
-            it.entryType === "note" ||
-            (rowStates[it.id]?.deliveryLocation || it.deliveryLocation || "Unassigned").trim() ===
-              selectedLocationFilter
-        );
 
   // Status badges: same words and colours as src/lib/statusLabels (bills list)
   const badgeCls = "pill";
@@ -795,36 +782,7 @@ export default function BillWorkspacePage({
     triggerAutoSave(immediate);
   };
 
-  // Line additions for open bill
-  const handleAddBillNote = () => {
-    if (!bill || isLocked) return;
-    const newNote = {
-      id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      entryType: "note",
-      position: billLines.length + 1,
-      text: "",
-      itemName: "Note",
-      quantity: 0,
-      days: 0,
-      unitPrice: 0,
-      amount: 0,
-    };
-    const lines = [...stateRef.current.billLines, newNote];
-    stateRef.current.billLines = lines;
-    setBillLines(lines);
-    updateRowState(newNote.id, { notes: "" }, true);
-  };
-
-  // Only note lines can be removed here (items stay on the bill)
-  const handleRemoveBillLine = (lineId: string) => {
-    if (!bill || isLocked) return;
-    const lines = stateRef.current.billLines.filter((l: any) => l.id !== lineId || l.entryType !== "note");
-    stateRef.current.billLines = lines;
-    setBillLines(lines);
-    triggerAutoSave(true);
-  };
-
-  // CHANGE BILL: a later to-date or extra days. The server adds the extra days rent (shown before saving).
+  // CHANGE BILL: a later return date or extra days. The server adds the extra days rent (shown before saving).
   const handleAmendBill = async () => {
     if (!amendReason.trim()) {
       setActionError("Please write why you are changing this bill.");
@@ -1091,6 +1049,7 @@ export default function BillWorkspacePage({
   };
 
   const handleDispatch = async () => {
+    if (sendingNow.current) return; // a second press before the button goes grey
     setSendError(null);
     const items: { productId: string; quantity: number }[] = [];
     for (const r of toSendRows) {
@@ -1110,6 +1069,7 @@ export default function BillWorkspacePage({
       setSendError("Type how many pieces go now.");
       return;
     }
+    sendingNow.current = true;
     setSubmitting(true);
     try {
       const res = await fetchWithAuth(`/api/bills/${bill.id}/dispatch`, {
@@ -1126,6 +1086,7 @@ export default function BillWorkspacePage({
     } catch (e: any) {
       setSendError(e.message || "The goods could not be sent.");
     } finally {
+      sendingNow.current = false;
       setSubmitting(false);
     }
   };
@@ -1158,7 +1119,7 @@ export default function BillWorkspacePage({
   // Goods have gone out at some point, so the "Goods returned" section is worth showing (read-only once finished)
   const returnsRelevant =
     (bill.totalDispatched || 0) > 0 || !["ACTIVE", "ISSUED", "DRAFT", "CANCELLED"].includes(String(bill.status));
-  // The "Finish bill" form sits in the main flow once the goods are back; before that it is kept under "More options"
+  // The "Finish bill" form sits in the main flow once the goods are back; before that it is kept under "More"
   const finishInMain = !isLocked && !isFinished && stepIndex >= 2;
   const canReopen = isSuperAdmin || isAdmin;
   // Taking back a wrongly typed payment is for the owner / admin, and not on a cancelled bill
@@ -1175,8 +1136,16 @@ export default function BillWorkspacePage({
         : "Fully paid"
       : undefined;
 
+  const TABS: { key: TabKey; name: string; note?: string; alert?: boolean }[] = [
+    { key: "bill", name: "Bill" },
+    { key: "goods", name: "Goods", note: stillOut > 0 ? `${stillOut} out` : undefined },
+    { key: "pay", name: "Payments", note: !isCancelled && bill.balanceDue > 0.005 ? `${formatINR(bill.balanceDue)} to pay` : undefined, alert: true },
+    { key: "more", name: "More" },
+  ];
+
   const goToSection = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setTab(TAB_OF[id] || "more");
+    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
     setFlashSection(id);
     window.setTimeout(() => setFlashSection((cur) => (cur === id ? null : cur)), 1800);
   };
@@ -1227,9 +1196,9 @@ export default function BillWorkspacePage({
       title: "Record returned goods",
       text:
         (bill.status === "PARTIALLY_RETURNED"
-          ? "Some goods have come back. When the rest come back, record them under Goods coming back."
-          : "Goods are with the customer. When they come back, record them under Goods coming back.") +
-        (piecesLeftToSend > 0 ? ` ${piecesLeftToSend} pieces are not sent yet: press Send goods under Goods coming back.` : ""),
+          ? "Some goods have come back. When the rest come back, record them in the Goods tab."
+          : "Goods are with the customer. When they come back, record them in the Goods tab.") +
+        (piecesLeftToSend > 0 ? ` ${piecesLeftToSend} pieces are not sent yet: press Send goods in the Goods tab.` : ""),
       kind: "returns",
     };
   } else if (stepIndex >= 2 && hasPendingDecisions) {
@@ -1348,11 +1317,11 @@ export default function BillWorkspacePage({
       ? "bg-amber-50 text-amber-900 border-amber-300"
       : "bg-white text-slate-800 border-slate-300";
 
-  // "Finish bill" form. Shown in the main flow once goods are back, otherwise under "More options".
+  // "Finish bill" form. Shown in the main flow once goods are back, otherwise under "More".
   const renderFinishBill = (inMoreOptions: boolean) => {
     if (isLocked) return null;
     return (
-      <section id="finish" className={inMoreOptions ? "p-5 space-y-4 scroll-mt-4" : `${cardCls} scroll-mt-4`}>
+      <section id="finish" className={inMoreOptions ? "p-5 space-y-4 " : `${cardCls} `}>
         <div className={inMoreOptions ? "" : "border-b border-slate-100 pb-3"}>
           <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-emerald-600" aria-hidden="true" />
@@ -1431,79 +1400,89 @@ export default function BillWorkspacePage({
 
   return (
     <div className="space-y-5 max-w-[1600px] mx-auto pb-24" inert={refreshing} aria-busy={refreshing}>
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-end justify-between gap-4">
-        <div className="min-w-0">
-          <Link
-            href="/bills"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition mb-2"
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to bills
-          </Link>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-semibold text-slate-900">Bill {bill.billNumber}</h1>
-            {getOperationalStatusBadge(bill.status)}
-            {!isCancelled && (() => {
-              const stage = invoiceStageInfo(invoiceStage(bill, todayInIndia()));
-              return (
-                <span title={stage.hint} className={`pill ${stage.badge}`}>
-                  {stage.label}
-                </span>
-              );
-            })()}
-            {bill.isOverdue && (
-              <span className="pill pill-red">
-                Late by {dayCount(bill.overdueDays || 0)}
-              </span>
-            )}
+      {/* Header: number, customer, money; the buttons used every day */}
+      <header>
+        <Link href="/bills" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900">
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" /> All bills
+        </Link>
+        <div className="mt-1 flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1>Bill {bill.billNumber}</h1>
+              {getOperationalStatusBadge(bill.status)}
+              {!isCancelled && (() => {
+                const stage = invoiceStageInfo(invoiceStage(bill, todayInIndia()));
+                return (
+                  <span title={stage.hint} className={`pill ${stage.badge}`}>
+                    {stage.label}
+                  </span>
+                );
+              })()}
+              {bill.isOverdue && <span className="pill pill-red">Late by {dayCount(bill.overdueDays || 0)}</span>}
+            </div>
+            <p className="text-base text-slate-700 mt-0.5">
+              {bill.customerId && (isSuperAdmin || (hasPermission("customers:view") && hasPermission("bills:view"))) ? (
+                <Link href={`/customers/${bill.customerId}/statement`} title="All bills of this customer" className="font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-700">
+                  {bill.customerName}
+                </Link>
+              ) : (
+                <span className="font-medium text-slate-900">{bill.customerName}</span>
+              )}
+              {bill.customerPhone && (
+                <>
+                  {" · "}
+                  <a href={`tel:${bill.customerPhone}`} className="tabular-nums">{bill.customerPhone}</a>
+                </>
+              )}
+            </p>
           </div>
-          <p className="text-sm text-slate-600 mt-1">
-            {bill.customerName}
-            <span className="text-slate-400 mx-2" aria-hidden="true">|</span>
-            Company: <span className="text-slate-800">{bill.companySnapshot?.displayName || "Tamilnadu Suppliers"}</span>
-          </p>
+          <dl className="flex gap-6 sm:text-right tabular-nums">
+            <div>
+              <dt className="text-sm text-slate-600">Total</dt>
+              <dd className="text-xl font-bold text-slate-900">{formatINR(bill.grandTotal)}</dd>
+            </div>
+            {!isCancelled && (
+              <div>
+                <dt className="text-sm text-slate-600">Balance to pay</dt>
+                <dd className={`text-xl font-bold ${bill.balanceDue > 0.005 ? "text-rose-700" : "text-emerald-700"}`}>{formatINR(Math.max(0, bill.balanceDue))}</dd>
+              </div>
+            )}
+          </dl>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="mt-3 flex items-center gap-2 flex-wrap">
           {canEditBill && (
-            <button
-              type="button"
-              onClick={() => {
-                if (!isLocked) triggerAutoSave(true);
-                setShowChangeItems(true);
-              }}
-              className="h-10 px-4 inline-flex items-center gap-2 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition"
-            >
+            <Link href={`/bills/${bill.id}/edit`} className={smallBtnCls}>
               <Pencil className="w-4 h-4" aria-hidden="true" />
               Edit bill
-            </button>
-          )}
-          {!isCancelled && !bill.sentAt && (
-            <button type="button" onClick={markSent} className={smallBtnCls} title="The bill was given to the customer">
-              <CheckCircle2 className="w-4 h-4 text-blue-700" aria-hidden="true" />
-              Mark as sent
-            </button>
-          )}
-          <a href={`/api/documents/bill/${bill.id}/pdf`} target="_blank" rel="noreferrer" onClick={markSent} className={smallBtnCls}>
-            <Printer className="w-4 h-4 text-blue-700" aria-hidden="true" />
-            Print bill
-          </a>
-          <a href={`/api/documents/bill/${bill.id}/pdf?download=1`} download onClick={markSent} className={smallBtnCls} title="Save the bill as a PDF file">
-            <Download className="w-4 h-4 text-blue-700" aria-hidden="true" />
-            Download
-          </a>
-          {goodsSent && (
-            <a href={gatePassHref} target="_blank" rel="noreferrer" className={smallBtnCls} title="Gate pass for staff, without rates">
-              <Printer className="w-4 h-4 text-slate-600" aria-hidden="true" />
-              Gate pass
-            </a>
+            </Link>
           )}
           <button type="button" onClick={() => setShowWhatsAppInput(!showWhatsAppInput)} className={smallBtnCls}>
             <Share2 className="w-4 h-4 text-emerald-600" aria-hidden="true" />
             Send on WhatsApp
           </button>
+          <a href={`/api/documents/bill/${bill.id}/pdf`} target="_blank" rel="noreferrer" onClick={markSent} className={smallBtnCls}>
+            <Printer className="w-4 h-4" aria-hidden="true" />
+            Print bill
+          </a>
+          <a href={`/api/documents/bill/${bill.id}/pdf?download=1`} download onClick={markSent} className={smallBtnCls} title="Save the bill as a PDF file">
+            <Download className="w-4 h-4" aria-hidden="true" />
+            Download
+          </a>
+          {goodsSent && (
+            <a href={gatePassHref} target="_blank" rel="noreferrer" className={smallBtnCls} title="Gate pass for staff, without rates">
+              <Truck className="w-4 h-4" aria-hidden="true" />
+              Gate pass
+            </a>
+          )}
+          {!isCancelled && !bill.sentAt && (
+            <button type="button" onClick={markSent} className={smallBtnCls} title="The bill was given to the customer">
+              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+              Mark as sent
+            </button>
+          )}
         </div>
-      </div>
+      </header>
 
       {/* Changed after it was sent: send the new bill again */}
       {!isCancelled && bill.sentAt && bill.changedAfterSentAt && (
@@ -1554,7 +1533,7 @@ export default function BillWorkspacePage({
         />
       )}
 
-      {/* Step bar, or the cancelled banner instead */}
+      {/* The five steps and what to do now, or the cancelled banner instead */}
       {isCancelled ? (
         <div role="status" className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-900 flex items-start gap-3">
           <Ban className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
@@ -1571,30 +1550,30 @@ export default function BillWorkspacePage({
           </div>
         </div>
       ) : (
-        <BillStepBar status={String(bill.status)} currentHint={stepHint} />
-      )}
-
-      {/* Next step: one main action */}
-      {nextStep && (
-        <NextStepCard
-          title={nextStep.title}
-          text={nextStep.text}
-          done={nextStep.done}
-          actionLabel={nextAction?.label}
-          actionIcon={nextAction?.icon}
-          actionDisabled={!!nextAction?.busyBlocks && submitting}
-          onAction={nextStep.kind ? () => runNextStep(nextStep.kind as NextKind) : undefined}
-          secondaryHref={goodsSent && stepIndex === 1 ? gatePassHref : undefined}
-          secondaryLabel="Print gate pass"
-        />
+        <section aria-label="What to do next" className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
+          <BillStepBar status={String(bill.status)} currentHint={stepHint} />
+          {nextStep && (
+            <NextStepCard
+              title={nextStep.title}
+              text={nextStep.text}
+              done={nextStep.done}
+              actionLabel={nextAction?.label}
+              actionIcon={nextAction?.icon}
+              actionDisabled={!!nextAction?.busyBlocks && submitting}
+              onAction={nextStep.kind ? () => runNextStep(nextStep.kind as NextKind) : undefined}
+              secondaryHref={goodsSent && stepIndex === 1 ? gatePassHref : undefined}
+              secondaryLabel="Print gate pass"
+            />
+          )}
+        </section>
       )}
 
       {/* Messages: they stay in view at the top while scrolling, until closed */}
       {(actionSuccess || actionError) && (
-        <div className="sticky top-[var(--top-bar)] z-20 space-y-2">
+        <div className={`sticky top-[var(--top-bar)] z-20 space-y-2 ${actionSuccess === GOODS_SENT_MESSAGE ? "max-sm:static" : ""}`}>
           {actionSuccess && (
-            <div role="status" className="pl-4 pr-2 py-2 bg-emerald-50 border border-emerald-200 rounded-xl shadow-sm flex items-center justify-between gap-3 text-sm text-emerald-900">
-              <div className="flex items-center gap-2">
+            <div role="status" className="pl-4 pr-2 py-2 bg-emerald-50 border border-emerald-200 rounded-xl shadow-sm flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1 text-sm text-emerald-900">
+              <div className="flex items-center gap-2 flex-1 min-w-0">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
                 <span>{actionSuccess}</span>
               </div>
@@ -1603,7 +1582,7 @@ export default function BillWorkspacePage({
                   href={gatePassHref}
                   target="_blank"
                   rel="noreferrer"
-                  className="ml-auto shrink-0 inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium"
+                  className="max-sm:order-last max-sm:w-full max-sm:mr-2 max-sm:mb-1 shrink-0 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium"
                 >
                   <Printer className="w-4 h-4" aria-hidden="true" />
                   Print gate pass
@@ -1638,417 +1617,67 @@ export default function BillWorkspacePage({
         </div>
       )}
 
-      {/* 1. Bill details */}
-      <section id="details" className={cardCls}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-            <Info className="w-5 h-5 text-blue-700" aria-hidden="true" />
-            Bill details
-          </h2>
-          <div className="text-sm text-slate-600">
-            Bill date: <span className="font-medium text-slate-900">{formatDate(bill.billDate)}</span>
-            {!isLocked && <span className="hidden sm:inline text-slate-500"> · Changes are saved automatically.</span>}
-          </div>
-        </div>
+      {/* Four tabs: the bill itself, the goods, the money, and everything used now and then */}
+      <div role="tablist" aria-label="Parts of this bill" className="flex gap-1 overflow-x-auto border-b border-slate-300 [scrollbar-width:none]">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            id={`tab-${t.key}`}
+            aria-selected={tab === t.key}
+            aria-controls={`part-${t.key}`}
+            onClick={() => setTab(t.key)}
+            className={`shrink-0 h-11 px-4 max-sm:px-3 border-b-[3px] text-base whitespace-nowrap ${tab === t.key ? "border-[var(--brand)] text-slate-900 font-semibold" : "border-transparent text-slate-600 hover:text-slate-900"}`}
+          >
+            {t.name}
+            {t.note && <span className={`max-sm:hidden ml-1.5 text-sm font-normal ${t.alert ? "text-rose-700" : "text-slate-500"}`}>{t.note}</span>}
+          </button>
+        ))}
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 text-sm">
-          {/* Customer */}
-          <div className="p-4 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-medium text-slate-500">Billed to</div>
-              {canChangeParties && (
-                <button type="button" onClick={() => setShowParties(true)} className="text-sm font-medium text-blue-700 hover:underline">
-                  Change
-                </button>
-              )}
-            </div>
-            <div className="text-base font-semibold text-slate-900">{bill.customerName}</div>
-            {bill.customerPhone && (
-              <div className="text-slate-700">
-                Phone: <span className="font-medium text-slate-900">{bill.customerPhone}</span>
-              </div>
-            )}
-            {bill.customerAddress && <div className="text-slate-600 whitespace-pre-line">{bill.customerAddress}</div>}
-            {bill.customerGstin && <div className="text-xs text-slate-600 font-mono">GSTIN: {bill.customerGstin}</div>}
-            <div className="pt-2 mt-2 border-t border-slate-200">
-              <div className="text-xs font-medium text-slate-500">Shipped to</div>
-              {bill.shipToName || bill.shipToAddress ? (
-                <>
-                  {bill.shipToName && <div className="font-medium text-slate-900">{bill.shipToName}</div>}
-                  {bill.shipToAddress && <div className="text-slate-600 whitespace-pre-line">{bill.shipToAddress}</div>}
-                </>
-              ) : (
-                <div className="text-slate-600">Same as Billed to</div>
-              )}
-            </div>
-            {bill.customerId && (isSuperAdmin || (hasPermission("customers:view") && hasPermission("bills:view"))) && (
-              <Link
-                href={`/customers/${bill.customerId}/statement`}
-                className="inline-block pt-1 text-sm font-medium text-blue-700 hover:underline"
-              >
-                Statement of all bills
-              </Link>
-            )}
-          </div>
+      {/* The bill itself, as it prints */}
+      <div id="part-bill" role="tabpanel" aria-labelledby="tab-bill" hidden={tab !== "bill"}>
+        <DocumentPaper kind="bill" doc={bill} />
+      </div>
 
-          {/* Place and event (saved automatically) */}
-          <div className="p-4 bg-slate-50 rounded-lg border border-slate-100 space-y-3 xl:col-span-2">
+      <div id="part-goods" role="tabpanel" aria-labelledby="tab-goods" hidden={tab !== "goods"} className="space-y-5">
+      {/* Nothing sent yet: what has to go */}
+      {!returnsRelevant && (
+        <section className={cardCls}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <label htmlFor="bill-place" className={labelCls}>Place of supply (hall, venue or address)</label>
-              <input
-                id="bill-place"
-                type="text"
-                value={deliveryLocation}
-                disabled={isLocked}
-                onChange={(e) => {
-                  setDeliveryLocation(e.target.value);
-                  stateRef.current.deliveryLocation = e.target.value;
-                  triggerAutoSave(false);
-                }}
-                onBlur={() => triggerAutoSave(true)}
-                placeholder="e.g. VIT College, Main Auditorium"
-                className={`${inputCls} font-medium`}
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="bill-event" className={labelCls}>Event name</label>
-                <input
-                  id="bill-event"
-                  type="text"
-                  value={eventName}
-                  disabled={isLocked}
-                  onChange={(e) => {
-                    setEventName(e.target.value);
-                    stateRef.current.eventName = e.target.value;
-                    triggerAutoSave(false);
-                  }}
-                  onBlur={() => triggerAutoSave(true)}
-                  placeholder="e.g. Riviera 2026"
-                  className={inputCls}
-                />
-              </div>
-              <div>
-                <label htmlFor="bill-delivery-date" className={labelCls}>Delivery date</label>
-                <input
-                  id="bill-delivery-date"
-                  type="date"
-                  value={deliveryDate}
-                  disabled={isLocked}
-                  onChange={(e) => {
-                    setDeliveryDate(e.target.value);
-                    stateRef.current.deliveryDate = e.target.value;
-                    triggerAutoSave(true);
-                  }}
-                  className={inputCls}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Dates and goods count */}
-          <div className="p-4 bg-slate-50 rounded-lg border border-slate-100">
-            <div className="text-xs font-medium text-slate-500 mb-1.5">Rental dates</div>
-            <dl className="space-y-1.5">
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-600">From date</dt>
-                <dd className="font-medium text-slate-900">{formatDate(bill.rentalStartDate)}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-600">To date</dt>
-                <dd className="font-medium text-slate-900">{formatDate(bill.expectedReturnDate)}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-600">Days</dt>
-                <dd className="font-medium text-slate-900">{dayCount(bill.rentalDays || 0)}</dd>
-              </div>
-              <div className="flex justify-between gap-3 pt-1.5 border-t border-slate-200">
-                <dt className="text-slate-600">Goods sent</dt>
-                <dd className="font-medium text-slate-900">{returnsRelevant ? `${totalDispatched} pieces` : "Not yet"}</dd>
-              </div>
-              {returnsRelevant && (
-                <div className="flex justify-between gap-3">
-                  <dt className="text-slate-600">Counted back</dt>
-                  <dd className="font-medium text-emerald-700">{totalAccounted} pieces</dd>
-                </div>
-              )}
-            </dl>
-            {bill.isOverdue && (
-              <div className="pt-2 text-sm text-rose-700 font-medium">Late by {dayCount(bill.overdueDays || 0)}</div>
-            )}
-          </div>
-        </div>
-
-        {(bill.placeOfSupply || bill.supplyState || bill.deliveryDate || bill.deliveryTime) && (
-          <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm pt-3 border-t border-slate-100">
-            <div className="flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-slate-500" aria-hidden="true" />
-              <span className="text-slate-600">Supply state (for GST):</span>
-              <span className="font-medium text-slate-900">{bill.supplyState || "Same state as company"}</span>
-            </div>
-            {(bill.deliveryDate || bill.deliveryTime) && (
-              <div className="flex items-center gap-1.5">
-                <Calendar className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                <span className="text-slate-600">Delivery:</span>
-                <span className="font-medium text-slate-900">
-                  {formatDate(bill.deliveryDate)}
-                  {bill.deliveryTime ? ` at ${formatTime12(bill.deliveryTime)}` : ""}
-                </span>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {showParties && (
-        <BillPartiesDialog
-          bill={bill}
-          onClose={() => setShowParties(false)}
-          onSaved={async () => {
-            setShowParties(false);
-            setHistoryRefreshKey((k) => k + 1);
-            setActionError(null);
-            setActionSuccess(
-              `Billed to / Shipped to saved. The bill prints the new details.${bill.sentAt ? " Send the new bill to the customer again (yellow box at the top)." : ""}`
-            );
-            await fetchBill();
-          }}
-        />
-      )}
-
-      {showChangeItems && (
-        <EditBillDialog
-          bill={bill}
-          lines={billLines.map((l: any) => ({
-            id: l.id,
-            entryType: l.entryType,
-            text: l.entryType === "note" ? rowStates[l.id]?.notes ?? l.text : undefined,
-            productId: l.productId,
-            itemName: l.itemName,
-            sizeSpec: l.sizeSpec,
-            // As typed on this page just now (the page saves them by itself)
-            deliveryLocation: rowStates[l.id]?.deliveryLocation ?? l.deliveryLocation,
-            notes: rowStates[l.id]?.notes ?? l.notes,
-            quantity: Number(l.quantity) || 0,
-            unitPrice: Number(l.unitPrice) || 0,
-            days: Number(l.days) || undefined,
-            amount: l.amount === undefined || l.amount === null ? undefined : Number(l.amount),
-          }))}
-          gatePasses={gatePasses}
-          onClose={() => setShowChangeItems(false)}
-          onSaved={async (saved) => {
-            setShowChangeItems(false);
-            setHistoryRefreshKey((k) => k + 1);
-            setActionError(null);
-            if (saved) {
-              const due = Number(saved.balanceDue || 0);
-              const stillFinished = bill.status === "CLOSED" && due <= 0.005;
-              const movedTo =
-                saved.billNumber && saved.billNumber !== bill.billNumber
-                  ? ` Now billed by ${(saved.companySnapshot as { name?: string } | null)?.name || "the new company"} as bill ${saved.billNumber}.`
-                  : "";
-              setActionSuccess(
-                `Bill saved. New total ${formatINR(Number(saved.grandTotal || 0))}.` +
-                  (bill.sentAt ? " Send the new bill to the customer again (yellow box at the top)." : "") +
-                  movedTo +
-                  (stillFinished && Number(saved.customerCredit || 0) <= 0.005
-                    ? " It is still fully paid, so it stays finished."
-                    : due > 0.005
-                    ? ` ${formatINR(due)} is still to pay.${bill.status === "CLOSED" ? " The bill is open again: take the payment, then press Finish bill." : ""}`
-                    : Number(saved.customerCredit || 0) > 0.005
-                    ? ` The customer paid ${formatINR(Number(saved.customerCredit || 0))} more than this. Press Give money back under Payments${bill.status === "CLOSED" ? ", then Finish bill" : ""}.`
-                    : "")
-              );
-            }
-            await fetchBill();
-          }}
-        />
-      )}
-
-      {/* 2. Items */}
-      <section id="items" className={cardCls}>
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-              <Layers className="w-5 h-5 text-blue-700" aria-hidden="true" />
-              Items
-            </h2>
-            {!isLocked && (
+              <h2 className="text-base font-semibold text-slate-900">Goods to send</h2>
               <p className="text-sm text-slate-600 mt-0.5">
-                {canEditBill
-                  ? "To add, remove or change an item (how many, days, rate), press Edit items. Places and notes are saved automatically."
-                  : "Places and notes are saved automatically."}
+                {isCancelled ? "No goods were sent on this bill." : importedOldBill ? IMPORTED_BILL_NO_DISPATCH : "Nothing is sent yet. When the goods leave the godown, press Send goods."}
               </p>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {canEditBill && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isLocked) triggerAutoSave(true);
-                  setShowChangeItems(true);
-                }}
-                className="h-10 px-4 inline-flex items-center gap-2 text-sm font-semibold text-blue-700 bg-white border border-blue-300 rounded-lg hover:bg-blue-50"
-              >
-                <Pencil className="w-4 h-4" aria-hidden="true" />
-                Edit items
+            </div>
+            {!isLocked && canSendGoods && piecesLeftToSend > 0 && bill.status !== "DRAFT" && (
+              <button type="button" onClick={openSendDialog} disabled={submitting} className={secondaryBtnCls}>
+                <Truck className="w-5 h-5" aria-hidden="true" />
+                Send goods
               </button>
             )}
-            {uniqueLocations.length > 0 && (
-              <label className="flex items-center gap-2 text-sm">
-                <span className="font-medium text-slate-700">Place:</span>
-                <select
-                  value={selectedLocationFilter}
-                  onChange={(e) => setSelectedLocationFilter(e.target.value)}
-                  className="h-10 bg-white border border-slate-300 rounded-lg px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-700/30 focus:border-blue-700"
-                >
-                  <option value="ALL">All places ({billLines.length} lines)</option>
-                  {uniqueLocations.map((loc) => (
-                    <option key={loc} value={loc}>
-                      {loc}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            {!isLocked && (
-              <>
-                <button type="button" onClick={handleAddBillNote} className={smallBtnCls}>
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  Add note
-                </button>
-              </>
-            )}
           </div>
-        </div>
+          {toSendRows.length > 0 && (
+            <ul className="divide-y divide-slate-100 border-t border-slate-100 text-base">
+              {toSendRows.map((r) => (
+                <li key={r.productId} className="py-2 flex justify-between gap-4">
+                  <span className="min-w-0 text-slate-900">
+                    {r.itemName}
+                    {r.sizeSpec && <span className="text-slate-500"> · {r.sizeSpec}</span>}
+                  </span>
+                  <span className="font-semibold tabular-nums">{r.ordered}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
-        <div className="overflow-x-auto">
-          <table className="cards w-full text-left text-sm border-collapse">
-            <thead>
-              <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <th className="py-2.5 px-3 font-medium min-w-[150px] xl:min-w-[200px]">Item</th>
-                <th className="py-2.5 px-3 font-medium text-right w-20">Qty</th>
-                <th className="py-2.5 px-3 font-medium text-right w-28">Rate / day</th>
-                <th className="py-2.5 px-3 font-medium min-w-[130px] xl:min-w-[180px]">Placed at</th>
-                <th className="py-2.5 px-3 font-medium min-w-[130px] xl:min-w-[200px]">Note</th>
-                {!isLocked && (
-                  <th className="py-2.5 px-2 w-14">
-                    <span className="sr-only">Remove</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {displayedLines.length === 0 && (
-                <tr>
-                  <td colSpan={isLocked ? 5 : 6} className="py-6 text-center text-slate-500">
-                    No items on this bill yet.
-                  </td>
-                </tr>
-              )}
-              {displayedLines.map((item) => {
-                const state: RowState = rowStates[item.id] || {
-                  deliveryLocation: item.deliveryLocation || item.pickupLocation || "",
-                  pickupLocation: item.pickupLocation || item.deliveryLocation || "",
-                  notes: item.notes || item.text || "",
-                };
-
-                // Note line
-                if (item.entryType === "note") {
-                  return (
-                    <tr key={item.id} className="bg-amber-50/50">
-                      <td colSpan={5} className="py-2 px-3">
-                        <div className="flex items-center gap-2">
-                          <span className="pill pill-orange shrink-0">Note</span>
-                          {!isLocked ? (
-                            <input
-                              type="text"
-                              aria-label="Note text"
-                              value={state.notes || item.text || item.itemName || ""}
-                              onChange={(e) => updateRowState(item.id, { notes: e.target.value }, false)}
-                              onBlur={() => triggerAutoSave(true)}
-                              placeholder="e.g. Deliver before 8:00 AM"
-                              className={`${inputCls} font-medium`}
-                            />
-                          ) : (
-                            <span className="font-medium text-slate-900">{item.text || item.itemName}</span>
-                          )}
-                        </div>
-                      </td>
-                      {!isLocked && (
-                        <td className="py-2 px-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveBillLine(item.id)}
-                            className="h-10 w-10 inline-flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title="Remove note"
-                            aria-label="Remove note"
-                          >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                }
-
-                return (
-                  <tr key={item.id} className="hover:bg-slate-50/60 transition">
-                    <td className="card-title py-2.5 px-3">
-                      <div className="font-medium text-slate-900">{item.itemName}</div>
-                      {item.sizeSpec && (
-                        <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          <span className="pill pill-gray">{item.sizeSpec}</span>
-                        </div>
-                      )}
-                    </td>
-                    <td data-label="Qty" className="py-2.5 px-3 text-right font-medium text-slate-900 tabular-nums">{item.quantity}</td>
-                    <td data-label="Rate / day" className="py-2.5 px-3 text-right text-slate-700 tabular-nums">{formatINR(item.unitPrice)}</td>
-                    <td data-label="Placed at" className="card-wide py-2.5 px-3">
-                      <input
-                        type="text"
-                        aria-label={`Placed at, for ${item.itemName}`}
-                        placeholder="e.g. Stage, Entrance"
-                        list="bill-places-edit"
-                        value={state.deliveryLocation || ""}
-                        disabled={isLocked}
-                        onChange={(e) => updateRowState(item.id, { deliveryLocation: e.target.value, pickupLocation: e.target.value }, false)}
-                        onBlur={() => triggerAutoSave(true)}
-                        className={inputCls}
-                      />
-                    </td>
-                    <td data-label="Note" className="card-wide py-2.5 px-3">
-                      <input
-                        type="text"
-                        aria-label={`Note for ${item.itemName}`}
-                        placeholder="e.g. White colour, with bow"
-                        value={state.notes || ""}
-                        disabled={isLocked}
-                        onChange={(e) => updateRowState(item.id, { notes: e.target.value }, false)}
-                        onBlur={() => triggerAutoSave(true)}
-                        className={inputCls}
-                      />
-                    </td>
-                    {!isLocked && <td className="py-2.5 px-2" aria-hidden="true" />}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <datalist id="bill-places-edit">
-            {Array.from(new Map(Object.values(rowStates).map((r) => String(r?.deliveryLocation || "").trim()).filter(Boolean).map((v) => [v.toLowerCase(), v] as [string, string])).values()).map((p) => (
-              <option key={p} value={p} />
-            ))}
-          </datalist>
-        </div>
-      </section>
-
-      {/* 3. Goods coming back (once goods have gone out): the same returns form as Make bill */}
+      {/* Goods coming back (once goods have gone out) */}
       {returnsRelevant && (
-        <section id="returns" className={`${cardCls} scroll-mt-4 transition-shadow ${flashCls("returns")}`}>
+        <section id="returns" className={`${cardCls}  transition-shadow ${flashCls("returns")}`}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -2059,7 +1688,7 @@ export default function BillWorkspacePage({
                 {!canRecordReturn
                   ? "What came back from the customer."
                   : stillOut > 0
-                  ? "When goods come back, type how many came back OK, damaged or missing. Then press Save returned goods."
+                  ? "Count what came back. If some are damaged or missing, type how many and the charge for them. Then press Save returned goods."
                   : "All goods sent are back."}
               </p>
               <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-700">
@@ -2094,7 +1723,7 @@ export default function BillWorkspacePage({
 
       {/* 3b. Damage charges: one row for each time goods came back damaged or missing */}
       {incidents.length > 0 && (
-        <section id="damage" className={`${cardCls} scroll-mt-4 transition-shadow ${flashCls("damage")}`}>
+        <section id="damage" className={`${cardCls}  transition-shadow ${flashCls("damage")}`}>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -2220,14 +1849,145 @@ export default function BillWorkspacePage({
           </div>
           {bill.isOverdue && !isLocked && (
             <p className="text-sm text-slate-700 pt-3 border-t border-slate-100">
-              The goods are late. To charge rent for the extra days, open More options, press Extra days and choose the new to-date.
+              The goods are late. To charge rent for the extra days, press Add extra days below.
             </p>
           )}
         </section>
       ) : null}
 
-      {/* 4. Payments */}
-      <section id="payments" className={`${cardCls} scroll-mt-4 transition-shadow ${flashCls("payments")}`}>
+      {/* Customer keeps the goods longer */}
+      {(!isLocked || (bill.additionalRentalDays || 0) > 0) && (
+        <section id="extra-days" className={cardCls}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-blue-700" aria-hidden="true" />
+                  Extra days
+                </h2>
+                <p className="text-sm text-slate-600 mt-0.5">
+                  {!isLocked
+                    ? "Customer keeps the goods longer? Choose the new return date or type the extra days. The extra days rent is added for you."
+                    : isCancelled
+                    ? "A cancelled bill cannot be changed."
+                    : "A finished bill cannot get extra days. To fix a mistake, press Edit bill at the top."}
+                </p>
+              </div>
+              {!isLocked && (
+                <button type="button" onClick={() => setShowAmendPanel(!showAmendPanel)} className={smallBtnCls}>
+                  {showAmendPanel ? "Close" : "Add extra days"}
+                </button>
+              )}
+            </div>
+
+            {showAmendPanel && !isLocked && (
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="amend-reason" className={labelCls}>Why are you changing the bill?</label>
+                    <input
+                      id="amend-reason"
+                      type="text"
+                      placeholder="e.g. Customer wants 2 more days"
+                      value={amendReason}
+                      onChange={(e) => setAmendReason(e.target.value)}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="amend-date" className={labelCls}>New return date</label>
+                    <input
+                      id="amend-date"
+                      type="date"
+                      min={String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10) || undefined}
+                      value={amendReturnDate}
+                      onChange={(e) => {
+                        setAmendReturnDate(e.target.value);
+                        setAmendExtraDays("");
+                      }}
+                      className={inputCls}
+                    />
+                    <p className="text-xs text-slate-500 mt-1">
+                      Now: {formatDate(String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10)) || "not set"}
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="amend-days" className={labelCls}>Or extra days</label>
+                    <input
+                      id="amend-days"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="numeric"
+                      value={amendExtraDays}
+                      onChange={(e) => {
+                        setAmendExtraDays(e.target.value);
+                        // The return date follows the extra days (the server works out the same date)
+                        setAmendReturnDate(String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10));
+                      }}
+                      placeholder="0"
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+
+                {/* What will be added, worked out by the server before saving */}
+                <div aria-live="polite" className="text-sm">
+                  {amendPreviewLoading ? (
+                    <p className="text-slate-600">Working out the extra days rent…</p>
+                  ) : amendPreviewError ? (
+                    <p role="alert" className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800">{amendPreviewError}</p>
+                  ) : amendPreview ? (
+                    <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-slate-900 space-y-1">
+                      <div>
+                        <span className="font-semibold">Extra days rent: {formatINR(amendPreview.extraRent)}</span>{" "}
+                        <span className="text-slate-700">
+                          ({dayCount(amendPreview.extraDays)} × {formatINR(amendPreview.rentPerDay)} a day)
+                        </span>
+                        {amendPreview.extraGst > 0 && <span className="text-slate-700"> + GST {formatINR(amendPreview.extraGst)}</span>}
+                      </div>
+                      {amendPreview.newToDate && <div className="text-slate-700">New return date: {formatDate(amendPreview.newToDate)}</div>}
+                      <div className="text-slate-700">
+                        New total: <span className="font-semibold text-slate-900">{formatINR(amendPreview.newGrandTotal)}</span> · Balance to pay:{" "}
+                        <span className="font-semibold text-slate-900">{formatINR(amendPreview.newBalanceDue)}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-slate-600">Choose a new return date or type the extra days to see the extra days rent.</p>
+                  )}
+                </div>
+                <div>
+                  <label htmlFor="amend-notes" className={labelCls}>Note (optional)</label>
+                  <input
+                    id="amend-notes"
+                    type="text"
+                    placeholder="Any special terms"
+                    value={amendNotes}
+                    onChange={(e) => setAmendNotes(e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button type="button" onClick={() => setShowAmendPanel(false)} className={secondaryBtnCls}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAmendBill}
+                    disabled={submitting || amendPreviewLoading || !amendPreview || Boolean(amendPreviewError)}
+                    className={primaryBtnCls}
+                  >
+                    Save changes
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+      )}
+      </div>
+
+      <div id="part-pay" role="tabpanel" aria-labelledby="tab-pay" hidden={tab !== "pay"} className="space-y-5">
+      {/* Payments */}
+      <section id="payments" className={`${cardCls}  transition-shadow ${flashCls("payments")}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -2293,44 +2053,6 @@ export default function BillWorkspacePage({
         )}
 
         {/* Money summary */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-            <div className="text-slate-600">Rent</div>
-            <div className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">{formatINR(bill.subtotal)}</div>
-            <div className="text-xs text-slate-500 mt-0.5">For {dayCount(bill.rentalDays || 0)}</div>
-          </div>
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-            <div className="text-slate-600">Damaged / missing charges</div>
-            <div className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">+{formatINR(incidentCharges)}</div>
-          </div>
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-            <div className="text-slate-600">Transport, labour and other charges</div>
-            <div className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">
-              +{formatINR((bill.transportCharges || 0) + (bill.loadingCharges || 0) + (bill.laborCharges || 0) + (bill.otherCharges || 0))}
-            </div>
-            {/* Each charge on its own line */}
-            <dl className="mt-1 space-y-0.5 text-xs text-slate-600">
-              {[
-                { label: "Transport", amount: bill.transportCharges || 0 },
-                { label: "Loading", amount: bill.loadingCharges || 0 },
-                { label: "Labour", amount: bill.laborCharges || 0 },
-                ...otherChargeLines(bill),
-              ]
-                .filter((c) => c.amount > 0)
-                .map((c, i) => (
-                  <div key={`${c.label}-${i}`} className="flex justify-between gap-2">
-                    <dt className="truncate">{c.label}</dt>
-                    <dd className="tabular-nums">{formatINR(c.amount)}</dd>
-                  </div>
-                ))}
-            </dl>
-          </div>
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-            <div className="text-slate-600">Advance paid</div>
-            <div className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">{formatINR(bill.advancePaid || 0)}</div>
-          </div>
-        </div>
-
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
           <div className="p-4 bg-white rounded-lg border border-slate-200">
             <div className="text-slate-600">Total</div>
@@ -2614,6 +2336,9 @@ export default function BillWorkspacePage({
 
       {/* Finish bill (main flow once goods are back) */}
       {finishInMain && renderFinishBill(false)}
+      </div>
+
+      <div id="part-more" role="tabpanel" aria-labelledby="tab-more" hidden={tab !== "more"} className="space-y-5">
 
       {/* Photos and files (photos, signed copies, delivery proof) */}
       <AttachmentsPanel
@@ -2672,155 +2397,8 @@ export default function BillWorkspacePage({
         )}
       </section>
 
-      {/* More options: rarely used actions, folded away */}
-      <details id="more-options" className="group bg-white rounded-xl border border-slate-200 scroll-mt-4">
-        <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer select-none flex items-center justify-between gap-3 px-5 h-14 rounded-xl text-base font-medium text-slate-900 hover:bg-slate-50">
-          <span>More options</span>
-          <span className="flex items-center gap-2 text-sm font-normal text-slate-500">
-            <span className="hidden sm:inline">
-              {[
-                "extra days",
-                !finishInMain && !isLocked && canFinishEarly ? "finish bill" : "",
-                !isCancelled ? "checklist" : "",
-                bill.status === "CLOSED" ? "open again" : "",
-                canCancelBill ? "cancel bill" : "",
-                "history",
-              ]
-                .filter(Boolean)
-                .join(", ")}
-            </span>
-            <ChevronDown className="w-5 h-5 transition-transform group-open:rotate-180" aria-hidden="true" />
-          </span>
-        </summary>
-
-        <div className="border-t border-slate-200 divide-y divide-slate-200">
-          {/* Extra days (was "Change bill") */}
-          <div className="p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-blue-700" aria-hidden="true" />
-                  Extra days
-                </h2>
-                <p className="text-sm text-slate-600 mt-0.5">
-                  {!isLocked
-                    ? "Customer keeps the goods longer? Choose the new to-date or type the extra days. The extra days rent is added for you."
-                    : isCancelled
-                    ? "A cancelled bill cannot be changed."
-                    : "A finished bill cannot get extra days. To fix a mistake, press Edit bill at the top."}
-                </p>
-              </div>
-              {!isLocked && (
-                <button type="button" onClick={() => setShowAmendPanel(!showAmendPanel)} className={smallBtnCls}>
-                  {showAmendPanel ? "Close" : "Add extra days"}
-                </button>
-              )}
-            </div>
-
-            {showAmendPanel && !isLocked && (
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label htmlFor="amend-reason" className={labelCls}>Why are you changing the bill?</label>
-                    <input
-                      id="amend-reason"
-                      type="text"
-                      placeholder="e.g. Customer wants 2 more days"
-                      value={amendReason}
-                      onChange={(e) => setAmendReason(e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="amend-date" className={labelCls}>New to-date</label>
-                    <input
-                      id="amend-date"
-                      type="date"
-                      min={String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10) || undefined}
-                      value={amendReturnDate}
-                      onChange={(e) => {
-                        setAmendReturnDate(e.target.value);
-                        setAmendExtraDays("");
-                      }}
-                      className={inputCls}
-                    />
-                    <p className="text-xs text-slate-500 mt-1">
-                      Now: {formatDate(String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10)) || "not set"}
-                    </p>
-                  </div>
-                  <div>
-                    <label htmlFor="amend-days" className={labelCls}>Or extra days</label>
-                    <input
-                      id="amend-days"
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputMode="numeric"
-                      value={amendExtraDays}
-                      onChange={(e) => {
-                        setAmendExtraDays(e.target.value);
-                        // The to-date follows the extra days (the server works out the same date)
-                        setAmendReturnDate(String(bill.expectedReturnDate || bill.rentalEndDate || "").slice(0, 10));
-                      }}
-                      placeholder="0"
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                {/* What will be added, worked out by the server before saving */}
-                <div aria-live="polite" className="text-sm">
-                  {amendPreviewLoading ? (
-                    <p className="text-slate-600">Working out the extra days rent…</p>
-                  ) : amendPreviewError ? (
-                    <p role="alert" className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800">{amendPreviewError}</p>
-                  ) : amendPreview ? (
-                    <div className="p-3 rounded-lg border border-blue-200 bg-blue-50 text-slate-900 space-y-1">
-                      <div>
-                        <span className="font-semibold">Extra days rent: {formatINR(amendPreview.extraRent)}</span>{" "}
-                        <span className="text-slate-700">
-                          ({dayCount(amendPreview.extraDays)} × {formatINR(amendPreview.rentPerDay)} a day)
-                        </span>
-                        {amendPreview.extraGst > 0 && <span className="text-slate-700"> + GST {formatINR(amendPreview.extraGst)}</span>}
-                      </div>
-                      {amendPreview.newToDate && <div className="text-slate-700">New to-date: {formatDate(amendPreview.newToDate)}</div>}
-                      <div className="text-slate-700">
-                        New total: <span className="font-semibold text-slate-900">{formatINR(amendPreview.newGrandTotal)}</span> · Balance to pay:{" "}
-                        <span className="font-semibold text-slate-900">{formatINR(amendPreview.newBalanceDue)}</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-slate-600">Choose a new to-date or type the extra days to see the extra days rent.</p>
-                  )}
-                </div>
-                <div>
-                  <label htmlFor="amend-notes" className={labelCls}>Note (optional)</label>
-                  <input
-                    id="amend-notes"
-                    type="text"
-                    placeholder="Any special terms"
-                    value={amendNotes}
-                    onChange={(e) => setAmendNotes(e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-                  <button type="button" onClick={() => setShowAmendPanel(false)} className={secondaryBtnCls}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleAmendBill}
-                    disabled={submitting || amendPreviewLoading || !amendPreview || Boolean(amendPreviewError)}
-                    className={primaryBtnCls}
-                  >
-                    Save changes
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
+      {/* Actions used now and then */}
+      <div id="more-options" className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
           {/* Finish bill early (before the goods are back) */}
           {!finishInMain && canFinishEarly && renderFinishBill(true)}
 
@@ -2946,7 +2524,7 @@ export default function BillWorkspacePage({
                   <Trash2 className="w-5 h-5 text-rose-600" aria-hidden="true" />
                   Delete bill
                 </h2>
-                <p className="text-sm text-slate-600 mt-0.5">Only for a bill made by mistake. It moves to Cancelled bills.</p>
+                <p className="text-sm text-slate-600 mt-0.5">Only for a bill made by mistake. It moves to the cancelled bills.</p>
               </div>
               <button
                 type="button"
@@ -2997,8 +2575,8 @@ export default function BillWorkspacePage({
               refreshTrigger={historyRefreshKey}
             />
           </div>
-        </div>
-      </details>
+      </div>
+      </div>
 
       {/* Send goods: how many of each item go now (the rest can go on a later trip) */}
       {showSendDialog && (
