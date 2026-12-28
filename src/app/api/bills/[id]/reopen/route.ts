@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
-export async function POST(
+export const POST = withRequestKey(async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -39,4 +40,4 @@ export async function POST(
       { status: 400 }
     );
   }
-}
+});

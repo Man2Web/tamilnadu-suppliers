@@ -47,29 +47,29 @@ export function orderStatusLabel(status?: string | null): string {
   return ORDER_STATUS_LABEL[String(status || "")] || fallback(String(status || ""));
 }
 
-/** Pill colours: blue = waiting to start, amber = goods out / in progress, green = done, red = stopped. */
+/** Dot colours of the pills: blue = waiting to start, orange = goods out / in progress, green = done, red = stopped. */
 export function statusTone(status?: string | null): string {
   const s = String(status || "");
-  if (["CANCELLED", "REJECTED", "EXPIRED"].includes(s)) return "bg-rose-50 text-rose-700 border-rose-200";
-  if (["CLOSED", "SETTLED", "PAID", "CONVERTED", "ACCEPTED"].includes(s)) return "bg-emerald-50 text-emerald-700 border-emerald-200";
-  if (["OUT_ON_RENT", "PARTIALLY_RETURNED"].includes(s)) return "bg-amber-50 text-amber-800 border-amber-200";
-  if (["RETURN_INSPECTION", "PENDING_SETTLEMENT", "REQUIRES_REVISION"].includes(s)) return "bg-orange-50 text-orange-800 border-orange-200";
-  if (["ISSUED", "ACTIVE", "SENT"].includes(s)) return "bg-blue-50 text-blue-800 border-blue-200";
-  return "bg-slate-100 text-slate-700 border-slate-200";
+  if (["CANCELLED", "REJECTED", "EXPIRED"].includes(s)) return "pill-red";
+  if (["CLOSED", "SETTLED", "PAID", "CONVERTED", "ACCEPTED"].includes(s)) return "pill-green";
+  if (["OUT_ON_RENT", "PARTIALLY_RETURNED"].includes(s)) return "pill-orange";
+  if (["RETURN_INSPECTION", "PENDING_SETTLEMENT", "REQUIRES_REVISION"].includes(s)) return "pill-orange";
+  if (["ISSUED", "ACTIVE", "SENT"].includes(s)) return "pill-blue";
+  return "pill-gray";
 }
 
-/** Quotation pills: amber = waiting for the customer, blue = OK'd and ready for a bill, green = bill made. */
+/** Quotation pills: orange = waiting for the customer, blue = OK'd and ready for a bill, green = bill made. */
 export function orderStatusTone(status?: string | null): string {
   const s = String(status || "");
-  if (["CANCELLED", "REJECTED", "EXPIRED"].includes(s)) return "bg-rose-50 text-rose-700 border-rose-200";
-  if (s === "CONVERTED") return "bg-emerald-50 text-emerald-700 border-emerald-200";
-  if (s === "ACCEPTED") return "bg-blue-50 text-blue-800 border-blue-200";
-  return "bg-amber-50 text-amber-800 border-amber-200";
+  if (["CANCELLED", "REJECTED", "EXPIRED"].includes(s)) return "pill-red";
+  if (s === "CONVERTED") return "pill-green";
+  if (s === "ACCEPTED") return "pill-blue";
+  return "pill-orange";
 }
 
 export function StatusPill({ status, kind = "BILL" }: { status?: string | null; kind?: "BILL" | "ORDER" }) {
   return (
-    <span className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full border text-xs font-medium ${kind === "ORDER" ? orderStatusTone(status) : statusTone(status)}`}>
+    <span className={`pill ${kind === "ORDER" ? orderStatusTone(status) : statusTone(status)}`}>
       {kind === "ORDER" ? orderStatusLabel(status) : billStatusLabel(status)}
     </span>
   );

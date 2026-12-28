@@ -3,6 +3,7 @@ import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/au
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.ewayRead]);
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.ewayManage]);
   if (denied) return denied;
   try {
@@ -25,4 +26,4 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the e-way bill.") }, { status: 400 });
   }
-}
+});

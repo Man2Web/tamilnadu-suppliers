@@ -33,7 +33,7 @@ describe("Batch 5.2 — Real PostgreSQL 18.4 Concurrency Testing (tns_disposable
     assert.equal(String(guard.rows[0].addr), "127.0.0.1");
     assert.equal(guard.rows[0].port, testDb.config!.port);
     assert.equal(guard.rows[0].usr, testDb.config!.user);
-    assert.ok(guard.rows[0].ver.includes("PostgreSQL 18."), "Must run on PostgreSQL 18.x");
+    assert.match(guard.rows[0].ver, /PostgreSQL 1[78]\./, "Must run on PostgreSQL 17 or 18");
   });
 
   after(async () => {

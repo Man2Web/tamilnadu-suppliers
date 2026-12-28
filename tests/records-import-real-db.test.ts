@@ -144,7 +144,10 @@ describe("Excel import of older records on real PostgreSQL", { skip: !testDb.isC
     assert.deepEqual(custs, [`${P}Ravi Traders`, `${P}Walk In Cust`]); // one created from the sheet, one auto-created from the bill
 
     const movementsAfter = (await pool.query(`SELECT count(*)::int AS n FROM public.inventory_movements`)).rows[0].n;
-    assert.equal(movementsAfter, movementsBefore, "importing historical bills must not create stock movements");
+    // The old bill moves no stock; the new total of the item (250) is one line in the stock history
+    assert.equal(movementsAfter, movementsBefore + 1, "only the item's new total is in the stock history");
+    const billMoves = (await pool.query(`SELECT count(*)::int AS n FROM public.inventory_movements m JOIN public.bills b ON b.id = m.reference_id WHERE b.bill_number = $1`, [`${P}0001`])).rows[0].n;
+    assert.equal(billMoves, 0, "importing old bills must not create stock movements");
   });
 
   it("a fully paid imported bill is closed and keeps its derived rental end date", async () => {

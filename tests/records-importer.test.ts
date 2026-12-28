@@ -106,7 +106,7 @@ describe("bills import", () => {
     assert.equal(p.summary.importable, false);
   });
 
-  it("attaches Payments-sheet rows to their bill and flags unknown bills and overpayment", () => {
+  it("attaches Payments-sheet rows to their bill and stops unknown bills and payments above the bill total", () => {
     const buf = book({
       Bills: [BILL_HEADER, ["B-9", "01/05/2025", "", "Cust", "9222222222", "Steel Plate", 10, 1, 100, 0, "", ""]],
       Payments: [
@@ -122,7 +122,9 @@ describe("bills import", () => {
     assert.equal(b.payments[0].method, "UPI");
     assert.equal(b.payments[0].type, "ADVANCE");
     assert.equal(b.totalPaid, 1200);
-    assert.ok(b.warnings.some((w) => /exceed/.test(w)));
+    // More money than the bill total is a mistake in the file: it must be corrected there, not imported
+    assert.ok(b.errors.some((e) => /more than the bill total/.test(e)), b.errors.join(" | "));
+    assert.equal(p.summary.importable, false);
     assert.equal(p.orphanPayments.length, 1);
     assert.ok(p.orphanPayments[0].errors[0].includes("not in the Bills sheet"));
   });
@@ -145,7 +147,7 @@ describe("customers and products import", () => {
     assert.equal(p.summary.customersToCreate, 1);
   });
 
-  it("creates new products, updates existing ones by name and warns on unknown categories", () => {
+  it("creates new products, updates existing ones by name and keeps a new category by its name", () => {
     const buf = book({
       Products: [
         ["Name", "Category", "Rental Rate", "Total Stock"],
@@ -159,7 +161,8 @@ describe("customers and products import", () => {
     assert.equal(p.products[0].action, "update");
     assert.equal(p.products[0].existingProductId, "p-plate");
     assert.equal(p.products[1].action, "create");
-    assert.ok(p.products[1].warnings.some((w) => /does not exist/.test(w)));
+    assert.equal(p.products[1].categoryName, "Furniture");
+    assert.equal(p.products[1].categoryId, null);
     assert.equal(p.products[2].action, "skip");
     assert.ok(p.products[3].errors.length > 0);
     assert.equal(p.summary.productsToCreate, 1);

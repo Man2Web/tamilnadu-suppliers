@@ -3,10 +3,11 @@ import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 // Marks a bill as sent (no longer a Draft). Called by "Mark as sent", and when the
 // bill is shared on WhatsApp, printed or downloaded.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withRequestKey(async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.billRead]);
   if (denied) return denied;
   try {
@@ -17,4 +18,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

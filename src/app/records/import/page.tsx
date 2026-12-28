@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import type { RecordsPreview } from "@/lib/excel/records-importer";
+import { formatDate } from "@/components/makebill/shared";
 
 interface CompanyOption {
   id: string;
@@ -26,7 +27,7 @@ interface ImportResult {
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function ImportRecordsPage() {
-  const { fetchWithAuth, hasPermission } = useAuth();
+  const { fetchWithAuth, hasPermission, loading: authLoading } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [companyId, setCompanyId] = useState("");
@@ -85,6 +86,8 @@ export default function ImportRecordsPage() {
   const canImport =
     ROUTE_PERMISSIONS.recordsImport.some((p) => hasPermission(p)) &&
     ROUTE_PERMISSIONS.recordsImportAlso.some((p) => hasPermission(p));
+  // Wait until it is known who is signed in, so that nobody sees a false "only the owner" message
+  if (authLoading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
   if (!canImport) {
     return <p className="text-sm text-slate-500">Only the owner or an admin can import old records. Ask the owner to give you access.</p>;
   }
@@ -217,7 +220,7 @@ export default function ImportRecordsPage() {
 
           {preview.bills.length > 0 && (
             <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="cards w-full text-sm">
                 <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>
                     <th className="text-left p-3">Bill</th>
@@ -232,13 +235,13 @@ export default function ImportRecordsPage() {
                 <tbody>
                   {preview.bills.slice(0, 200).map((b, i) => (
                     <tr key={`${b.billNumber}-${i}`} className="border-t border-slate-100 align-top">
-                      <td className="p-3 font-mono text-xs">{b.billNumber || `row ${b.rows[0]}`}</td>
-                      <td className="p-3">{b.billDate || "—"}</td>
-                      <td className="p-3">{b.customerName || "—"}</td>
-                      <td className="p-3 text-right">{b.items.length}</td>
-                      <td className="p-3 text-right">{inr(b.computedGrandTotal)}</td>
-                      <td className="p-3 text-right">{inr(b.totalPaid)}</td>
-                      <td className="p-3 space-y-1">
+                      <td data-label="Bill" className="p-3 font-mono text-xs">{b.billNumber || `row ${b.rows[0]}`}</td>
+                      <td data-label="Date" className="p-3">{formatDate(b.billDate)}</td>
+                      <td className="card-title p-3">{b.customerName || "—"}</td>
+                      <td data-label="Items" className="p-3 text-right">{b.items.length}</td>
+                      <td data-label="Total" className="card-side p-3 text-right">{inr(b.computedGrandTotal)}</td>
+                      <td data-label="Paid" className="p-3 text-right">{inr(b.totalPaid)}</td>
+                      <td data-label="Status" className="p-3 space-y-1">
                         {b.errors.length > 0 ? (
                           <span className="inline-flex items-center gap-1 text-red-700 font-semibold"><XCircle className="w-4 h-4" /> Error</span>
                         ) : b.action === "skip" ? (

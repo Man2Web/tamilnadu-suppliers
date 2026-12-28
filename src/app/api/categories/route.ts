@@ -3,6 +3,7 @@ import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { addCategory, listCategories, renameCategory } from "@/lib/inventory/categories";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 /** GET: every product category with how many items it has (always includes "General"). */
 export async function GET(req: Request) {
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
 }
 
 /** POST { name }: adds a category. */
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.categoryManage]);
   if (denied) return denied;
   try {
@@ -25,10 +26,10 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});
 
 /** PATCH { from, to }: renames a category; every item in it moves to the new name. */
-export async function PATCH(req: Request) {
+export const PATCH = withRequestKey(async function PATCH(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.categoryManage]);
   if (denied) return denied;
   try {
@@ -37,4 +38,4 @@ export async function PATCH(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

@@ -192,7 +192,7 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
           <div className="px-3 py-2 border-b border-slate-200 text-xs font-semibold text-slate-600 bg-slate-50">
             {isGstin ? "Records with this GSTIN" : "Customers, vendors and companies with a GSTIN"}
           </div>
-          <table className="w-full text-left text-xs">
+          <table className="cards w-full text-left text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                 <th className="py-3 px-3">Type</th>
@@ -226,11 +226,11 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
               ) : (
                 current.matches.map((m) => (
                   <tr key={`${m.source}-${m.id}`} className="hover:bg-slate-50">
-                    <td className="py-3 px-3">
+                    <td data-label="Type" className="card-side py-3 px-3">
                       <span className={`text-2xs px-2 py-0.5 rounded-full font-semibold border ${SOURCE_BADGE[m.source]?.cls || ""}`}>{SOURCE_BADGE[m.source]?.label || m.source}</span>
                     </td>
-                    <td className="py-3 px-3 font-semibold text-slate-900">{m.name}</td>
-                    <td className="py-3 px-3">
+                    <td className="card-title py-3 px-3 font-semibold text-slate-900">{m.name}</td>
+                    <td data-label="GSTIN" className="py-3 px-3">
                       <span className="font-mono inline-flex items-center gap-1">
                         {m.gstin}
                         {m.check?.isValid ? (
@@ -242,12 +242,12 @@ function GstSearchScreen({ initialQuery }: { initialQuery: string }) {
                         )}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-slate-700">{m.check?.stateName || "—"}</td>
-                    <td className="py-3 px-3 text-slate-700">{m.phone || "—"}</td>
-                    <td className="py-3 px-3 text-slate-600 max-w-xs truncate" title={m.address || ""}>
+                    <td data-label="State" className="py-3 px-3 text-slate-700">{m.check?.stateName || "—"}</td>
+                    <td data-label="Phone" className="py-3 px-3 text-slate-700">{m.phone || "—"}</td>
+                    <td data-label="Address" className="py-3 px-3 text-slate-600 max-w-xs truncate" title={m.address || ""}>
                       {m.address || "—"}
                     </td>
-                    <td className="py-3 px-3 text-right">
+                    <td className="card-actions py-3 px-3 text-right">
                       <Link href={m.href} className="text-blue-600 hover:underline font-semibold">
                         Open
                       </Link>

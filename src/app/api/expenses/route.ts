@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import booksStore from "@/lib/db/booksStore";
 import { requireOwnerOrAdmin } from "@/lib/books/guard";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(req: Request) {
   const { denied } = await requireOwnerOrAdmin(req);
@@ -13,7 +14,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const { actor, denied } = await requireOwnerOrAdmin(req);
   if (denied) return denied;
   try {
@@ -23,4 +24,4 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the expense.") }, { status: 400 });
   }
-}
+});

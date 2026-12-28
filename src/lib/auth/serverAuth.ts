@@ -128,7 +128,7 @@ export async function checkPermissionGuardAsync(
   if (actor.isSessionRejected) {
     return NextResponse.json(
       {
-        error: "Your session has been terminated by the Super Admin.",
+        error: "The owner signed you out. Please sign in again.",
         code: "SESSION_REJECTED",
       },
       { status: 401 }
@@ -138,7 +138,7 @@ export async function checkPermissionGuardAsync(
   if (!actor.isAuthenticated) {
     return NextResponse.json(
       {
-        error: "Unauthorized: Authentication required. Please log in.",
+        error: "You are signed out. Please sign in again.",
         code: "UNAUTHENTICATED",
       },
       { status: 401 }
@@ -148,7 +148,7 @@ export async function checkPermissionGuardAsync(
   if (!actor.hasPermission(requiredPermission)) {
     return NextResponse.json(
       {
-        error: `Forbidden: Account does not have permission '${requiredPermission}' to perform this action.`,
+        error: "You are not allowed to do this. Ask the owner.",
         code: "PERMISSION_DENIED",
       },
       { status: 403 }
@@ -171,7 +171,7 @@ export async function checkAnyPermissionGuardAsync(
   if (unauth) return unauth;
   if (permissions.some((p) => actor.hasPermission(p))) return null;
   return NextResponse.json(
-    { error: "Forbidden: Account does not have permission to perform this action.", code: "PERMISSION_DENIED" },
+    { error: "You are not allowed to do this. Ask the owner.", code: "PERMISSION_DENIED" },
     { status: 403 }
   );
 }
@@ -193,7 +193,7 @@ export async function requireSuperAdminAsync(req: Request): Promise<NextResponse
   if (unauth) return unauth;
   if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Super Admin access required.", code: "PERMISSION_DENIED" },
+      { error: "You are not allowed to do this. Ask the owner.", code: "PERMISSION_DENIED" },
       { status: 403 }
     );
   }
@@ -203,13 +203,13 @@ export async function requireSuperAdminAsync(req: Request): Promise<NextResponse
 function unauthenticatedResponse(actor: RequestActor): NextResponse | null {
   if (actor.isSessionRejected) {
     return NextResponse.json(
-      { error: "Your session has been terminated by the Super Admin.", code: "SESSION_REJECTED" },
+      { error: "The owner signed you out. Please sign in again.", code: "SESSION_REJECTED" },
       { status: 401 }
     );
   }
   if (!actor.isAuthenticated) {
     return NextResponse.json(
-      { error: "Unauthorized: Authentication required. Please log in.", code: "UNAUTHENTICATED" },
+      { error: "You are signed out. Please sign in again.", code: "UNAUTHENTICATED" },
       { status: 401 }
     );
   }

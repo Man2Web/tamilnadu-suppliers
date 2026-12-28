@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Ban, Loader2, Search } from "lucide-react";
 import type { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
+import { formatDate } from "@/components/makebill/shared";
 
 const formatWhen = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—";
@@ -75,7 +76,7 @@ export default function CancelledBillsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="cards cards-tab w-full text-xs text-left">
               <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
@@ -97,20 +98,20 @@ export default function CancelledBillsPage() {
                 )}
                 {filtered.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50/60 align-top">
-                    <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
+                    <td data-label="Bill No." className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
                       <Link href={`/bills/${b.id}`} className="text-indigo-700 hover:underline">
                         {b.billNumber}
                       </Link>
                     </td>
-                    <td className="py-2 px-3">
+                    <td className="card-title py-2 px-3">
                       <div className="font-semibold text-slate-800">{b.customerName}</div>
                       {b.customerPhone && <div className="text-2xs text-slate-500 font-mono">{b.customerPhone}</div>}
                     </td>
-                    <td className="py-2 px-3 font-mono whitespace-nowrap">{b.billDate}</td>
-                    <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
-                    <td className="py-2 px-3 text-slate-800 min-w-[200px]">{b.cancelReason || <span className="text-slate-500">Not recorded</span>}</td>
-                    <td className="py-2 px-3 whitespace-nowrap">{b.cancelledBy || "—"}</td>
-                    <td className="py-2 px-3 whitespace-nowrap">{formatWhen(b.cancelledAt)}</td>
+                    <td data-label="Bill date" className="py-2 px-3 whitespace-nowrap">{formatDate(b.billDate)}</td>
+                    <td data-label="Amount" className="card-side py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
+                    <td data-label="Reason" className="py-2 px-3 text-slate-800 min-w-[200px]">{b.cancelReason || <span className="text-slate-500">Not recorded</span>}</td>
+                    <td data-label="Cancelled by" className="py-2 px-3 whitespace-nowrap">{b.cancelledBy || "—"}</td>
+                    <td data-label="Cancelled on" className="py-2 px-3 whitespace-nowrap">{formatWhen(b.cancelledAt)}</td>
                   </tr>
                 ))}
               </tbody>

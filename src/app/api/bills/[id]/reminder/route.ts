@@ -6,12 +6,13 @@ import { isLiveBill } from "@/lib/books/dashboard";
 import { whatsAppNumber } from "@/lib/books/statement";
 import { REMINDER_ACTION, REMINDER_LABEL, REMINDER_PERMISSIONS } from "@/lib/db/remindersStore";
 import { formatINR } from "@/lib/calculations/financial";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 /**
  * POST /api/bills/[id]/reminder: a payment reminder for this bill was sent on WhatsApp (the screen opens
  * WhatsApp itself). Saved in the bill's history so Money to collect can show "Reminded on".
  */
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withRequestKey(async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await checkAnyPermissionGuardAsync(req, [...REMINDER_PERMISSIONS]);
   if (denied) return denied;
   try {
@@ -44,4 +45,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the reminder.") }, { status: 500 });
   }
-}
+});

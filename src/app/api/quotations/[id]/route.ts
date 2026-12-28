@@ -4,6 +4,7 @@ import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/au
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { phoneDigits } from "@/lib/utils/phone";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 /** Fields only the app sets: the quotation's status, its bill link, and who OK'd or sent it. */
 const SYSTEM_FIELDS = new Set(["status", "convertedBillId", "convertedBillNumber", "convertedAt", "acceptedAt", "acceptedBy", "sentAt"]);
@@ -26,7 +27,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
+export const PUT = withRequestKey(async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -84,11 +85,11 @@ export async function PUT(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});
 
-export async function PATCH(
+export const PATCH = withRequestKey(async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   return PUT(req, context);
-}
+});

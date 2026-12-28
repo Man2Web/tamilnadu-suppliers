@@ -95,7 +95,7 @@ export default function AdminSessionsPage() {
         });
         // Update local session state immediately
         setSessions((prev) =>
-          prev.map((s) => (s.id === session.id ? { ...s, status: "REJECTED", rejectedAt: new Date().toISOString(), rejectedBy: currentUser?.name || "Super Admin" } : s))
+          prev.map((s) => (s.id === session.id ? { ...s, status: "REJECTED", rejectedAt: new Date().toISOString(), rejectedBy: currentUser?.name || "Owner" } : s))
         );
       } else {
         setFeedback({
@@ -141,29 +141,25 @@ export default function AdminSessionsPage() {
     switch (status) {
       case "ACTIVE":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="pill pill-green">
             Active
           </span>
         );
       case "REJECTED":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-            <XCircle className="w-3.5 h-3.5 text-rose-500" />
+          <span className="pill pill-red">
             Signed out by owner
           </span>
         );
       case "SIGNED_OUT":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-            <LogOut className="w-3.5 h-3.5 text-slate-500" />
-            Signed Out
+          <span className="pill pill-gray">
+            Signed out
           </span>
         );
       case "EXPIRED":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-            <Clock className="w-3.5 h-3.5 text-amber-500" />
+          <span className="pill pill-orange">
             Expired
           </span>
         );
@@ -176,19 +172,19 @@ export default function AdminSessionsPage() {
     switch (role) {
       case "SUPER_ADMIN":
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-2xs font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-            Super Admin
+          <span className="pill pill-purple">
+            Owner
           </span>
         );
       case "ADMIN":
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-2xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+          <span className="pill pill-blue">
             Admin
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-2xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span className="pill pill-green">
             Billing
           </span>
         );
@@ -227,8 +223,8 @@ export default function AdminSessionsPage() {
         <div className="max-w-[1600px] mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded text-2xs font-semibold bg-purple-100 text-purple-700 border border-purple-200">
-                Super Admin Only
+              <span className="pill pill-purple">
+                Owner only
               </span>
               <span className="text-xs font-semibold text-slate-500">•</span>
               <span className="text-xs font-medium text-slate-500">Security & Access Audits</span>
@@ -323,7 +319,7 @@ export default function AdminSessionsPage() {
         {/* Sessions Table */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="cards cards-tab w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold text-2xs">
                   <th className="py-3.5 px-4">Employee</th>
@@ -368,7 +364,7 @@ export default function AdminSessionsPage() {
                     return (
                       <tr key={sess.id} className="hover:bg-slate-50/70 transition">
                         {/* Employee Name & Username */}
-                        <td className="py-3.5 px-4">
+                        <td className="card-title py-3.5 px-4">
                           <div className="flex items-center gap-2.5">
                             <div className="w-7 h-7 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center font-semibold text-2xs shrink-0 border border-slate-200">
                               {((sess.userName || sess.username || "US").slice(0, 2)).toUpperCase()}
@@ -388,12 +384,12 @@ export default function AdminSessionsPage() {
                         </td>
 
                         {/* Role */}
-                        <td className="py-3.5 px-4">
+                        <td data-label="Role" className="py-3.5 px-4">
                           {getRoleBadge(sess.role)}
                         </td>
 
                         {/* Login Date & Time */}
-                        <td className="py-3.5 px-4 text-slate-700 font-medium">
+                        <td data-label="Login Timestamp" className="py-3.5 px-4 text-slate-700 font-medium">
                           {formatDateTime(sess.createdAt)}
                           {sess.ipAddress && (
                             <span className="block text-2xs text-slate-500 font-mono mt-0.5">
@@ -403,21 +399,21 @@ export default function AdminSessionsPage() {
                         </td>
 
                         {/* Last Activity */}
-                        <td className="py-3.5 px-4 text-slate-600 font-medium">
+                        <td data-label="Last Activity" className="py-3.5 px-4 text-slate-600 font-medium">
                           {formatDateTime(sess.lastActivityAt || sess.createdAt)}
                         </td>
 
                         {/* Status */}
-                        <td className="py-3.5 px-4">
+                        <td data-label="Status" className="card-side py-3.5 px-4">
                           {getStatusBadge(sess.status)}
                         </td>
 
                         {/* Rejection Details */}
-                        <td className="py-3.5 px-4 text-slate-600">
+                        <td data-label="Signed out by" className="py-3.5 px-4 text-slate-600">
                           {sess.status === "REJECTED" ? (
                             <div>
                               <span className="text-xs font-semibold text-rose-700 block">
-                                By: {sess.rejectedBy || "Super Admin"}
+                                By: {sess.rejectedBy || "Owner"}
                               </span>
                               <span className="text-2xs text-slate-500 block mt-0.5">
                                 {formatDateTime(sess.rejectedAt)}
@@ -429,7 +425,7 @@ export default function AdminSessionsPage() {
                         </td>
 
                         {/* Actions (Rejection-Only: STRICTLY NO APPROVE BUTTON) */}
-                        <td className="py-3.5 px-4 text-right">
+                        <td data-label="Sign out" className="py-3.5 px-4 text-right">
                           {canReject ? (
                             <button
                               onClick={() => handleRejectSession(sess)}
@@ -455,7 +451,7 @@ export default function AdminSessionsPage() {
                             </span>
                           ) : sess.role === "SUPER_ADMIN" ? (
                             <span className="text-xs font-medium text-slate-500">
-                              Super Admin
+                              Owner
                             </span>
                           ) : (
                             <span className="text-slate-500 text-xs">—</span>

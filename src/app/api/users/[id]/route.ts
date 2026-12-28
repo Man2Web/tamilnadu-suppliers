@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(
   req: Request,
@@ -10,11 +11,11 @@ export async function GET(
   const { id } = await params;
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "You are signed out. Please sign in again." }, { status: 401 });
   }
   if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Super Admin access required" },
+      { error: "You are not allowed to do this. Ask the owner." },
       { status: 403 }
     );
   }
@@ -27,20 +28,20 @@ export async function GET(
   return NextResponse.json(user);
 }
 
-export async function PUT(
+export const PUT = withRequestKey(async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "You are signed out. Please sign in again." }, { status: 401 });
   }
   const isSelf = actor.userId === id;
   // Anyone may edit their own profile (My Account); other accounts are Super Admin only (as in updateUser)
   if (!isSelf && actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Only the Super Admin can change other accounts." },
+      { error: "Only the owner can change other accounts." },
       { status: 403 }
     );
   }
@@ -69,7 +70,7 @@ export async function PUT(
         return NextResponse.json({ error: "You cannot lower your own role." }, { status: 400 });
       }
       if (body.password !== undefined && body.password !== null && body.password !== "") {
-        return NextResponse.json({ error: "To change your own password, use Change Password." }, { status: 400 });
+        return NextResponse.json({ error: "To change your own password, use My account, Change password." }, { status: 400 });
       }
     }
 
@@ -78,20 +79,20 @@ export async function PUT(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});
 
-export async function DELETE(
+export const DELETE = withRequestKey(async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "You are signed out. Please sign in again." }, { status: 401 });
   }
   if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Only Super Admin can delete user accounts" },
+      { error: "You are not allowed to do this. Ask the owner." },
       { status: 403 }
     );
   }
@@ -106,20 +107,20 @@ export async function DELETE(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});
 
-export async function PATCH(
+export const PATCH = withRequestKey(async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "You are signed out. Please sign in again." }, { status: 401 });
   }
   if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Only Super Admin can modify account status or reset passwords" },
+      { error: "You are not allowed to do this. Ask the owner." },
       { status: 403 }
     );
   }
@@ -145,4 +146,4 @@ export async function PATCH(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

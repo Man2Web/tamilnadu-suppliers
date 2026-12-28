@@ -2,22 +2,23 @@ import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
-export async function POST(
+export const POST = withRequestKey(async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
     return NextResponse.json(
-      { error: "Unauthorized: Authentication required." },
+      { error: "You are signed out. Please sign in again." },
       { status: 401 }
     );
   }
 
   if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Only Super Admin can reject active sessions." },
+      { error: "You are not allowed to do this. Ask the owner." },
       { status: 403 }
     );
   }
@@ -43,7 +44,7 @@ export async function POST(
     // Safety guard: Super Admin cannot reject their own current active session
     if (session.id === actor.sessionId) {
       return NextResponse.json(
-        { error: "Cannot reject your own active Super Admin session." },
+        { error: "You cannot sign yourself out from here. Use Sign out in the menu." },
         { status: 400 }
       );
     }
@@ -52,7 +53,7 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      message: `Session for ${updatedSession.userName} (${updatedSession.role}) has been terminated.`,
+      message: `${updatedSession.userName} is signed out.`,
       session: updatedSession,
     });
   } catch (err: any) {
@@ -61,4 +62,4 @@ export async function POST(
       { status: 400 }
     );
   }
-}
+});

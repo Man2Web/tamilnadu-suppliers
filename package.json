@@ -8,8 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "setup:admin": "npx tsx scripts/setup-super-admin.ts",
-    "test:qa": "npx tsx tests/orchestrator/runner.ts",
-    "test:security": "npx tsx --test tests/security/*.test.ts"
+    "test:security": "npx tsx --test --test-concurrency=3 tests/security/*.test.ts",
+    "test:unit": "npx tsx --test --test-force-exit --test-concurrency=3 tests/*.test.ts",
+    "test:db": "tests/run-real-db.sh",
+    "test:billing": "tests/billing/run-all.sh",
+    "test:e2e": "playwright test --workers=2",
+    "test": "npm run test:security && npm run test:unit && npm run test:db && npm run test:billing && npm run build && npm run test:e2e"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.0",

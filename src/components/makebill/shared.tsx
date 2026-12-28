@@ -18,12 +18,12 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 function statusTone(status: string): string {
-  if (status === "CANCELLED") return "bg-rose-50 text-rose-700 border-rose-200";
-  if (["CLOSED", "SETTLED", "PAID"].includes(status)) return "bg-emerald-50 text-emerald-700 border-emerald-200";
-  if (["OUT_ON_RENT", "PARTIALLY_RETURNED"].includes(status)) return "bg-amber-50 text-amber-800 border-amber-200";
-  if (["RETURN_INSPECTION", "PENDING_SETTLEMENT"].includes(status)) return "bg-orange-50 text-orange-800 border-orange-200";
-  if (["ISSUED", "ACTIVE"].includes(status)) return "bg-blue-50 text-blue-800 border-blue-200";
-  return "bg-slate-100 text-slate-700 border-slate-200";
+  if (status === "CANCELLED") return "pill-red";
+  if (["CLOSED", "SETTLED", "PAID"].includes(status)) return "pill-green";
+  if (["OUT_ON_RENT", "PARTIALLY_RETURNED"].includes(status)) return "pill-orange";
+  if (["RETURN_INSPECTION", "PENDING_SETTLEMENT"].includes(status)) return "pill-orange";
+  if (["ISSUED", "ACTIVE"].includes(status)) return "pill-blue";
+  return "pill-gray";
 }
 
 export function statusLabel(status?: string | null): string {
@@ -34,7 +34,7 @@ export function statusLabel(status?: string | null): string {
 export function StatusBadge({ status }: { status?: string | null }) {
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full border text-xs font-medium ${statusTone(
+      className={`pill ${statusTone(
         String(status || "")
       )}`}
     >
@@ -56,6 +56,14 @@ export function stageOf(bill: Bill): Stage {
 }
 
 /** "2026-12-09" -> "9 Dec 2026" (no time-zone shift). */
+/** A moment with its time, in India: "28 Dec 2026, 1:05 pm" */
+export function formatDateTime(value?: string | null): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+}
+
 export function formatDate(value?: string | null): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || "");
   if (!m) return value || "—";

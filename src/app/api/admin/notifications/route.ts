@@ -7,14 +7,14 @@ export async function GET(req: Request) {
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
     return NextResponse.json(
-      { error: "Unauthorized: Authentication required." },
+      { error: "You are signed out. Please sign in again." },
       { status: 401 }
     );
   }
 
   if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Super Admin access required." },
+      { error: "You are not allowed to do this. Ask the owner." },
       { status: 403 }
     );
   }
@@ -38,14 +38,14 @@ export async function POST(req: Request) {
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
     return NextResponse.json(
-      { error: "Unauthorized: Authentication required." },
+      { error: "You are signed out. Please sign in again." },
       { status: 401 }
     );
   }
 
   if (actor.role !== "SUPER_ADMIN") {
     return NextResponse.json(
-      { error: "Forbidden: Super Admin access required." },
+      { error: "You are not allowed to do this. Ask the owner." },
       { status: 403 }
     );
   }

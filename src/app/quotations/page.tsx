@@ -1,5 +1,7 @@
 "use client";
 
+import { useLatest } from "@/lib/utils/useLatest";
+import { say } from "@/components/ui/Notice";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
@@ -11,11 +13,13 @@ import {
   Search,
   History,
   Eye,
+  X,
 } from "lucide-react";
 import { Quotation } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { quoteDateSummary } from "@/lib/calculations/quoteDates";
 import { StatusPill, isWaitingForOk } from "@/lib/statusLabels";
+import { formatDate, formatDateTime } from "@/components/makebill/shared";
 
 // Not billed yet: waiting for the customer's OK, or OK'd and waiting for a bill entry
 const OPEN_STATUSES = new Set(["DRAFT", "ISSUED", "SENT", "ACCEPTED", "REQUIRES_REVISION"]);
@@ -26,16 +30,24 @@ const deliveryDay = (q: Quotation) => String(q.deliveryDate || q.rentalStartDate
 
 function DueBadge({ daysAway }: { daysAway: number }) {
   if (daysAway < 0)
-    return <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium">{-daysAway} day{daysAway === -1 ? "" : "s"} late</span>;
+    return <span className="pill pill-red">{-daysAway} day{daysAway === -1 ? "" : "s"} late</span>;
   if (daysAway === 0)
-    return <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium">Today</span>;
+    return <span className="pill pill-orange">Today</span>;
   if (daysAway === 1)
-    return <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-xs font-medium">Tomorrow</span>;
+    return <span className="pill pill-blue">Tomorrow</span>;
   return <span className="text-xs text-slate-500">In {daysAway} days</span>;
 }
 
+// Notes and headings between the items are not items
+const countItems = (q: Quotation) =>
+  q.documentLines?.length
+    ? q.documentLines.filter((l) => l.entryType !== "note").length
+    : (q.items?.length ? q.items : (q.branches || []).flatMap((b) => b.items || [])).length;
+
 export default function QuotationsPage() {
   const [quotations, setQuotations] = useState<Quotation[]>([]);
+  // The choice above the list whose quotations are on the screen; another one = still loading
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   // Opens on the quotations still to be billed (what the old Order list showed)
   const [statusFilter, setStatusFilter] = useState("OPEN");
@@ -45,12 +57,16 @@ export default function QuotationsPage() {
   // History Modal State
   const [historyQuote, setHistoryQuote] = useState<Quotation | null>(null);
 
+  const ask = useLatest();
   const loadQuotations = () => {
+    const isLatest = ask();
     fetch(`/api/quotations?status=${encodeURIComponent(statusFilter === "OPEN" ? "" : statusFilter)}`)
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) setQuotations(data);
-      });
+        if (isLatest() && Array.isArray(data)) setQuotations(data);
+      })
+      .catch(() => {})
+      .finally(() => isLatest() && setLoadedFor(statusFilter));
   };
 
   useEffect(() => {
@@ -70,7 +86,7 @@ export default function QuotationsPage() {
       if (!res.ok) throw new Error(data.error || "Could not mark it as OK'd.");
       loadQuotations();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Could not mark it as OK'd.");
+      say(e instanceof Error ? e.message : "Could not mark it as OK'd.", "problem");
     } finally {
       setConvertingId(null);
     }
@@ -106,7 +122,7 @@ export default function QuotationsPage() {
 
         <Link
           href="/quotations/create"
-          className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors"
+          className="inline-flex shrink-0 items-center gap-2 h-11 px-5 whitespace-nowrap rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors"
         >
           <Plus className="w-5 h-5" strokeWidth={1.75} />
           <span>New quotation</span>
@@ -144,11 +160,10 @@ export default function QuotationsPage() {
       {/* Table */}
       <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="cards cards-tab w-full text-left text-xs">
             <thead>
               <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                 <th className="py-3 px-4">Quotation no.</th>
-                <th className="py-3 px-3">Company</th>
                 <th className="py-3 px-3">Customer</th>
                 <th className="py-3 px-3">Date</th>
                 <th className="py-3 px-3 text-center">Items</th>
@@ -160,48 +175,48 @@ export default function QuotationsPage() {
             <tbody className="divide-y divide-slate-100 bg-white">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-500">
-                    {statusFilter === "OPEN" ? "No quotations waiting. Choose “All quotations” to see old ones." : "No quotations found."}
+                  <td colSpan={7} className="py-8 text-center text-slate-500">
+                    {loadedFor !== statusFilter ? "Loading quotations…" : statusFilter === "OPEN" ? "No quotations waiting. Choose “All quotations” to see old ones." : "No quotations found."}
                   </td>
                 </tr>
               ) : (
                 filtered.map((q) => (
                   <tr key={q.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3 px-4 font-mono font-semibold text-indigo-600 whitespace-nowrap">
+                    <td data-label="Quotation no." className="py-3 px-4 font-mono font-semibold text-indigo-600 whitespace-nowrap">
                       <Link
                         href={`/quotations/${q.id}`}
                         className="hover:underline flex items-center gap-1.5"
                       >
                         <span>{q.quotationNumber}</span>
                         {(q.revisionNumber || 1) > 1 && (
-                          <span className="text-2xs px-1.5 py-0.2 rounded font-semibold bg-amber-100 text-amber-800">
+                          <span className="pill pill-orange">
                             Rev {q.revisionNumber}
                           </span>
                         )}
                       </Link>
                     </td>
-                    <td className="py-3 px-3 text-slate-600 truncate max-w-[150px]">
-                      {q.companySnapshot?.displayName || "Tamilnadu Suppliers"}
+                    <td className="card-title py-3 px-3 font-medium text-slate-900">
+                      {q.customerName}
+                      <div className="text-xs font-normal text-slate-500">{q.companySnapshot?.displayName || "Tamilnadu Suppliers"}</div>
                     </td>
-                    <td className="py-3 px-3 font-medium text-slate-900">{q.customerName}</td>
-                    <td className="py-3 px-3 text-slate-500 font-mono text-xs">
-                      {quoteDateSummary(q).text}
+                    <td data-label="Date" className="py-3 px-3 text-slate-700">
+                      {quoteDateSummary(q).text.replace(/\d{4}-\d{2}-\d{2}/g, (d) => formatDate(d))}
                       {statusFilter === "OPEN" && deliveryDay(q) && (
-                        <div className="mt-1 font-sans">
+                        <div className="mt-1">
                           <DueBadge daysAway={daysBetween(today, deliveryDay(q))} />
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-center font-mono font-semibold text-blue-600">
-                      {(q.items || (q.branches || []).flatMap((b) => b.items) || []).length}
+                    <td data-label="Items" className="py-3 px-3 text-center font-mono font-semibold text-blue-600">
+                      {countItems(q)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900">
+                    <td data-label="Total" className="card-side py-3 px-3 text-right font-mono font-semibold text-slate-900">
                       {formatINR(q.grandTotal)}
                     </td>
-                    <td className="py-3 px-3 text-center">
+                    <td data-label="Status" className="py-3 px-3 text-center">
                       <StatusPill status={q.status} kind="ORDER" />
                     </td>
-                    <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                    <td className="card-actions py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                       {/* View / Edit Action */}
                       <Link
                         href={`/quotations/${q.id}`}
@@ -295,9 +310,10 @@ export default function QuotationsPage() {
               </div>
               <button
                 onClick={() => setHistoryQuote(null)}
-                className="text-slate-500 hover:text-slate-600 text-sm font-semibold"
+                className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                              aria-label="Close"
               >
-                ✕
+                <X className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
 
@@ -309,7 +325,7 @@ export default function QuotationsPage() {
                       Revision #{rev.revisionNumber}
                     </span>
                     <span className="text-slate-500 text-xs font-mono">
-                      Archived: {new Date(rev.createdAt).toLocaleString()}
+                      Saved on {formatDateTime(rev.createdAt)}
                     </span>
                   </div>
 

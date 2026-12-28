@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
 
     if (!actor.isAuthenticated || !actor.userId) {
       return NextResponse.json(
-        { error: "Unauthorized: You must be logged in to change your password." },
+        { error: "You are signed out. Please sign in again." },
         { status: 401 }
       );
     }

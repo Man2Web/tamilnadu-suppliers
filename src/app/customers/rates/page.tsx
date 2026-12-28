@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate } from "@/components/makebill/shared";
 import React, { useEffect, useMemo, useState } from "react";
 import { BadgeIndianRupee, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -327,7 +328,7 @@ export default function CustomerRatesPage() {
       </div>
 
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
-        <table className="w-full text-left text-xs">
+        <table className="cards w-full text-left text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Customer</th>
@@ -360,23 +361,23 @@ export default function CustomerRatesPage() {
                 const diff = Number(r.rate) - std;
                 return (
                   <tr key={r.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-3 font-semibold text-slate-900">{r.customerName}</td>
+                    <td data-label="Customer" className="py-3 px-3 font-semibold text-slate-900">{r.customerName}</td>
                     {/* The item's name and size as they are now (the saved name may be from before a rename) */}
-                    <td className="py-3 px-3 text-slate-700">{product ? productLabel(product) : r.productName}</td>
-                    <td className="py-3 px-3 text-right text-slate-500">
+                    <td className="card-title py-3 px-3 text-slate-700">{product ? productLabel(product) : r.productName}</td>
+                    <td data-label="Standard rate" className="py-3 px-3 text-right text-slate-500">
                       {product ? `${formatINR(std)} ${UNIT_LABEL[product.rentalRateUnit] || ""}` : "—"}
                     </td>
-                    <td className="py-3 px-3 text-right font-semibold text-slate-900">{formatINR(r.rate)}</td>
-                    <td className={`py-3 px-3 text-right font-semibold ${!product ? "text-slate-500" : diff < 0 ? "text-emerald-700" : diff > 0 ? "text-amber-700" : "text-slate-500"}`}>
+                    <td data-label="Special rate" className="card-side py-3 px-3 text-right font-semibold text-slate-900">{formatINR(r.rate)}</td>
+                    <td data-label="Difference" className={`py-3 px-3 text-right font-semibold ${!product ? "text-slate-500" : diff < 0 ? "text-emerald-700" : diff > 0 ? "text-amber-700" : "text-slate-500"}`}>
                       {!product ? "—" : diff === 0 ? "Same" : `${diff < 0 ? "−" : "+"}${formatINR(Math.abs(diff))}`}
                     </td>
-                    <td className="py-3 px-3 text-slate-600">{r.notes || "—"}</td>
-                    <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
-                      {new Date(r.updatedAt).toLocaleDateString("en-IN")}
+                    <td data-label="Note" className="py-3 px-3 text-slate-600">{r.notes || "—"}</td>
+                    <td data-label="Updated" className="py-3 px-3 text-slate-500">
+                      <span className="whitespace-nowrap">{formatDate(r.updatedAt)}</span>
                       {r.createdBy ? ` · ${r.createdBy}` : ""}
                     </td>
                     {canManage && (
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <td className="card-actions py-3 px-3 text-right whitespace-nowrap">
                         <button onClick={() => openEdit(r)} className="text-blue-600 hover:text-blue-800 mr-3" aria-label={`Change rate of ${r.productName} for ${r.customerName}`}>
                           <Pencil className="w-4 h-4" />
                         </button>

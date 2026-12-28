@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
         {
           authenticated: false,
           isSessionRejected: true,
-          error: "Your session has been terminated by the Super Admin.",
+          error: "The owner signed you out. Please sign in again.",
           code: "SESSION_REJECTED",
         },
         { status: 401 }

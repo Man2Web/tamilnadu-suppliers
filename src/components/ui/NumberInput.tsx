@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange" | "step" | "min"> & {
   value: number | string | null | undefined;
@@ -29,6 +30,7 @@ export default function NumberInput({ value, onChange, step, min, className, onF
   const allowNegative = min !== undefined && Number(min) < 0;
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState("");
+  const justFocused = useRef(false);
 
   const plain = value === null || value === undefined || value === "" ? "" : String(value);
 
@@ -51,12 +53,25 @@ export default function NumberInput({ value, onChange, step, min, className, onF
       className={className}
       value={focused ? draft : formatNumberDisplay(plain, plain === "" ? 0 : decimals)}
       onFocus={(e) => {
-        setDraft(plain);
-        setFocused(true);
-        onFocus?.(e);
-        // select the number so typing replaces it, as with the old number input
+        // Put the plain number in and select it before anything can be typed, so typing always replaces it.
+        // (Done later, fast typing would join on: 992 and then 500 became 992500.)
+        flushSync(() => {
+          setDraft(plain);
+          setFocused(true);
+        });
         const el = e.currentTarget;
-        requestAnimationFrame(() => el.select());
+        el.select();
+        justFocused.current = true;
+        onFocus?.(e);
+        // Some phones move the cursor after the tap; select again, but never pull the cursor back from another box
+        requestAnimationFrame(() => {
+          if (document.activeElement === el && el.value === plain) el.select();
+        });
+      }}
+      onMouseUp={(e) => {
+        // Safari drops the selection when the finger or mouse goes up after the first tap
+        if (justFocused.current) e.preventDefault();
+        justFocused.current = false;
       }}
       onBlur={(e) => {
         setFocused(false);

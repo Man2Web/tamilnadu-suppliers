@@ -6,6 +6,7 @@ import { CheckCircle2, Download, Loader2, Printer, Search } from "lucide-react";
 import type { Bill } from "@/lib/types";
 import type { FinancialYear } from "@/lib/types/modules";
 import { formatINR } from "@/lib/calculations/financial";
+import { formatDate } from "@/components/makebill/shared";
 
 const FINISHED = ["CLOSED", "SETTLED", "PAID"];
 // Every finished bill is just "Finished" (the money column shows what is still unpaid, if anything)
@@ -158,7 +159,7 @@ export default function FinishedBillsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="cards cards-tab w-full text-xs text-left">
               <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
@@ -182,28 +183,28 @@ export default function FinishedBillsPage() {
                 )}
                 {filtered.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50/60">
-                    <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
+                    <td data-label="Bill No." className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
                       <Link href={`/bills/${b.id}`} className="text-indigo-700 hover:underline">
                         {b.billNumber}
                       </Link>
                     </td>
-                    <td className="py-2 px-3">
+                    <td className="card-title py-2 px-3">
                       <div className="font-semibold text-slate-800">{b.customerName}</div>
                       {b.customerPhone && <div className="text-2xs text-slate-500 font-mono">{b.customerPhone}</div>}
                     </td>
-                    <td className="py-2 px-3 font-mono whitespace-nowrap">{b.billDate}</td>
-                    <td className="py-2 px-3 font-mono whitespace-nowrap">{b.actualReturnDate || "—"}</td>
-                    <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
-                    <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0) + Number(b.advancePaid || 0))}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${Number(b.balanceDue || 0) > 0 ? "text-rose-700 font-semibold" : ""}`}>
+                    <td data-label="Bill date" className="py-2 px-3 whitespace-nowrap">{formatDate(b.billDate)}</td>
+                    <td data-label="Returned on" className="py-2 px-3 whitespace-nowrap">{formatDate(b.actualReturnDate)}</td>
+                    <td data-label="Grand total" className="card-side py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
+                    <td data-label="Collected" className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0) + Number(b.advancePaid || 0))}</td>
+                    <td data-label="Balance" className={`py-2 px-3 text-right font-mono ${Number(b.balanceDue || 0) > 0 ? "text-rose-700 font-semibold" : ""}`}>
                       {formatINR(Number(b.balanceDue || 0))}
                     </td>
-                    <td className="py-2 px-3">
-                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                    <td data-label="Status" className="py-2 px-3">
+                      <span className="pill pill-green">
                         {STATUS_LABEL[String(b.status)] || b.status}
                       </span>
                     </td>
-                    <td className="py-2 px-3 text-right">
+                    <td className="card-actions py-2 px-3 text-right">
                       <a
                         href={`/api/documents/bill/${b.id}/pdf`}
                         target="_blank"

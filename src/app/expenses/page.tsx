@@ -24,13 +24,14 @@ import {
   secondaryBtn,
   todayInIndia,
 } from "@/components/books/ui";
+import DownloadExcel from "@/components/ui/DownloadExcel";
+import { usePeriod } from "@/components/books/Period";
 
 // ============================================================================
 // Expenses (Zoho Books style): every rupee the shop spends that is not a
 // purchase of stock - salary, diesel, rent, electricity, repairs, tea.
 // ============================================================================
 
-type Period = "this-month" | "last-month" | "this-year" | "all";
 
 interface FormState {
   id: string | null;
@@ -65,24 +66,6 @@ const blankForm = (companyId = ""): FormState => ({
   companyId,
 });
 
-function periodRange(period: Period, today: string): [string, string] | null {
-  const y = Number(today.slice(0, 4));
-  const m = Number(today.slice(5, 7));
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const lastDay = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
-  if (period === "this-month") return [`${y}-${pad(m)}-01`, `${y}-${pad(m)}-${lastDay(y, m)}`];
-  if (period === "last-month") {
-    const py = m === 1 ? y - 1 : y;
-    const pm = m === 1 ? 12 : m - 1;
-    return [`${py}-${pad(pm)}-01`, `${py}-${pad(pm)}-${lastDay(py, pm)}`];
-  }
-  if (period === "this-year") {
-    const start = m >= 4 ? y : y - 1;
-    return [`${start}-04-01`, `${start + 1}-03-31`];
-  }
-  return null;
-}
-
 function ExpensesScreen() {
   const router = useRouter();
   const params = useSearchParams();
@@ -93,7 +76,7 @@ function ExpensesScreen() {
   const [owed, setOwed] = useState<VendorBalance[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [period, setPeriod] = useState<Period>("this-month");
+  const dates = usePeriod("month", ["month", "last-month", "year", "last-year", "all", "custom"]);
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<FormState | null>(null);
@@ -149,10 +132,9 @@ function ExpensesScreen() {
   const today = todayInIndia();
   const shown = useMemo(() => {
     if (!expenses) return [];
-    const range = periodRange(period, today);
     const q = search.trim().toLowerCase();
     return expenses.filter((e) => {
-      if (range && (e.expenseDate < range[0] || e.expenseDate > range[1])) return false;
+      if (!dates.covers(e.expenseDate)) return false;
       if (category && e.category !== category) return false;
       if (q) {
         const hay = `${e.expenseNumber} ${e.paidTo || ""} ${e.reference || ""} ${e.notes || ""} ${expenseCategoryLabel(e.category)}`.toLowerCase();
@@ -160,7 +142,8 @@ function ExpensesScreen() {
       }
       return true;
     });
-  }, [expenses, period, category, search, today]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expenses, dates.range, category, search]);
   const total = shown.reduce((s, e) => s + e.amount, 0);
 
   const openNew = () => {
@@ -235,8 +218,7 @@ function ExpensesScreen() {
       setNotice(form.id ? `${data.expenseNumber} saved` : `${data.expenseNumber} added: ${rupees(data.amount)} for ${expenseCategoryLabel(data.category)}`);
       if (!form.id && data.expenseDate) {
         // Make sure the new expense is visible in the list.
-        const range = periodRange(period, today);
-        if (range && (data.expenseDate < range[0] || data.expenseDate > range[1])) setPeriod("all");
+        if (!dates.covers(data.expenseDate)) dates.setPeriod("all");
       }
       close();
       await load();
@@ -272,23 +254,45 @@ function ExpensesScreen() {
           <h1 className="text-2xl font-semibold text-slate-900">Expenses</h1>
           <p className="mt-1 text-base text-slate-500">Money spent on running the business: salary, diesel, rent, repairs and more</p>
         </div>
-        <button type="button" onClick={openNew} className={primaryBtn}>
-          <Plus className="w-4 h-4" strokeWidth={2} />
-          New expense
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <DownloadExcel
+            file={`Expenses ${dates.label}`}
+            disabled={!shown.length}
+            className={secondaryBtn}
+            sheets={() => [
+              {
+                name: "Expenses",
+                about: [dates.label, category ? expenseCategoryLabel(category) : ""],
+                rows: shown,
+                columns: [
+                  { label: "Expense no.", value: (e: Expense) => e.expenseNumber },
+                  { label: "Date", type: "date", value: (e: Expense) => e.expenseDate },
+                  { label: "Spent on", width: 26, value: (e: Expense) => expenseCategoryLabel(e.category) },
+                  { label: "Paid to", width: 26, value: (e: Expense) => e.paidTo },
+                  { label: "Paid by", width: 14, value: (e: Expense) => paidThroughLabel(e.paidThrough) },
+                  { label: "Bill no.", value: (e: Expense) => e.reference },
+                  { label: "Vendor GSTIN", value: (e: Expense) => e.vendorGstin },
+                  { label: "Company", width: 26, value: (e: Expense) => companyName.get(recordCompanyId(e.companyId, mainId) || "") },
+                  { label: "GST in it", type: "money", value: (e: Expense) => e.gstAmount || null },
+                  { label: "Amount", type: "money", value: (e: Expense) => e.amount },
+                  { label: "Note", width: 30, value: (e: Expense) => e.notes },
+                ],
+              },
+            ]}
+          />
+          <button type="button" onClick={openNew} className={primaryBtn}>
+            <Plus className="w-4 h-4" strokeWidth={2} />
+            New expense
+          </button>
+        </div>
       </header>
 
       {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-base text-emerald-800">{notice}</div>}
       {loadError && <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-base text-rose-800">{loadError}</div>}
 
       <div className="flex flex-wrap items-center gap-3">
-        <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value as Period)} className={`${fieldCls} w-auto h-10 text-sm`}>
-          <option value="this-month">This month</option>
-          <option value="last-month">Last month</option>
-          <option value="this-year">This financial year</option>
-          <option value="all">All dates</option>
-        </select>
-        <select aria-label="Spent on" value={category} onChange={(e) => setCategory(e.target.value)} className={`${fieldCls} w-auto h-10 text-sm`}>
+        {dates.picker}
+        <select aria-label="Spent on" value={category} onChange={(e) => setCategory(e.target.value)} className={`${fieldCls} sm:w-auto! h-10 text-sm`}>
           <option value="">Everything</option>
           {EXPENSE_CATEGORIES.map((c) => (
             <option key={c.key} value={c.key}>
@@ -320,7 +324,7 @@ function ExpensesScreen() {
             )}
           </div>
         ) : (
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="cards w-full min-w-[760px] text-sm">
             <thead>
               <tr className="text-left text-slate-500 border-b border-slate-200">
                 <th className="py-3 px-4 font-medium">Date</th>
@@ -339,21 +343,21 @@ function ExpensesScreen() {
                   onClick={() => openEdit(e)}
                   className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50 cursor-pointer"
                 >
-                  <td className="py-3 px-4 whitespace-nowrap">
+                  <td data-label="Date" className="py-3 px-4 whitespace-nowrap">
                     <button type="button" onClick={() => openEdit(e)} className="text-left text-slate-900 hover:underline focus:outline-none focus:underline">
                       {dateLabel(e.expenseDate)}
                     </button>
                     <span className="block text-xs text-slate-500">{e.expenseNumber}</span>
                   </td>
-                  <td className="py-3 px-4 text-slate-900">
+                  <td className="card-title py-3 px-4 text-slate-900">
                     {expenseCategoryLabel(e.category)}
                     {e.notes && <span className="block text-xs text-slate-500 truncate max-w-64">{e.notes}</span>}
                   </td>
-                  <td className="py-3 px-4 text-slate-700">{e.paidTo || "—"}</td>
-                  <td className="py-3 px-4 text-slate-700">{paidThroughLabel(e.paidThrough)}</td>
-                  <td className="py-3 px-4 text-slate-700">{e.reference || "—"}</td>
-                  {showCompanyColumn && <td className="py-3 px-4 text-slate-700">{companyName.get(recordCompanyId(e.companyId, mainId) || "") || "—"}</td>}
-                  <td className="py-3 px-4 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                  <td data-label="Paid to" className="py-3 px-4 text-slate-700">{e.paidTo || "—"}</td>
+                  <td data-label="Paid by" className="py-3 px-4 text-slate-700">{paidThroughLabel(e.paidThrough)}</td>
+                  <td data-label="Bill no." className="py-3 px-4 text-slate-700">{e.reference || "—"}</td>
+                  {showCompanyColumn && <td data-label="Company" className="py-3 px-4 text-slate-700">{companyName.get(recordCompanyId(e.companyId, mainId) || "") || "—"}</td>}
+                  <td data-label="Amount" className="card-side py-3 px-4 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                     {rupees(e.amount)}
                     {e.gstAmount > 0 && <span className="block text-xs font-normal text-slate-500">GST {rupees(e.gstAmount)}</span>}
                   </td>

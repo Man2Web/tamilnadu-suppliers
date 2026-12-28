@@ -4,6 +4,7 @@ import { getActorFromRequestAsync, checkPermissionGuardAsync, checkAnyPermission
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { phoneDigits } from "@/lib/utils/phone";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.quotationRead]);
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
     return NextResponse.json(
-      { error: "Unauthorized: Authentication required.", code: actor.isSessionRejected ? "SESSION_REJECTED" : "UNAUTHENTICATED" },
+      { error: "You are signed out. Please sign in again.", code: actor.isSessionRejected ? "SESSION_REJECTED" : "UNAUTHENTICATED" },
       { status: 401 }
     );
   }
@@ -32,14 +33,14 @@ export async function GET(req: Request) {
   return NextResponse.json(quotations);
 }
 
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await checkPermissionGuardAsync(req, "quotations:create");
   if (denied) return denied;
   try {
     const actor = await getActorFromRequestAsync(req);
     if (!actor.isAuthenticated) {
       return NextResponse.json(
-        { error: "Unauthorized: Authentication required.", code: actor.isSessionRejected ? "SESSION_REJECTED" : "UNAUTHENTICATED" },
+        { error: "You are signed out. Please sign in again.", code: actor.isSessionRejected ? "SESSION_REJECTED" : "UNAUTHENTICATED" },
         { status: 401 }
       );
     }
@@ -61,4 +62,4 @@ export async function POST(req: Request) {
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

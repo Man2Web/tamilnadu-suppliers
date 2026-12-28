@@ -1,5 +1,7 @@
 "use client";
 
+import { useLatest } from "@/lib/utils/useLatest";
+import { say } from "@/components/ui/Notice";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Package, Search, Filter, Plus, Edit2, X, Tags, Lock } from "lucide-react";
@@ -32,11 +34,12 @@ const inputCls =
   "w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500";
 
 export default function ProductsPage() {
-  const { isSuperAdmin, hasPermission, fetchWithAuth } = useAuth();
+  const { isSuperAdmin, hasPermission, fetchWithAuth, loading: authLoading } = useAuth();
   const canEdit = isSuperAdmin || hasPermission("products:edit");
   const canCreate = isSuperAdmin || hasPermission("products:create");
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
@@ -59,13 +62,17 @@ export default function ProductsPage() {
   const [renameTo, setRenameTo] = useState("");
   const [categoryMessage, setCategoryMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const ask = useLatest();
   const loadData = useCallback(() => {
+    const isLatest = ask();
     fetch(`/api/products?all=1&q=${encodeURIComponent(search)}&category=${encodeURIComponent(selectedCategory)}`)
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) setProducts(data);
-      });
-  }, [search, selectedCategory]);
+        if (isLatest() && Array.isArray(data)) setProducts(data);
+      })
+      .catch(() => {})
+      .finally(() => setLoaded(true));
+  }, [ask, search, selectedCategory]);
 
   const loadCategories = useCallback(() => {
     fetch("/api/categories")
@@ -94,7 +101,7 @@ export default function ProductsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formData.totalOwnedQuantity > MAX_STOCK_QUANTITY) {
-      alert(MAX_STOCK_QUANTITY_MESSAGE);
+      say(MAX_STOCK_QUANTITY_MESSAGE, "problem");
       return;
     }
     setSaving(true);
@@ -105,17 +112,17 @@ export default function ProductsPage() {
         body: JSON.stringify(formData),
       });
       if (res.ok) {
-        alert("Item added.");
+        say("Item added.");
         setShowAddModal(false);
         setFormData(EMPTY_FORM);
         loadData();
         loadCategories();
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(err.error || "Could not add the item.");
+        say(err.error || "Could not add the item.", "problem");
       }
     } catch (e: any) {
-      alert(e.message);
+      say(e.message, "problem");
     } finally {
       setSaving(false);
     }
@@ -142,16 +149,16 @@ export default function ProductsPage() {
         }),
       });
       if (res.ok) {
-        alert("Item saved.");
+        say("Item saved.");
         setEditingProduct(null);
         loadData();
         loadCategories();
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(err.error || "Could not save the item.");
+        say(err.error || "Could not save the item.", "problem");
       }
     } catch (e: any) {
-      alert(e.message);
+      say(e.message, "problem");
     } finally {
       setSaving(false);
     }
@@ -179,6 +186,7 @@ export default function ProductsPage() {
   };
 
   // Permission Guard: products:view required to view the item list
+  if (authLoading) return <div className="py-16 text-center text-base text-slate-500">Loading items…</div>;
   if (!isSuperAdmin && !hasPermission("products:view") && !hasPermission("inventory:availability")) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4">
@@ -328,7 +336,7 @@ export default function ProductsPage() {
       <div className="bg-white rounded-xl overflow-hidden border border-slate-200 shadow-sm">
         {/* Long list: from tablets up it scrolls in its own box, so the column names stay in view */}
         <div className="overflow-auto md:max-h-[75dvh]">
-          <table className="w-full text-left text-xs">
+          <table className="cards cards-grid w-full text-left text-xs">
             <thead className="[&_th]:bg-slate-50 md:[&_th]:sticky md:[&_th]:top-0 md:[&_th]:z-[2]">
               <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                 <th className="py-3 px-3 sm:px-4">Item</th>
@@ -347,13 +355,13 @@ export default function ProductsPage() {
               {products.length === 0 ? (
                 <tr>
                   <td colSpan={COLUMNS} className="py-8 text-center text-slate-500">
-                    No items found.{canCreate ? ' Click "Add item".' : ""}
+                    {!loaded ? "Loading items…" : `No items found.${canCreate ? " Press Add item." : ""}`}
                   </td>
                 </tr>
               ) : (
                 products.map((p) => (
                   <tr key={p.id} className={p.isActive === false ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50 transition"}>
-                    <td className="py-2.5 px-3 sm:px-4 max-sm:text-sm font-medium text-slate-900">
+                    <td className="card-title py-2.5 px-3 sm:px-4 max-sm:text-sm font-medium text-slate-900">
                       <div>
                         {p.name}
                         {p.isActive === false && (
@@ -365,27 +373,27 @@ export default function ProductsPage() {
                       </div>
                       {p.alias && <div className="text-2xs text-slate-500">Short name: {p.alias}</div>}
                     </td>
-                    <td className="py-2.5 px-3 hidden sm:table-cell">
-                      <span className="text-2xs bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium">
+                    <td data-label="Category" className="py-2.5 px-3 hidden sm:table-cell">
+                      <span className="pill pill-gray">
                         {p.categoryName || DEFAULT_CATEGORY}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-600 hidden sm:table-cell">
+                    <td data-label="Size / Unit" className="py-2.5 px-3 text-slate-600 hidden sm:table-cell">
                       {p.sizeSpec || "-"} <span className="text-2xs text-slate-500">({p.unit || "Nos"})</span>
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600 hidden sm:table-cell">
+                    <td data-label="Rent per day" className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600 hidden sm:table-cell">
                       {p.defaultRentalRate > 0 ? (
                         formatINR(p.defaultRentalRate)
                       ) : (
                         <span className="text-slate-500 text-2xs">No rate</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-2 sm:px-3 text-center font-mono font-semibold text-slate-900">{p.totalOwnedQuantity}</td>
-                    <td className="py-2.5 px-2 sm:px-3 text-center font-mono font-semibold text-emerald-600">{p.availableQuantity}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-amber-600 hidden sm:table-cell">{p.rentedQuantity}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600 hidden sm:table-cell">{p.damagedQuantity}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-600 hidden sm:table-cell">{p.missingQuantity || 0}</td>
-                    <td className="py-2.5 px-4 text-right max-md:sticky max-md:right-0 max-md:bg-white">
+                    <td data-label="Owned" className="py-2.5 px-2 sm:px-3 text-center font-mono font-semibold text-slate-900">{p.totalOwnedQuantity}</td>
+                    <td data-label="In godown" className="py-2.5 px-2 sm:px-3 text-center font-mono font-semibold text-emerald-600">{p.availableQuantity}</td>
+                    <td data-label="On rent" className="py-2.5 px-3 text-center font-mono font-semibold text-amber-600 hidden sm:table-cell">{p.rentedQuantity}</td>
+                    <td data-label="Damaged" className="py-2.5 px-3 text-center font-mono font-semibold text-rose-600 hidden sm:table-cell">{p.damagedQuantity}</td>
+                    <td data-label="Missing" className="py-2.5 px-3 text-center font-mono font-semibold text-slate-600 hidden sm:table-cell">{p.missingQuantity || 0}</td>
+                    <td className="card-actions py-2.5 px-4 text-right max-md:sticky max-md:right-0 max-md:bg-white">
                       {canEdit && (
                         <button
                           onClick={() => setEditingProduct({ ...p })}

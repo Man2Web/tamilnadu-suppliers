@@ -18,6 +18,13 @@ const COMPANY_ID = `${FIXTURE_PREFIX}comp-1`;
 const CUSTOMER_ID = "0663cf3d-5400-4000-8000-000000000001";
 const USER_ID = "0663cf3d-5400-4000-8000-000000000002";
 
+// Bill numbers carry the financial year of the bill date: TNS-B54-2026-27/0001
+const billNo = (prefix: string, n: number) => {
+  const [y, m] = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).split("-").map(Number);
+  const from = m >= 4 ? y : y - 1;
+  return `${prefix}${from}-${String(from + 1).slice(2)}/${String(n).padStart(4, "0")}`;
+};
+
 describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testDb.isConfigured ? testDb.skipReason : false }, () => {
   let appPool: Pool;
   let testStore: SupabaseStore;
@@ -165,14 +172,14 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     const created = await testStore.createBill(billData);
 
     assert.ok(created.id, "Bill ID must exist");
-    assert.equal(created.billNumber, "TNS-B54-0100", "Must assign first available invoice number");
+    assert.equal(created.billNumber, billNo("TNS-B54-", 1), "Must assign first available invoice number");
     assert.equal(created.advancePaid, 500, "Advance paid must match");
     assert.equal(created.paymentStatus, "PARTIALLY_PAID", "Status must be partially paid");
 
     // Verify database state directly
     const billRes = await appPool.query(`SELECT * FROM public.bills WHERE id = $1`, [created.id]);
     assert.equal(billRes.rows.length, 1, "Bill header must exist in DB");
-    assert.equal(billRes.rows[0].bill_number, "TNS-B54-0100");
+    assert.equal(billRes.rows[0].bill_number, billNo("TNS-B54-", 1));
     assert.equal(Number(billRes.rows[0].advance_paid), 500);
 
     const branchesRes = await appPool.query(`SELECT * FROM public.bill_branches WHERE bill_id = $1`, [created.id]);
@@ -190,15 +197,15 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     const auditRes = await appPool.query(`SELECT * FROM public.audit_logs WHERE entity_id = $1`, [created.id]);
     assert.ok(auditRes.rows.length >= 1, "Audit record must be persisted");
 
-    const compRes = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
-    assert.equal(compRes.rows[0].next_invoice_no, 101, "Company next_invoice_no must be incremented to 101");
+    const compRes = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
+    assert.equal(compRes.rows[0].next_invoice_no, 2, "The next bill number must be 2");
   });
 
   // --------------------------------------------------------------------------
   // Test 2: Failure during bill-item insertion rolls back everything
   // --------------------------------------------------------------------------
   it("2. rolls back bill header, branches, and company sequence when bill-item insertion fails check constraint", async () => {
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedSeq = compBefore.rows[0].next_invoice_no;
 
     const failingData = {
@@ -242,7 +249,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     // Verify NO bill was committed
     const billsRes = await appPool.query(
       `SELECT count(*) FROM public.bills WHERE company_id = $1 AND customer_name = $2 AND bill_number = $3`,
-      [COMPANY_ID, "Batch 5.4 Customer Pvt Ltd", `TNS-B54-0${expectedSeq}`]
+      [COMPANY_ID, "Batch 5.4 Customer Pvt Ltd", billNo("TNS-B54-", expectedSeq)]
     );
     assert.equal(Number(billsRes.rows[0].count), 0, "Bill header must be rolled back");
 
@@ -253,7 +260,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     assert.equal(Number(itemsRes.rows[0].count), 0, "Valid product line must be rolled back");
 
     // Verify company sequence is rolled back
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, expectedSeq, "Company next_invoice_no must be preserved via rollback");
   });
 
@@ -261,7 +268,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
   // Test 3: Failure during branch allocation rolls back the operation
   // --------------------------------------------------------------------------
   it("3. rolls back bill creation when branch insertion fails foreign key constraint", async () => {
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedSeq = compBefore.rows[0].next_invoice_no;
 
     const failingBranchData = {
@@ -301,12 +308,12 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     // Verify NO bill was committed
     const billsRes = await appPool.query(
       `SELECT count(*) FROM public.bills WHERE company_id = $1 AND bill_number = $2`,
-      [COMPANY_ID, `TNS-B54-0${expectedSeq}`]
+      [COMPANY_ID, billNo("TNS-B54-", expectedSeq)]
     );
     assert.equal(Number(billsRes.rows[0].count), 0, "Bill header must be rolled back on branch failure");
 
     // Verify company sequence is rolled back
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, expectedSeq, "Sequence must be restored on rollback");
   });
 
@@ -314,7 +321,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
   // Test 4: Failure during advance-payment insertion rolls back the operation
   // --------------------------------------------------------------------------
   it("4. rolls back bill creation when advance payment insertion fails unique constraint", async () => {
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedSeq = compBefore.rows[0].next_invoice_no;
 
     const failingPaymentData = {
@@ -353,7 +360,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     // Verify NO bill was committed
     const billsRes = await appPool.query(
       `SELECT count(*) FROM public.bills WHERE company_id = $1 AND bill_number = $2`,
-      [COMPANY_ID, `TNS-B54-0${expectedSeq}`]
+      [COMPANY_ID, billNo("TNS-B54-", expectedSeq)]
     );
     assert.equal(Number(billsRes.rows[0].count), 0, "Bill header must be rolled back on payment failure");
 
@@ -364,7 +371,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     assert.equal(Number(payRes.rows[0].count), 0, "Invalid payment must not exist");
 
     // Verify company sequence is rolled back
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, expectedSeq, "Sequence must be restored on rollback");
   });
 
@@ -372,7 +379,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
   // Test 5: Failure during balance update rolls back the operation
   // --------------------------------------------------------------------------
   it("5. rolls back bill creation and payment when balance update fails", async () => {
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedSeq = compBefore.rows[0].next_invoice_no;
 
     // Use a store proxy where updateBill deliberately throws
@@ -415,13 +422,13 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     // Verify neither bill nor payment exists in DB
     const billsRes = await appPool.query(
       `SELECT count(*) FROM public.bills WHERE company_id = $1 AND bill_number = $2`,
-      [COMPANY_ID, `TNS-B54-0${expectedSeq}`]
+      [COMPANY_ID, billNo("TNS-B54-", expectedSeq)]
     );
     assert.equal(Number(billsRes.rows[0].count), 0, "Bill header must be rolled back on balance update failure");
 
     const payRes = await appPool.query(
       `SELECT count(*) FROM public.payments WHERE reference_number LIKE $1`,
-      [`%TNS-B54-0${expectedSeq}%`]
+      [`%${billNo("TNS-B54-", expectedSeq)}%`]
     );
     assert.equal(Number(payRes.rows[0].count), 0, "Advance payment must be rolled back when balance update fails");
   });
@@ -430,7 +437,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
   // Test 6: Failure in a required audit write rolls back the operation
   // --------------------------------------------------------------------------
   it("6. rolls back bill creation when direct bill audit log fails foreign key constraint", async () => {
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedSeq = compBefore.rows[0].next_invoice_no;
 
     const failingAuditData = {
@@ -466,12 +473,12 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     // Verify NO bill was committed
     const billsRes = await appPool.query(
       `SELECT count(*) FROM public.bills WHERE company_id = $1 AND bill_number = $2`,
-      [COMPANY_ID, `TNS-B54-0${expectedSeq}`]
+      [COMPANY_ID, billNo("TNS-B54-", expectedSeq)]
     );
     assert.equal(Number(billsRes.rows[0].count), 0, "Bill header must be rolled back on audit failure");
 
     // Verify sequence is restored
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, expectedSeq, "Sequence must be restored on rollback");
   });
 
@@ -479,7 +486,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
   // Test 7: Concurrent bill creation does not produce duplicate document numbers
   // --------------------------------------------------------------------------
   it("7. allocates distinct sequential document numbers under concurrent bill creation", async () => {
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const startSeq = compBefore.rows[0].next_invoice_no;
 
     const CONCURRENT_COUNT = 5;
@@ -512,9 +519,9 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     const uniqueNumbers = new Set(billNumbers);
     assert.equal(uniqueNumbers.size, CONCURRENT_COUNT, "All generated bill numbers must be unique under concurrency");
 
-    // Verify sequential assignment
+    // Verify sequential assignment, one after the other with none left out
     for (let i = 0; i < CONCURRENT_COUNT; i++) {
-      const expectedNum = `TNS-B54-${String(startSeq + i).padStart(4, "0")}`;
+      const expectedNum = billNo("TNS-B54-", startSeq + i);
       assert.ok(
         billNumbers.includes(expectedNum),
         `Bill numbers must contain ${expectedNum}. Generated: ${billNumbers.join(", ")}`
@@ -529,7 +536,7 @@ describe("Batch 5.4 — Atomic Bill Creation in PostgreSQL Mode", { skip: !testD
     assert.equal(Number(dbBills.rows[0].count), CONCURRENT_COUNT, "All 5 bills must exist in the database");
 
     // Verify company sequence updated to startSeq + 5
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, startSeq + CONCURRENT_COUNT, "Company sequence must reflect all concurrent creations");
   });
 

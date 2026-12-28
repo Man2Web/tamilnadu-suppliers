@@ -3,6 +3,7 @@ import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/au
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -20,7 +21,7 @@ export async function GET(req: Request, { params }: Ctx) {
 }
 
 // PUT corrects the vendor, vendor bill no., company, date and notes (items and amounts are not changed).
-export async function PUT(req: Request, { params }: Ctx) {
+export const PUT = withRequestKey(async function PUT(req: Request, { params }: Ctx) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseManage]);
   if (denied) return denied;
   try {
@@ -39,10 +40,10 @@ export async function PUT(req: Request, { params }: Ctx) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the purchase.") }, { status: 400 });
   }
-}
+});
 
 // POST { action: "add-to-stock" | "undo-stock" }: add a purchase to stock later, or take it back out of stock.
-export async function POST(req: Request, { params }: Ctx) {
+export const POST = withRequestKey(async function POST(req: Request, { params }: Ctx) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseManage]);
   if (denied) return denied;
   try {
@@ -56,9 +57,9 @@ export async function POST(req: Request, { params }: Ctx) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not change the stock for this purchase.") }, { status: 400 });
   }
-}
+});
 
-export async function DELETE(req: Request, { params }: Ctx) {
+export const DELETE = withRequestKey(async function DELETE(req: Request, { params }: Ctx) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseManage]);
   if (denied) return denied;
   try {
@@ -68,4 +69,4 @@ export async function DELETE(req: Request, { params }: Ctx) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

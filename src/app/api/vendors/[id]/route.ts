@@ -3,10 +3,11 @@ import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/au
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function PUT(req: Request, { params }: Ctx) {
+export const PUT = withRequestKey(async function PUT(req: Request, { params }: Ctx) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseManage]);
   if (denied) return denied;
   try {
@@ -18,9 +19,9 @@ export async function PUT(req: Request, { params }: Ctx) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the vendor.") }, { status: 400 });
   }
-}
+});
 
-export async function DELETE(req: Request, { params }: Ctx) {
+export const DELETE = withRequestKey(async function DELETE(req: Request, { params }: Ctx) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseManage]);
   if (denied) return denied;
   try {
@@ -29,4 +30,4 @@ export async function DELETE(req: Request, { params }: Ctx) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

@@ -88,6 +88,18 @@ import {
   checkUserPermission,
 } from "../types/permissions";
 import { indiaToday, indiaDateIn } from "@/lib/utils/indiaDate";
+import {
+  billDatesAfterEdit,
+  billDatesNow,
+  billYearOf,
+  extraDaysRentAfterEdit,
+  isRealDate,
+  plainDate,
+  sentCountsByProduct,
+  sentPiecesToTakeOff,
+  SentItemsError,
+  type ChangeBillInput,
+} from "@/lib/billEdit";
 import { longestLineDays, quoteEndDate } from "@/lib/calculations/quoteDates";
 import { categoryOrDefault, cleanText, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE, productKey, productLabel } from "@/lib/inventory/productKey";
 import { checkGstin, GST_STATE_CODES } from "@/lib/utils/gstin";
@@ -203,6 +215,12 @@ export class SupabaseStore {
     return callback(this);
   }
 
+  /** One at a time until this transaction ends (standalone PostgreSQL only; nothing to do outside a transaction). */
+  private async lockName(name: string): Promise<void> {
+    const tx = this.executorOverride as { lockName?: (name: string) => Promise<void> } | null | undefined;
+    if (tx && typeof tx.lockName === "function") await tx.lockName(name);
+  }
+
   /**
    * Receipt / return numbers that run in order each day and never repeat:
    * RCPT-261219-001, RCPT-261219-002, ... (the date is India's date).
@@ -210,6 +228,7 @@ export class SupabaseStore {
   private async nextDailyNumber(table: "payments" | "returns", column: string, code: string): Promise<string> {
     const day = indiaToday().replace(/-/g, "").slice(2); // 261219
     const prefix = `${code}-${day}-`;
+    await this.lockName(`${table}:number`); // two at the same moment must not take the same number
     const { data } = await this.supabase.from(table).select(column).ilike(column, `${prefix}%`);
     let next = 1;
     for (const row of (Array.isArray(data) ? data : []) as any[]) {
@@ -926,6 +945,7 @@ export class SupabaseStore {
     const size = out.sizeSpec !== undefined ? out.sizeSpec : current?.sizeSpec;
     const inUse = out.isActive ?? current?.isActive ?? true;
     if (inUse !== false) {
+      await this.lockName("products:name"); // two people adding the same item at the same moment
       const clash = await this.findActiveProductByKey(name, size, current?.id);
       if (clash) {
         throw new Error(
@@ -939,6 +959,11 @@ export class SupabaseStore {
   }
 
   async createProduct(data: any): Promise<Product> {
+    if (this.executorOverride) return this.executeCreateProduct(data);
+    return this.withTransaction((txStore) => txStore.executeCreateProduct(data));
+  }
+
+  async executeCreateProduct(data: any): Promise<Product> {
     const id = data.id || crypto.randomUUID();
     const checked = await this.checkProductDetails(data);
     const totalOwned = Number(data.totalOwnedQuantity || 0);
@@ -1315,9 +1340,15 @@ export class SupabaseStore {
   }
 
   async createCustomer(data: any): Promise<Customer> {
+    if (this.executorOverride) return this.executeCreateCustomer(data);
+    return this.withTransaction((txStore) => txStore.executeCreateCustomer(data));
+  }
+
+  async executeCreateCustomer(data: any): Promise<Customer> {
     // One phone, one customer: a phone already saved for someone else is refused (same name with another phone is fine)
     const mobileToSave = data.mobile || data.phone || "";
     if (phoneDigits(mobileToSave)) {
+      await this.lockName("customers:phone"); // two people adding the same customer at the same moment
       const { data: saved, error: findErr } = await this.supabase.from("customers").select("id, name, mobile, created_at");
       if (findErr) throw new Error(friendlyDbError("checking the phone number", findErr));
       const owner = findCustomerByPhone((saved || []) as Array<{ id: string; name: string; mobile: string }>, mobileToSave);
@@ -2318,7 +2349,7 @@ export class SupabaseStore {
     if (gpIds.length > 0) {
       const { data: allGpi, error: gpiErr } = await this.supabase
         .from("gate_pass_items")
-        .select("id, gate_pass_id, quantity_dispatched, quantity_returned, quantity_damaged, quantity_missing")
+        .select("id, gate_pass_id, product_id, quantity_dispatched, quantity_returned, quantity_damaged, quantity_missing")
         .in("gate_pass_id", gpIds);
       if (gpiErr) throw new Error(friendlyDbError("fetching gate pass items for bills", gpiErr));
 
@@ -2341,10 +2372,12 @@ export class SupabaseStore {
       let returnedFromGps = 0;
       let damagedFromGps = 0;
       let missingFromGps = 0;
+      const sentOf = new Map<string, number>();
 
       for (const gp of billGps) {
         const items = gpItemsByGpId.get(gp.id) || [];
         for (const item of items) {
+          if (item.product_id) sentOf.set(item.product_id, (sentOf.get(item.product_id) || 0) + Number(item.quantity_dispatched || 0));
           dispatchedFromGps += Number(item.quantity_dispatched || 0);
           returnedFromGps += Number(item.quantity_returned || 0);
           damagedFromGps += Number(item.quantity_damaged || 0);
@@ -2357,6 +2390,10 @@ export class SupabaseStore {
         : (hasGps ? Number(bill.totalDispatched || 0) : 0);
 
       bill.totalDispatched = totalDispatched;
+      // Item by item: pieces of an item that was taken off the bill must not hide another item still to be sent
+      const orderedOf = new Map<string, number>();
+      for (const l of bill.documentLines || []) if (l.entryType !== "note" && l.productId) orderedOf.set(l.productId, (orderedOf.get(l.productId) || 0) + Math.max(0, Number(l.quantity) || 0));
+      bill.piecesLeftToSend = orderedOf.size ? Array.from(orderedOf).reduce((n, [p, qty]) => n + Math.max(0, qty - (sentOf.get(p) || 0)), 0) : undefined;
 
       if (hasGps) {
         // Goods went out on gate passes, so those hold the real return counts
@@ -3370,12 +3407,16 @@ export class SupabaseStore {
       const { data: billGatePasses } = await this.supabase.from("gate_passes").select("id").eq("bill_id", billId);
       const dispatchedBill = Boolean(billGatePasses && billGatePasses.length > 0);
       const recordedByProduct = new Map<string, ReturnCounts>();
+      const gatePassCounts: ReturnCounts = { good: 0, damaged: 0, missing: 0 };
       if (dispatchedBill) {
         const { data: gpItemRows } = await this.supabase
           .from("gate_pass_items")
           .select("product_id, quantity_returned, quantity_damaged, quantity_missing")
           .in("gate_pass_id", (billGatePasses as any[]).map((g) => g.id));
         for (const r of gpItemRows || []) {
+          gatePassCounts.good += Number(r.quantity_returned || 0);
+          gatePassCounts.damaged += Number(r.quantity_damaged || 0);
+          gatePassCounts.missing += Number(r.quantity_missing || 0);
           if (!r.product_id) continue;
           const cur = recordedByProduct.get(r.product_id) || { good: 0, damaged: 0, missing: 0 };
           cur.good += Number(r.quantity_returned || 0);
@@ -3456,6 +3497,13 @@ export class SupabaseStore {
           missingChargeDecision: "NO_CHARGE",
           missingChargeAmount: 0,
         });
+      }
+
+      // The bill's counts are the gate passes' own: an item taken off the bill can still have damaged pieces there
+      if (dispatchedBill) {
+        totalGood = gatePassCounts.good;
+        totalDamaged = gatePassCounts.damaged;
+        totalMissing = gatePassCounts.missing;
       }
 
       // Damaged / missing records are made when the goods come back (one per return, with that day's date).
@@ -3593,11 +3641,18 @@ export class SupabaseStore {
     return updated;
   }
 
+  /** Finish bill. The bill is locked while it is checked and changed, so a payment or a second press waits for this one. */
   async closeBill(billId: string, payload: any = {}, actor?: any): Promise<Bill> {
-    const bill = await this.getBill(billId);
+    if (this.executorOverride) return this.executeCloseBill(billId, payload, actor);
+    return this.withTransaction((txStore) => txStore.executeCloseBill(billId, payload, actor));
+  }
+
+  async executeCloseBill(billId: string, payload: any = {}, actor?: any): Promise<Bill> {
+    const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) });
     if (!bill) throw new Error(`Bill ${billId} not found`);
 
-    if (bill.status === "CLOSED" && bill.balanceDue === 0) {
+    // Already finished (pressed twice): nothing to do, and no second line in the history
+    if (bill.status === "CLOSED") {
       return bill;
     }
     if (bill.status === "CANCELLED") {
@@ -3624,7 +3679,8 @@ export class SupabaseStore {
     const hasGoodsLines = (bill.branches || []).some((b) =>
       (b.items || []).some((it) => (it.entryType || "product") !== "note" && it.productId && Number(it.quantity || 0) > 0)
     );
-    if (hasGoodsLines && (billGatePasses || []).length === 0) {
+    // (an old bill from Import old records never has gate passes: its goods came back long ago)
+    if (hasGoodsLines && (billGatePasses || []).length === 0 && !isImportedBill(bill)) {
       throw new Error(
         "The goods on this bill were never sent. Press \"Send goods\" first (that takes them out of stock), or cancel the bill if the order is off."
       );
@@ -3693,6 +3749,7 @@ export class SupabaseStore {
       });
     } catch (auditErr) {
       console.error("[closeBill] Failed to record audit log:", auditErr);
+      if (this.executorOverride) throw auditErr;
     }
 
     return updated;
@@ -3704,10 +3761,15 @@ export class SupabaseStore {
    * from goes back to ACCEPTED so it can be transferred to a new bill entry again.
    */
   async cancelBill(billId: string, reason: string, actor?: any): Promise<Bill> {
+    if (this.executorOverride) return this.executeCancelBill(billId, reason, actor);
+    return this.withTransaction((txStore) => txStore.executeCancelBill(billId, reason, actor));
+  }
+
+  async executeCancelBill(billId: string, reason: string, actor?: any): Promise<Bill> {
     const cleanReason = String(reason || "").trim();
     if (cleanReason.length < 3) throw new Error("Please enter a reason for cancelling this bill.");
 
-    const bill = await this.getBill(billId);
+    const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) });
     if (!bill) throw new Error("Bill not found.");
     if (bill.status === "CANCELLED") throw new Error("This bill is already cancelled.");
     if (["CLOSED", "SETTLED", "PAID"].includes(bill.status)) {
@@ -3758,7 +3820,10 @@ export class SupabaseStore {
           updated_at: new Date().toISOString(),
         })
         .eq("id", bill.sourceQuotationId);
-      if (quoteError) console.error("[cancelBill] Could not reopen source quotation:", quoteError);
+      if (quoteError) {
+        console.error("[cancelBill] Could not reopen source quotation:", quoteError);
+        if (this.executorOverride) throw new Error(friendlyDbError("opening the quotation again", quoteError));
+      }
     }
 
     try {
@@ -3778,6 +3843,7 @@ export class SupabaseStore {
       });
     } catch (auditErr) {
       console.error("[cancelBill] Failed to record audit log:", auditErr);
+      if (this.executorOverride) throw auditErr;
     }
 
     return updated;
@@ -3795,7 +3861,7 @@ export class SupabaseStore {
   async executeDeleteFinishedBill(billId: string, reason: string, actor?: any): Promise<Bill> {
     const why = String(reason || "").trim();
     if (why.length < 3) throw new Error("Please write why this bill is being deleted.");
-    const bill = await this.getBill(billId);
+    const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) });
     if (!bill) throw new Error("Bill not found.");
     if (bill.status === "CANCELLED") throw new Error("This bill is already deleted.");
     if (!["CLOSED", "SETTLED", "PAID"].includes(String(bill.status))) {
@@ -3845,7 +3911,10 @@ export class SupabaseStore {
           updated_at: new Date().toISOString(),
         })
         .eq("id", bill.sourceQuotationId);
-      if (quoteError) console.error("[deleteFinishedBill] Could not reopen source quotation:", quoteError);
+      if (quoteError) {
+        console.error("[deleteFinishedBill] Could not reopen source quotation:", quoteError);
+        if (this.executorOverride) throw new Error(friendlyDbError("opening the quotation again", quoteError));
+      }
     }
 
     const moneyIn = round2(
@@ -3875,7 +3944,12 @@ export class SupabaseStore {
   }
 
   async reopenBill(billId: string, reason?: string, actor?: any): Promise<Bill> {
-    const bill = await this.getBill(billId);
+    if (this.executorOverride) return this.executeReopenBill(billId, reason, actor);
+    return this.withTransaction((txStore) => txStore.executeReopenBill(billId, reason, actor));
+  }
+
+  async executeReopenBill(billId: string, reason?: string, actor?: any): Promise<Bill> {
+    const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) });
     if (!bill) throw new Error("Bill not found.");
     if (bill.status !== "CLOSED") {
       throw new Error(
@@ -3903,6 +3977,7 @@ export class SupabaseStore {
         });
       } catch (auditErr) {
         console.error("[reopenBill] Failed to record audit log:", auditErr);
+        if (this.executorOverride) throw auditErr;
       }
     }
     return updated;
@@ -4162,21 +4237,23 @@ export class SupabaseStore {
   }
 
   /**
-   * "Edit bill" on a saved bill: add items, change a line's quantity or rate, remove a line, and change the charges and discount.
-   * The totals are worked out again from the lines, the same way as when the bill was made. Pieces already sent
-   * on a gate pass can never be taken off the bill, and the new total can never be less than what the customer
-   * has already paid. Extra days rent (from Change bill) follows the new rent per day.
+   * "Edit bill" on a saved bill: any part of an item line (item, size, place, note, how many, days, rate), new and removed
+   * lines, note lines, the order of the lines, the bill's dates, charges, discount and company.
+   * The totals are worked out again from the lines, the same way as when the bill was made.
+   *
+   * `lines` is what the bill should look like afterwards, so saving the same thing twice (a double press, or a retry after
+   * a lost reply) changes nothing the second time: every line has an id, a new line brings its own.
+   * With `fullList` the list holds the note lines too and its order is saved; without it, note lines and order stay.
+   *
+   * Fewer pieces on the bill than were sent: the pieces come off the gate passes too, and pieces still out go back to
+   * stock. That needs `putSentBack` (the person said yes to it). Damaged and missing pieces stay on the gate pass.
    */
-  async changeBillItems(billId: string, input: { lines?: any[]; charges?: any; companyId?: string; supplyState?: string; allowFinished?: boolean }, actorId?: any): Promise<Bill> {
+  async changeBillItems(billId: string, input: ChangeBillInput, actorId?: any): Promise<Bill> {
     if (this.executorOverride) return this.executeChangeBillItems(billId, input, actorId);
     return this.withTransaction((txStore) => txStore.executeChangeBillItems(billId, input, actorId));
   }
 
-  private async executeChangeBillItems(
-    billId: string,
-    input: { lines?: any[]; charges?: any; companyId?: string; supplyState?: string; allowFinished?: boolean },
-    actorId?: any
-  ): Promise<Bill> {
+  private async executeChangeBillItems(billId: string, input: ChangeBillInput, actorId?: any): Promise<Bill> {
     const actor = this.resolveActor(actorId);
     const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) });
     if (!bill) throw new Error("Bill not found.");
@@ -4184,15 +4261,47 @@ export class SupabaseStore {
     // A finished bill can be edited by the owner or admin only. It stays finished while it is still fully paid.
     const wasFinished = ["CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
     if (wasFinished && !input?.allowFinished) throw new Error("Only the owner or admin can edit a finished bill.");
+    // An old bill from Import old records has no gate passes, so editing it never moves stock
+    if (isImportedBill(bill) && !input?.allowFinished) throw new Error("Only the owner or admin can edit an old bill.");
 
     const sent = Array.isArray(input?.lines) ? input.lines : null;
     if (!sent) throw new Error("No items were sent. Press Edit bill again.");
+    const fullList = input.fullList === true;
+
+    // Dates: bill date, from-date and to-date
+    const askedDate = (v: unknown, name: string): string | undefined => {
+      const d = String(v ?? "").trim().slice(0, 10);
+      if (!d) return undefined;
+      if (!isRealDate(d)) throw new Error(`Type a correct ${name}.`);
+      return d;
+    };
+    const datesBefore = billDatesNow(bill);
+    const billDateBefore = String(bill.billDate || "").slice(0, 10);
+    const billDate = askedDate(input.dates?.billDate, "bill date") || billDateBefore;
+    const askedFrom = askedDate(input.dates?.fromDate, "from date");
+    const askedTo = askedDate(input.dates?.toDate, "to date");
+    if (billDate !== billDateBefore && isRealDate(billDateBefore)) {
+      const year = billYearOf(billDateBefore);
+      if (billDate < year.start || billDate > year.end) {
+        throw new Error(
+          `Bill number ${bill.billNumber} is for the year ${year.label}, so the bill date must be from ${plainDate(year.start)} to ${plainDate(year.end)}.`
+        );
+      }
+    }
+    const newFrom = askedFrom || datesBefore.from;
+    const newTo = askedTo || datesBefore.to;
+    if ((newFrom !== datesBefore.from || newTo !== datesBefore.to) && newFrom && newTo && newTo < newFrom) {
+      throw new Error("The to date cannot be before the from date.");
+    }
+    const dates = billDatesAfterEdit(bill, { from: askedFrom, to: askedTo });
 
     const prevLines: any[] =
       bill.documentLines && bill.documentLines.length > 0 ? bill.documentLines : (bill.branches || []).flatMap((b) => b.items || []);
     const prevById = new Map<string, any>();
-    for (const l of prevLines) if (l?.id && l.entryType !== "note") prevById.set(String(l.id), l);
-    const billDays = Math.max(1, Number(bill.rentalDuration || bill.rentalDays || 1));
+    const prevNotes = new Map<string, any>();
+    for (const l of prevLines) if (l?.id) (l.entryType === "note" ? prevNotes : prevById).set(String(l.id), l);
+    const billDaysBefore = datesBefore.days;
+    const billDays = dates.days;
 
     const checkQty = (q: unknown, name: string) => {
       const n = Number(q);
@@ -4213,79 +4322,136 @@ export class SupabaseStore {
       if (!Number.isInteger(n) || n < 1 || n > 365) throw new Error(`Type the days for ${name} as a whole number from 1 to 365.`);
       return n;
     };
+    // Size, place and note: left out = stays as it is, empty = cleared
+    const checkText = (v: unknown, fallback: string | null, max: number, what: string, name: string): string | null => {
+      if (v === undefined || v === null) return fallback;
+      const t = String(v).trim();
+      if (t.length > max) throw new Error(`The ${what} for ${name} is too long. Use ${max} letters or less.`);
+      return t || null;
+    };
+    const textOf = (v: unknown) => String(v ?? "").trim();
 
-    // Kept or changed lines (by id) and new lines (no id)
-    const kept = new Map<string, any>();
-    const added: any[] = [];
+    // Every line of the bill after the change. A line already on the bill is matched by its id; choosing another item on
+    // it swaps the item (pieces of the old item that were sent then come off, below).
+    const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+    // A note typed on the bill page has an id like "note-1766900000000-ab12": it always gets the same proper id here, so
+    // the same save sent twice still finds its line
+    const properId = (id: string) => {
+      if (isUuid(id)) return id;
+      const h = crypto.createHash("sha256").update(`${billId}:${id}`).digest("hex");
+      return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+    };
+    const lineIdOf = (v: unknown) => {
+      const id = v ? String(v) : "";
+      return !id || prevById.has(id) || prevNotes.has(id) ? id : properId(id);
+    };
+    const newIds = sent.map((r: any) => lineIdOf(r?.id)).filter((id: string) => isUuid(id) && !prevById.has(id) && !prevNotes.has(id));
+    const usedElsewhere = new Set<string>();
+    if (newIds.length > 0) {
+      const { data: taken, error } = await this.supabase.from("bill_items").select("id, bill_id").in("id", newIds);
+      if (error) throw new Error(friendlyDbError("reading the bill's items", error));
+      for (const r of taken || []) if (String(r.bill_id) !== String(billId)) usedElsewhere.add(String(r.id));
+    }
+    const seen = new Set<string>();
+    const newLineId = (id: string) => (isUuid(id) && !usedElsewhere.has(id) ? id : crypto.randomUUID());
+    const listed: any[] = [];
     for (const raw of sent) {
       if (!raw || typeof raw !== "object") continue;
-      const id = raw.id ? String(raw.id) : "";
-      if (id && prevById.has(id)) {
-        if (kept.has(id)) continue;
-        const prev = prevById.get(id);
+      const id = lineIdOf(raw.id);
+      if (id && seen.has(id)) continue; // the same line sent twice in one list
+      if (id) seen.add(id);
+      if (raw.entryType === "note") {
+        if (!fullList) continue;
+        const text = textOf(raw.text);
+        if (!text) continue; // an emptied note line is a removed one
+        if (text.length > 1000) throw new Error("That note is too long. Use 1000 letters or less.");
+        const prev = prevNotes.get(id);
+        listed.push(
+          prev
+            ? { ...prev, text, itemName: text }
+            : { id: newLineId(id), entryType: "note", text, itemName: text, productId: "", sizeSpec: "", quantity: 0, days: 0, unitPrice: 0, amount: 0, notes: null, deliveryLocation: null }
+        );
+        continue;
+      }
+      const prev = id ? prevById.get(id) : undefined;
+      const productId = raw.productId ? String(raw.productId) : "";
+      if (prev && (!productId || productId === String(prev.productId || ""))) {
         const name = prev.itemName || "this item";
         const quantity = checkQty(raw.quantity, name);
         const unitPrice = checkRate(raw.unitPrice, name);
-        const days = checkDays(raw.days, Math.max(1, Number(prev.days || billDays)), name);
-        kept.set(id, { ...prev, quantity, unitPrice, days, amount: round2(quantity * days * unitPrice) });
+        const daysBefore = Math.max(1, Number(prev.days || billDaysBefore));
+        // Days left out: a line that had the bill's days follows the bill's new days
+        const days = checkDays(raw.days, daysBefore === billDaysBefore ? billDays : daysBefore, name);
+        const sameMoney = quantity === Number(prev.quantity) && unitPrice === round2(Number(prev.unitPrice)) && days === daysBefore;
+        const next = {
+          ...prev,
+          quantity,
+          unitPrice,
+          days,
+          // A line whose numbers did not change keeps its amount (an old imported bill can have its own)
+          amount: sameMoney && Number.isFinite(Number(prev.amount)) ? Number(prev.amount) : round2(quantity * days * unitPrice),
+          sizeSpec: checkText(raw.sizeSpec, prev.sizeSpec ?? null, 100, "size", name),
+          notes: checkText(raw.notes, prev.notes ?? null, 500, "note", name),
+          deliveryLocation: checkText(raw.deliveryLocation, prev.deliveryLocation ?? null, 200, "place", name),
+        };
+        for (const k of ["sizeSpec", "notes", "deliveryLocation"] as const) if (textOf(next[k]) === textOf(prev[k])) next[k] = prev[k];
+        listed.push(next);
         continue;
       }
-      if (!raw.productId) throw new Error("Choose the item for every new line.");
-      const product = await this.getProduct(String(raw.productId));
+      if (!productId) throw new Error("Choose the item for every new line.");
+      const product = await this.getProduct(productId);
       if (!product) throw new Error("One of the new items was not found. Choose it again.");
       if (product.isActive === false) throw new Error(`${product.name} is marked "Not in use". Choose another item.`);
       const name = product.name;
       const quantity = checkQty(raw.quantity, name);
       const unitPrice = checkRate(raw.unitPrice, name);
       const days = checkDays(raw.days, billDays, name);
-      added.push({
-        id: crypto.randomUUID(),
+      listed.push({
+        id: prev ? id : newLineId(id),
         entryType: "product",
+        ...(prev ? { position: prev.position, itemOrder: prev.itemOrder } : {}),
         productId: product.id,
         itemName: product.name,
-        sizeSpec: product.sizeSpec || "",
+        sizeSpec: checkText(raw.sizeSpec, product.sizeSpec || "", 100, "size", name) || "",
         quantity,
         days,
         unitPrice,
         amount: round2(quantity * days * unitPrice),
-        notes: null,
-        deliveryLocation: bill.deliveryLocation || null,
+        notes: checkText(raw.notes, prev?.notes ?? null, 500, "note", name),
+        deliveryLocation: checkText(raw.deliveryLocation, (prev ? prev.deliveryLocation : bill.deliveryLocation) || null, 200, "place", name),
       });
     }
 
-    // Final order: the bill's lines as they were (notes stay where they are), then the new items at the end
-    const nextLines: any[] = [];
-    for (const l of prevLines) {
-      if (l?.entryType === "note") nextLines.push(l);
-      else if (l?.id && kept.has(String(l.id))) nextLines.push(kept.get(String(l.id)));
+    // Final order: the list's own order, or (an older screen) the bill's order with the new items at the end
+    let nextLines: any[];
+    if (fullList) {
+      nextLines = listed.map((l, i) => ({ ...l, position: i + 1, itemOrder: i + 1 }));
+    } else {
+      const byId = new Map(listed.map((l) => [String(l.id), l]));
+      nextLines = [];
+      for (const l of prevLines) {
+        if (l?.entryType === "note") nextLines.push(l);
+        else if (l?.id && byId.has(String(l.id))) nextLines.push(byId.get(String(l.id)));
+      }
+      let pos = prevLines.reduce((m, l) => Math.max(m, Number(l?.position || 0)), 0);
+      for (const l of listed) if (!prevById.has(String(l.id))) nextLines.push({ ...l, position: ++pos, itemOrder: pos });
     }
-    let pos = prevLines.reduce((m, l) => Math.max(m, Number(l?.position || 0)), 0);
-    for (const a of added) nextLines.push({ ...a, position: ++pos, itemOrder: pos });
+    const nextById = new Map<string, any>(nextLines.map((l) => [String(l.id), l]));
     const productLines = nextLines.filter((l) => l.entryType !== "note");
     if (productLines.length === 0) throw new Error("A bill needs at least one item. To drop every item, cancel the bill instead.");
 
-    // Pieces already sent on a gate pass stay on the bill
-    const { data: gps } = await this.supabase.from("gate_passes").select("id").eq("bill_id", billId);
-    const gpIds = (gps || []).map((g: any) => g.id);
-    if (gpIds.length > 0) {
-      const { data: gpItems } = await this.supabase
-        .from("gate_pass_items")
-        .select("product_id, item_name, quantity_dispatched")
-        .in("gate_pass_id", gpIds);
-      const sentByProduct = new Map<string, { name: string; qty: number }>();
-      for (const g of gpItems || []) {
-        if (!g.product_id) continue;
-        const cur = sentByProduct.get(g.product_id) || { name: g.item_name || "an item", qty: 0 };
-        cur.qty += Number(g.quantity_dispatched || 0);
-        sentByProduct.set(g.product_id, cur);
-      }
-      for (const [productId, s] of sentByProduct) {
-        const onBill = productLines.filter((l) => l.productId === productId).reduce((x, l) => x + Number(l.quantity || 0), 0);
-        if (onBill < s.qty) {
-          throw new Error(`${s.qty} ${s.name} have already been sent, so the bill must keep at least ${s.qty}.`);
-        }
-      }
+    // Pieces already sent that are no longer on the bill
+    const gatePasses = await this.getGatePassesByBillId(billId);
+    const gpIds = gatePasses.map((g) => g.id);
+    const sentCounts = sentCountsByProduct(gatePasses);
+    const takeOff: { productId: string; name: string; sent: number; toStock: number; alreadyBack: number }[] = [];
+    for (const [productId, counts] of sentCounts) {
+      const onBill = productLines.filter((l) => String(l.productId || "") === productId).reduce((x, l) => x + Number(l.quantity || 0), 0);
+      const t = sentPiecesToTakeOff(counts, onBill);
+      if (t.toStock + t.alreadyBack > 0) takeOff.push({ productId, name: counts.name, sent: counts.sent, toStock: t.toStock, alreadyBack: t.alreadyBack });
     }
+    const needYes = takeOff.filter((t) => t.toStock > 0);
+    if (needYes.length > 0 && input.putSentBack !== true) throw new SentItemsError(needYes);
 
     // Charges and discount (left as they are when the screen does not send them)
     const ch = input?.charges && typeof input.charges === "object" ? input.charges : null;
@@ -4315,11 +4481,19 @@ export class SupabaseStore {
     }
     const discount = ch && ch.discountAmount !== undefined ? money(ch.discountAmount, "Discount") : oldCharges.discount;
 
-    // Billed by another company: its own GST type, its own state (CGST+SGST or IGST) and the next number in its series
+    // Billed by another company: its own GST type, its own state (CGST+SGST or IGST) and the next number in its series.
+    // Company rows are locked before stock, in a fixed order, the same as when goods are sent or come back.
+    const companyChanges = Boolean(input?.companyId) && String(input.companyId) !== String(bill.companyId);
+    if (this.executorOverride) {
+      const lockIds = new Set<string>();
+      if (companyChanges) lockIds.add(String(input.companyId));
+      if (takeOff.length > 0 && bill.companyId) lockIds.add(String(bill.companyId));
+      for (const id of [...lockIds].sort()) await this.getCompany(id, { forUpdate: true });
+    }
     const oldCompanyName = String((bill.companySnapshot as any)?.name || "the old company");
     let newCompany: Company | null = null;
-    if (input?.companyId && String(input.companyId) !== String(bill.companyId)) {
-      newCompany = await this.getCompany(String(input.companyId), { forUpdate: Boolean(this.executorOverride) });
+    if (companyChanges) {
+      newCompany = (await this.getCompany(String(input.companyId))) || null;
       if (!newCompany) throw new Error("That company was not found. Choose it again.");
       if (newCompany.isActive === false) throw new Error(`${newCompany.name} is switched off. Choose another company.`);
       const { data: eway } = await this.supabase.from("eway_bills").select("id").eq("bill_id", billId).limit(1);
@@ -4354,8 +4528,111 @@ export class SupabaseStore {
       isInterState,
     });
 
-    const before = { grandTotal: bill.grandTotal, credit: Number(bill.customerCredit || 0), billNumber: bill.billNumber };
-    if (newCompany) bill.taxType = taxType;
+    // What changed, in plain words, for the bill's history
+    const changes: string[] = [];
+    const nameOf = (l: any) => `${l.itemName}${l.sizeSpec ? ` (${l.sizeSpec})` : ""}`;
+    const short = (v: unknown) => {
+      const t = textOf(v).replace(/\s+/g, " ");
+      return t.length > 80 ? `${t.slice(0, 79)}…` : t;
+    };
+    if (billDate !== billDateBefore) changes.push(`bill date ${plainDate(billDateBefore)} → ${plainDate(billDate)}`);
+    if (dates.from !== datesBefore.from) changes.push(`from date ${plainDate(datesBefore.from)} → ${plainDate(dates.from)}`);
+    if (dates.to !== datesBefore.to) changes.push(`to date ${plainDate(datesBefore.to)} → ${plainDate(dates.to)}`);
+    if (dates.days !== datesBefore.days) changes.push(`bill days ${datesBefore.days} → ${dates.days}`);
+    if (dates.extraDays !== datesBefore.extraDays) changes.push(`extra days ${datesBefore.extraDays} → ${dates.extraDays}`);
+    for (const l of prevLines) {
+      if (!l?.id) continue;
+      const now = nextById.get(String(l.id));
+      if (l.entryType === "note") {
+        if (!now) changes.push(`note line removed: "${short(l.text || l.itemName)}"`);
+        else if (textOf(now.text) !== textOf(l.text || l.itemName)) changes.push(`note line "${short(l.text || l.itemName)}" → "${short(now.text)}"`);
+        continue;
+      }
+      const label = nameOf(l);
+      if (!now) {
+        changes.push(`removed ${label} × ${l.quantity}`);
+        continue;
+      }
+      if (String(now.productId || "") !== String(l.productId || "")) {
+        changes.push(`${label} × ${l.quantity} changed to ${nameOf(now)} × ${now.quantity} at ${formatINR(now.unitPrice)}`);
+        continue;
+      }
+      if (textOf(now.sizeSpec) !== textOf(l.sizeSpec)) changes.push(`${l.itemName} size ${short(l.sizeSpec) || "not set"} → ${short(now.sizeSpec) || "not set"}`);
+      if (textOf(now.deliveryLocation) !== textOf(l.deliveryLocation)) {
+        changes.push(`${l.itemName} placed at ${short(l.deliveryLocation) || "not set"} → ${short(now.deliveryLocation) || "not set"}`);
+      }
+      if (textOf(now.notes) !== textOf(l.notes)) {
+        changes.push(
+          !textOf(now.notes) ? `${l.itemName} note removed` : !textOf(l.notes) ? `${l.itemName} note added: "${short(now.notes)}"` : `${l.itemName} note "${short(l.notes)}" → "${short(now.notes)}"`
+        );
+      }
+      if (Number(now.quantity) !== Number(l.quantity)) changes.push(`${label} ${l.quantity} → ${now.quantity}`);
+      if (Number(now.unitPrice) !== Number(l.unitPrice)) changes.push(`${label} rate ${formatINR(Number(l.unitPrice))} → ${formatINR(Number(now.unitPrice))}`);
+      const daysBefore = Math.max(1, Number(l.days || billDaysBefore));
+      if (Number(now.days) !== daysBefore) changes.push(`${label} days ${daysBefore} → ${now.days}`);
+    }
+    for (const l of nextLines) {
+      if (prevById.has(String(l.id)) || prevNotes.has(String(l.id))) continue;
+      changes.push(l.entryType === "note" ? `note line added: "${short(l.text)}"` : `added ${nameOf(l)} × ${l.quantity} at ${formatINR(l.unitPrice)}`);
+    }
+    const stayedBefore = prevLines.map((l) => String(l?.id || "")).filter((id) => id && nextById.has(id));
+    const prevIds = new Set(stayedBefore);
+    const stayedNow = nextLines.map((l) => String(l.id)).filter((id) => prevIds.has(id));
+    if (stayedBefore.join("|") !== stayedNow.join("|")) changes.push("order of the lines changed");
+    const moneyChange = (label: string, from: number, to: number) => {
+      if (Math.abs(from - to) > 0.004) changes.push(`${label} ${formatINR(from)} → ${formatINR(to)}`);
+    };
+    moneyChange("Transport", oldCharges.transport, transport);
+    moneyChange("Loading", oldCharges.loading, loading);
+    moneyChange("Labour", oldCharges.labor, labor);
+    if (Math.abs(oldCharges.other - other) > 0.004) changes.push(`Other charges ${formatINR(oldCharges.other)} → ${formatINR(other)}`);
+    else if (oldCharges.names !== extraCharges.map((c) => `${c.label} ${c.amount}`).join("|")) changes.push("other charge names changed");
+    moneyChange("Discount", oldCharges.discount, discount);
+    if (placeSent && (newPlace !== (bill.supplyState || null) || isInterState !== wasInterState)) {
+      changes.push(`state for GST ${bill.supplyState || "not set"} → ${newPlace} (${isInterState ? "IGST" : "CGST + SGST"})`);
+    }
+    // Nothing is different (also the second of two identical saves): nothing is written, no stock moves
+    if (changes.length === 0 && !newCompany && takeOff.length === 0) return bill;
+
+    const before = { grandTotal: bill.grandTotal, billNumber: bill.billNumber };
+    let newNumber: string | null = null;
+    if (newCompany) {
+      newNumber = await this.getNextDocumentNumber(newCompany.id, "INVOICE", billDate || undefined);
+      changes.unshift(`billed by ${oldCompanyName} → ${newCompany.name}, bill number ${before.billNumber} → ${newNumber}`);
+      bill.taxType = taxType;
+    }
+
+    // Sent pieces that left the bill come off the gate passes and go back to stock
+    const passesLeft = takeOff.length > 0 ? await this.takeSentPiecesOff(bill, gatePasses, takeOff, changes) : gatePasses;
+    if (takeOff.length > 0) {
+      const left = sentCountsByProduct(passesLeft);
+      const recorded = new Map<string, ReturnCounts>();
+      let good = 0;
+      let damaged = 0;
+      let missing = 0;
+      for (const gp of passesLeft) {
+        for (const it of gp.items || []) {
+          good += Number(it.quantityReturned || 0);
+          damaged += Number(it.quantityDamaged || 0);
+          missing += Number(it.quantityMissing || 0);
+          if (!it.productId) continue;
+          const cur = recorded.get(it.productId) || { good: 0, damaged: 0, missing: 0 };
+          cur.good += Number(it.quantityReturned || 0);
+          cur.damaged += Number(it.quantityDamaged || 0);
+          cur.missing += Number(it.quantityMissing || 0);
+          recorded.set(it.productId, cur);
+        }
+      }
+      nextLines = applyRecordedReturnsToLines(nextLines, left.size > 0 ? recorded : new Map(), bill.incidents);
+      bill.totalReturnedGood = good;
+      bill.totalDamaged = damaged;
+      bill.totalMissing = missing;
+      // Nothing is out or back any more: the bill is as if it was never sent
+      if (passesLeft.length === 0) bill.actualReturnDate = null;
+    }
+
+    // The item rows need proper ids, so a note from the bill page gets its own now
+    nextLines = nextLines.map((l) => (l.entryType === "note" && l.id ? { ...l, id: properId(String(l.id)) } : l));
     bill.documentLines = nextLines;
     bill.transportCharges = transport;
     bill.loadingCharges = loading;
@@ -4373,50 +4650,40 @@ export class SupabaseStore {
     bill.igstAmount = financials.igstAmount;
     bill.totalTax = financials.totalTax;
     bill.originalGrandTotal = financials.grandTotal;
-    // Extra days rent added with Change bill follows the new rent per day
-    const extraDays = Math.max(0, Number(bill.additionalRentalDays || 0));
-    if (extraDays > 0) {
-      bill.additionalRentalCharges = Math.max(0, round2(Number(bill.additionalRentalCharges || 0) + (newRentPerDay - oldRentPerDay) * extraDays));
-    }
+    // Extra days rent added with Change bill follows the new rent per day and the extra days that are left
+    bill.additionalRentalCharges = extraDaysRentAfterEdit({
+      charge: Number(bill.additionalRentalCharges || 0),
+      extraDaysBefore: datesBefore.extraDays,
+      extraDaysAfter: dates.extraDays,
+      rentPerDayBefore: oldRentPerDay,
+      rentPerDayAfter: newRentPerDay,
+    });
     const payments = await this.getPayments(billId);
     this.recalculateBillFinancials(bill, payments);
     // A new total below what was paid is allowed: the bill then shows the extra to give back (Payments → Give money back)
 
-    // What changed, in plain words, for the bill's history
-    const changes: string[] = [];
-    for (const l of prevLines) {
-      if (!l?.id || l.entryType === "note") continue;
-      const now = kept.get(String(l.id));
-      const label = `${l.itemName}${l.sizeSpec ? ` (${l.sizeSpec})` : ""}`;
-      if (!now) changes.push(`removed ${label} × ${l.quantity}`);
-      else {
-        if (Number(now.quantity) !== Number(l.quantity)) changes.push(`${label} ${l.quantity} → ${now.quantity}`);
-        if (Number(now.unitPrice) !== Number(l.unitPrice)) changes.push(`${label} rate ${formatINR(Number(l.unitPrice))} → ${formatINR(Number(now.unitPrice))}`);
-        const daysBefore = Math.max(1, Number(l.days || billDays));
-        if (Number(now.days) !== daysBefore) changes.push(`${label} days ${daysBefore} → ${now.days}`);
-      }
+    // The bill reads its extra days from the latest change that has them
+    const amendments = [...(bill.amendments || [])];
+    if (dates.extraDays !== datesBefore.extraDays) {
+      amendments.push({
+        id: crypto.randomUUID(),
+        billId,
+        amendmentNumber: amendments.length + 1,
+        reason: "Dates changed in Edit bill",
+        changes: {
+          expectedReturnDate: dates.to,
+          previousToDate: datesBefore.to || null,
+          additionalRentalDays: dates.extraDays,
+          additionalRentalCharges: bill.additionalRentalCharges,
+        },
+        createdAt: new Date().toISOString(),
+        authorizedBy: actor.name,
+      } as BillAmendment);
     }
-    for (const a of added) changes.push(`added ${a.itemName}${a.sizeSpec ? ` (${a.sizeSpec})` : ""} × ${a.quantity} at ${formatINR(a.unitPrice)}`);
-    const moneyChange = (label: string, from: number, to: number) => {
-      if (Math.abs(from - to) > 0.004) changes.push(`${label} ${formatINR(from)} → ${formatINR(to)}`);
-    };
-    moneyChange("Transport", oldCharges.transport, transport);
-    moneyChange("Loading", oldCharges.loading, loading);
-    moneyChange("Labour", oldCharges.labor, labor);
-    if (Math.abs(oldCharges.other - other) > 0.004) changes.push(`Other charges ${formatINR(oldCharges.other)} → ${formatINR(other)}`);
-    else if (oldCharges.names !== extraCharges.map((c) => `${c.label} ${c.amount}`).join("|")) changes.push("other charge names changed");
-    moneyChange("Discount", oldCharges.discount, discount);
-    if (placeSent && (newPlace !== (bill.supplyState || null) || isInterState !== wasInterState)) {
-      changes.push(`state for GST ${bill.supplyState || "not set"} → ${newPlace} (${isInterState ? "IGST" : "CGST + SGST"})`);
-    }
-    let newNumber: string | null = null;
-    if (newCompany) {
-      newNumber = await this.getNextDocumentNumber(newCompany.id, "INVOICE", String(bill.billDate || "").slice(0, 10) || undefined);
-      changes.unshift(`billed by ${oldCompanyName} → ${newCompany.name}, bill number ${before.billNumber} → ${newNumber}`);
-    }
-    if (changes.length === 0) return bill;
+    // "Date of Supply" on the printed bill is the from-date unless it was set to something else
+    const supplyFollows = !bill.supplyDate || String(bill.supplyDate).slice(0, 10) === datesBefore.from;
 
-    let updated = await this.updateBill(billId, {
+    await this.updateBill(billId, {
       documentLines: nextLines,
       transportCharges: transport,
       loadingCharges: loading,
@@ -4442,6 +4709,26 @@ export class SupabaseStore {
       customerCredit: bill.customerCredit,
       amountPaid: bill.amountPaid,
       advancePaid: bill.advancePaid,
+      ...(billDate !== billDateBefore ? { billDate } : {}),
+      ...(dates.changed
+        ? {
+            rentalStartDate: dates.from,
+            rentalEndDate: dates.to,
+            expectedReturnDate: dates.to,
+            rentalDays: dates.days,
+            rentalDuration: dates.days,
+            amendments,
+            ...(supplyFollows ? { supplyDate: dates.from } : {}),
+          }
+        : {}),
+      ...(takeOff.length > 0
+        ? {
+            totalReturnedGood: bill.totalReturnedGood,
+            totalDamaged: bill.totalDamaged,
+            totalMissing: bill.totalMissing,
+            actualReturnDate: bill.actualReturnDate ?? null,
+          }
+        : {}),
       ...(placeSent ? { supplyState: newPlace } : {}),
       // Changed after it was sent: the bill page asks staff to send the new bill again
       ...(bill.sentAt ? { changedAfterSentAt: new Date().toISOString() } : {}),
@@ -4472,47 +4759,13 @@ export class SupabaseStore {
       bill.billNumber = newNumber;
     }
 
-    // The bill's item rows follow the same lines (removed, changed, new)
-    const removedIds = [...prevById.keys()].filter((id) => !kept.has(id));
-    if (removedIds.length > 0) {
-      const { error } = await this.supabase.from("bill_items").delete().in("id", removedIds);
-      if (error) throw new Error(friendlyDbError("removing items from the bill", error));
+    // The gate passes carry the return date too (printed for the staff collecting the goods)
+    if (dates.changed && dates.to !== datesBefore.to && passesLeft.length > 0) {
+      const { error } = await this.supabase.from("gate_passes").update({ expected_return_date: dates.to }).eq("bill_id", billId);
+      if (error) throw new Error(friendlyDbError("updating the return date on the gate pass", error));
     }
-    for (const l of kept.values()) {
-      const { error } = await this.supabase
-        .from("bill_items")
-        .update({ quantity: l.quantity, unit_price: l.unitPrice, days: l.days, amount: l.amount })
-        .eq("id", l.id);
-      if (error) throw new Error(friendlyDbError("changing items on the bill", error));
-    }
-    if (added.length > 0) {
-      const { data: branchRows } = await this.supabase.from("bill_branches").select("id").eq("bill_id", billId).order("section_order", { ascending: true });
-      const branchId = (branchRows || [])[0]?.id || null;
-      const now = new Date().toISOString();
-      const rows = nextLines
-        .filter((l) => added.some((a) => a.id === l.id))
-        .map((l) => ({
-          id: l.id,
-          bill_id: billId,
-          bill_branch_id: branchId,
-          entry_type: "product",
-          position: l.position,
-          text: null,
-          product_id: l.productId,
-          item_name: l.itemName,
-          size_spec: l.sizeSpec || null,
-          quantity: l.quantity,
-          days: l.days,
-          unit_price: l.unitPrice,
-          amount: l.amount,
-          item_order: l.itemOrder,
-          notes: null,
-          quantity_physically_returned: 0,
-          created_at: now,
-        }));
-      const { error } = await this.supabase.from("bill_items").insert(rows);
-      if (error) throw new Error(friendlyDbError("adding items to the bill", error));
-    }
+    await this.putNewSizesOnGatePasses(passesLeft, prevLines, productLines);
+    await this.saveBillItemRows(billId, nextLines);
 
     await this.recordAuditLog({
       entityType: "BILL",
@@ -4531,7 +4784,7 @@ export class SupabaseStore {
 
     // A finished bill that now has money to collect, or money to give back, is opened again so that can be done
     if (wasFinished && (Number(bill.balanceDue || 0) > 0.005 || Number(bill.customerCredit || 0) > 0.005)) {
-      updated = await this.updateBill(billId, { status: "ISSUED" }, actor);
+      await this.updateBill(billId, { status: "ISSUED" }, actor);
       await this.recordAuditLog({
         entityType: "BILL",
         entityId: bill.id,
@@ -4550,7 +4803,214 @@ export class SupabaseStore {
       });
     }
 
-    return updated;
+    // Read back, so the status (Booked / Goods out / All back) is the one after the change
+    const saved = await this.getBill(billId);
+    if (!saved) throw new Error("Bill not found.");
+    return saved;
+  }
+
+  /**
+   * Takes pieces off the bill's gate passes because they were taken off the bill (Edit bill). Pieces still out go back to
+   * stock (on rent −, in godown +, with a stock history row); pieces that already came back only leave the papers, stock has
+   * them. Newest gate pass first. A gate pass line with nothing left is removed, and so is a gate pass with no lines left.
+   * Adds what was done to `changes` and returns the gate passes as they are afterwards.
+   */
+  private async takeSentPiecesOff(
+    bill: Bill,
+    gatePasses: GatePass[],
+    takeOff: { productId: string; toStock: number; alreadyBack: number }[],
+    changes: string[]
+  ): Promise<GatePass[]> {
+    const passes = gatePasses.map((gp) => ({ ...gp, items: (gp.items || []).map((it) => ({ ...it })) }));
+    const touched = new Set<string>();
+
+    // Items in a fixed order, so two saves at the same moment never wait for each other's stock rows
+    for (const t of [...takeOff].sort((a, b) => a.productId.localeCompare(b.productId))) {
+      let toStock = t.toStock;
+      let alreadyBack = t.alreadyBack;
+      const lines = passes.flatMap((gp) => gp.items.filter((it) => it.productId === t.productId).map((it) => ({ gp, it })));
+      const offPass = new Map<string, { stock: number; back: number }>();
+      const note = (gp: GatePass, stock: number, back: number) => {
+        const cur = offPass.get(gp.id) || { stock: 0, back: 0 };
+        offPass.set(gp.id, { stock: cur.stock + stock, back: cur.back + back });
+        touched.add(gp.id);
+      };
+      const stillOut = (it: GatePassItem) =>
+        Math.max(0, Number(it.quantityDispatched || 0) - Number(it.quantityReturned || 0) - Number(it.quantityDamaged || 0) - Number(it.quantityMissing || 0));
+      for (const { gp, it } of lines) {
+        const n = Math.min(toStock, stillOut(it));
+        if (n <= 0) continue;
+        it.quantityDispatched -= n;
+        toStock -= n;
+        note(gp, n, 0);
+      }
+      for (const { gp, it } of lines) {
+        const n = Math.min(alreadyBack, Number(it.quantityReturned || 0));
+        if (n <= 0) continue;
+        it.quantityDispatched -= n;
+        it.quantityReturned = Number(it.quantityReturned || 0) - n;
+        alreadyBack -= n;
+        note(gp, 0, n);
+        await this.takeOffReturnRows(gp.id, it, n);
+      }
+      for (const { it } of lines) {
+        const { error } =
+          Number(it.quantityDispatched) > 0
+            ? await this.supabase
+                .from("gate_pass_items")
+                .update({ quantity_dispatched: it.quantityDispatched, quantity_returned: Number(it.quantityReturned || 0) })
+                .eq("id", it.id)
+            : await this.supabase.from("gate_pass_items").delete().eq("id", it.id);
+        if (error) throw new Error(friendlyDbError("changing the gate pass", error));
+      }
+
+      const name = lines[0]?.it.itemName || "this item";
+      const back = t.toStock - toStock;
+      if (back > 0) {
+        const prod = await this.getProduct(t.productId, { forUpdate: Boolean(this.executorOverride) });
+        if (!prod) throw new Error(`${name} is no longer in the item list, so its stock cannot be changed. Ask the owner to check the item list.`);
+        const available = (prod.availableQuantity || 0) + back;
+        const rented = Math.max(0, (prod.rentedQuantity || 0) - back);
+        // Owned always covers what is counted, the same rule as when goods come back
+        const counted =
+          available + rented + (prod.damagedQuantity || 0) + (prod.missingQuantity || 0) + (prod.reservedQuantity || 0) + (prod.maintenanceQuantity || 0);
+        const owned = Math.max(prod.totalOwnedQuantity || 0, counted);
+        await this.updateProduct(t.productId, {
+          availableQuantity: available,
+          rentedQuantity: rented,
+          ...(owned !== (prod.totalOwnedQuantity || 0) ? { totalOwnedQuantity: owned } : {}),
+        });
+        const { error } = await this.supabase.from("inventory_movements").insert({
+          product_id: t.productId,
+          movement_type: "RETURN_GOOD",
+          quantity_change: back,
+          reference_type: "BILL",
+          reference_id: bill.id,
+          balance_after: available,
+          notes: `Taken off bill ${bill.billNumber}: ${back} back in stock`,
+        });
+        if (error) throw new Error(friendlyDbError("inserting inventory movement", error));
+      }
+      for (const gp of passes) {
+        const n = offPass.get(gp.id);
+        if (n?.stock) changes.push(`${n.stock} ${name} taken off gate pass ${gp.gatePassNumber} and put back in stock`);
+        if (n?.back) changes.push(`${n.back} ${name} taken off gate pass ${gp.gatePassNumber} (already back in the godown)`);
+      }
+    }
+
+    const left: GatePass[] = [];
+    for (const gp of passes) {
+      gp.items = gp.items.filter((it) => Number(it.quantityDispatched) > 0);
+      if (!touched.has(gp.id)) {
+        left.push(gp);
+        continue;
+      }
+      if (gp.items.length === 0) {
+        const { error } = await this.supabase.from("gate_passes").delete().eq("id", gp.id);
+        if (error) throw new Error(friendlyDbError("removing the empty gate pass", error));
+        const who = [gp.vehicleNumber, gp.driverName].filter(Boolean).join(", ");
+        changes.push(`gate pass ${gp.gatePassNumber}${who ? ` (${who})` : ""} removed, nothing is left on it`);
+        continue;
+      }
+      const accounted = (it: GatePassItem) => Number(it.quantityReturned || 0) + Number(it.quantityDamaged || 0) + Number(it.quantityMissing || 0);
+      const status = gp.items.every((it) => accounted(it) >= Number(it.quantityDispatched || 0))
+        ? "RETURNED"
+        : gp.items.some((it) => accounted(it) > 0)
+        ? "PARTIALLY_RETURNED"
+        : "DISPATCHED";
+      const { error } = await this.supabase.from("gate_passes").update({ status }).eq("id", gp.id);
+      if (error) throw new Error(friendlyDbError("changing the gate pass", error));
+      left.push({ ...gp, status: status as GatePass["status"] });
+    }
+    return left;
+  }
+
+  /** The "goods coming back" rows of one gate pass line lose the same pieces, latest first, so both papers still agree. */
+  private async takeOffReturnRows(gatePassId: string, item: GatePassItem, pieces: number): Promise<void> {
+    const { data: returns, error } = await this.supabase.from("returns").select("id, created_at").eq("gate_pass_id", gatePassId);
+    if (error) throw new Error(friendlyDbError("reading the returned goods", error));
+    const order = new Map<string, number>((returns || []).map((r: any) => [String(r.id), Date.parse(r.created_at) || 0]));
+    if (order.size === 0) return;
+    const { data: rows, error: rowsErr } = await this.supabase
+      .from("return_items")
+      .select("id, return_id, product_id, gate_pass_item_id, quantity_returned_good")
+      .in("return_id", [...order.keys()]);
+    if (rowsErr) throw new Error(friendlyDbError("reading the returned goods", rowsErr));
+    const mine = (rows || [])
+      .filter((r: any) => (r.gate_pass_item_id ? r.gate_pass_item_id === item.id : r.product_id === item.productId))
+      .sort((a: any, b: any) => (order.get(String(b.return_id)) || 0) - (order.get(String(a.return_id)) || 0));
+    let left = pieces;
+    for (const r of mine) {
+      const n = Math.min(left, Number(r.quantity_returned_good || 0));
+      if (n <= 0) continue;
+      left -= n;
+      const { error: updErr } = await this.supabase
+        .from("return_items")
+        .update({ quantity_returned_good: Number(r.quantity_returned_good) - n })
+        .eq("id", r.id);
+      if (updErr) throw new Error(friendlyDbError("changing the returned goods", updErr));
+    }
+  }
+
+  /** A size corrected on the bill shows on its gate passes too, when no line of that item still has the old size. */
+  private async putNewSizesOnGatePasses(gatePasses: GatePass[], before: any[], after: any[]): Promise<void> {
+    const nextById = new Map(after.map((l) => [String(l.id), l]));
+    for (const l of before) {
+      const now = l?.id && l.entryType !== "note" ? nextById.get(String(l.id)) : undefined;
+      if (!now || !l.productId || now.productId !== l.productId || sameSize(now.sizeSpec, l.sizeSpec)) continue;
+      if (after.some((x) => x.productId === l.productId && sameSize(x.sizeSpec, l.sizeSpec))) continue;
+      for (const it of gatePasses.flatMap((gp) => gp.items || [])) {
+        if (it.productId !== l.productId || !sameSize(it.sizeSpec, l.sizeSpec)) continue;
+        const { error } = await this.supabase.from("gate_pass_items").update({ size_spec: now.sizeSpec || null }).eq("id", it.id);
+        if (error) throw new Error(friendlyDbError("changing the size on the gate pass", error));
+      }
+    }
+  }
+
+  /** Makes the bill's item rows the same as its lines: rows of removed lines go, the others are updated or added. */
+  private async saveBillItemRows(billId: string, lines: any[]): Promise<void> {
+    const { data: rows, error } = await this.supabase.from("bill_items").select("*").eq("bill_id", billId);
+    if (error) throw new Error(friendlyDbError("reading the bill's items", error));
+    const have = new Map<string, any>((rows || []).map((r: any) => [String(r.id), r]));
+    const wanted = new Set(lines.map((l) => String(l.id)));
+    const gone = [...have.values()].filter((r) => !wanted.has(String(r.id)));
+    if (gone.length > 0) {
+      const { error: delErr } = await this.supabase.from("bill_items").delete().in("id", gone.map((r) => r.id));
+      if (delErr) throw new Error(friendlyDbError("removing items from the bill", delErr));
+    }
+    const toAdd: Record<string, any>[] = [];
+    for (const l of lines) {
+      const isNote = l.entryType === "note";
+      const values: Record<string, any> = {
+        entry_type: isNote ? "note" : "product",
+        position: Number(l.position || 0),
+        item_order: Number(l.itemOrder ?? l.position ?? 0),
+        text: isNote ? l.text || l.itemName || "" : null,
+        product_id: isNote ? null : l.productId || null,
+        item_name: String((isNote ? l.text || l.itemName || "Note" : l.itemName) || "Item").slice(0, 255),
+        size_spec: isNote ? null : l.sizeSpec || null,
+        quantity: isNote ? 0 : l.quantity,
+        days: isNote ? 0 : l.days,
+        unit_price: isNote ? 0 : l.unitPrice,
+        amount: isNote ? 0 : l.amount,
+        notes: isNote ? null : l.notes || null,
+      };
+      const row = have.get(String(l.id));
+      if (!row) {
+        // A swapped or old line keeps the branch its item was under
+        toAdd.push({ id: l.id, bill_id: billId, bill_branch_id: gone.find((r) => r.product_id && r.product_id === l.productId)?.bill_branch_id || null, quantity_physically_returned: 0, created_at: new Date().toISOString(), ...values });
+        continue;
+      }
+      if (Object.keys(values).every((k) => String(values[k] ?? "") === String(row[k] ?? "") || (values[k] !== null && row[k] !== null && Number(values[k]) === Number(row[k])))) continue;
+      const { error: updErr } = await this.supabase.from("bill_items").update(values).eq("id", l.id);
+      if (updErr) throw new Error(friendlyDbError("changing items on the bill", updErr));
+    }
+    if (toAdd.length > 0) {
+      const { data: branches } = await this.supabase.from("bill_branches").select("id").eq("bill_id", billId).order("section_order", { ascending: true });
+      const firstBranch = (branches || [])[0]?.id || null;
+      const { error: insErr } = await this.supabase.from("bill_items").insert(toAdd.map((r) => ({ ...r, bill_branch_id: r.bill_branch_id || firstBranch })));
+      if (insErr) throw new Error(friendlyDbError("adding items to the bill", insErr));
+    }
   }
 
   async resolveDamageMissingIncident(
@@ -5254,7 +5714,16 @@ export class SupabaseStore {
     return (data || []).map(mapPaymentFromRow);
   }
 
+  /**
+   * Takes one payment (and the TDS cut from it). The bill is locked while the balance is checked, so two payments
+   * at the same moment can never add up to more than the balance; all or nothing.
+   */
   async recordPayment(data: any): Promise<Payment> {
+    if (this.executorOverride) return this.executeRecordPayment(data);
+    return this.withTransaction((txStore) => txStore.executeRecordPayment(data));
+  }
+
+  async executeRecordPayment(data: any): Promise<Payment> {
     const id = data.id || crypto.randomUUID();
 
     let customerId = data.customerId;
@@ -5290,7 +5759,7 @@ export class SupabaseStore {
     // Money is always taken against a bill, so it shows on that bill and in its history
     if (!data.billId) throw new Error("Open the bill and take the payment there (Payments → Take payment).");
     {
-      const b = await this.getBill(data.billId);
+      const b = await this.getBill(data.billId, { forUpdate: Boolean(this.executorOverride) });
       if (!b) throw new Error("Bill not found.");
       if (b.status === "CANCELLED") throw new Error("This bill is cancelled, so no money can be taken on it.");
       if (b.status === "CLOSED" && paymentType !== "DEPOSIT_REFUND" && paymentType !== "REFUND") {
@@ -5327,6 +5796,8 @@ export class SupabaseStore {
 
     // Receipt numbers: RCPT for money in, CN (credit note) for money given back, TDS for tax cut by the customer
     const numberCode = paymentType === "REFUND" ? "CN" : paymentType === "TDS" ? "TDS" : "RCPT";
+    // The company before the number, in the same order as a new bill with an advance (else the two could block each other)
+    if (this.executorOverride && companyId) await this.getCompany(companyId, { forUpdate: true });
     const paymentNumber = data.paymentNumber || (await this.nextDailyNumber("payments", "payment_number", numberCode));
     // TDS is not money that moved, so it has no cash or bank account
     const paymentMethod = paymentType === "TDS" ? "TDS" : data.paymentMethod && String(data.paymentMethod).toUpperCase() !== "TDS" ? data.paymentMethod : "CASH";
@@ -5526,17 +5997,33 @@ export class SupabaseStore {
    * worked out again without it. Owner/admin only (checked by the route).
    */
   async reversePayment(paymentId: string, reason: string, actorId?: any): Promise<Payment> {
+    if (this.executorOverride) return this.executeReversePayment(paymentId, reason, actorId);
+    return this.withTransaction((txStore) => txStore.executeReversePayment(paymentId, reason, actorId));
+  }
+
+  async executeReversePayment(paymentId: string, reason: string, actorId?: any): Promise<Payment> {
     const why = String(reason || "").trim();
     if (!why) throw new Error("Please write why this payment is being taken back.");
-    const { data: row, error } = await this.supabase.from("payments").select("*").eq("id", paymentId).maybeSingle();
-    if (error) throw new Error(friendlyDbError("reading the payment", error));
-    if (!row) throw new Error("Payment not found.");
+    const readPayment = async (lock: boolean): Promise<any> => {
+      let query: any = this.supabase.from("payments").select("*").eq("id", paymentId);
+      if (lock && typeof query.forUpdate === "function") query = query.forUpdate();
+      const { data, error } = await query.maybeSingle();
+      if (error) throw new Error(friendlyDbError("reading the payment", error));
+      if (!data) throw new Error("Payment not found.");
+      return data;
+    };
+    let row = await readPayment(false);
+    let bill: Bill | null = null;
+    if (this.executorOverride) {
+      // The bill first, then the payment (the order used everywhere), then look again: someone may just have taken it back
+      if (row.bill_id) bill = (await this.getBill(row.bill_id, { forUpdate: true })) || null;
+      row = await readPayment(true);
+    }
     if (row.is_reversed) throw new Error("This payment was already taken back.");
     const actor = this.resolveActor(actorId);
 
-    let bill: Bill | null = null;
     if (row.bill_id) {
-      bill = await this.getBill(row.bill_id);
+      if (!bill) bill = (await this.getBill(row.bill_id)) || null;
       if (bill?.status === "CANCELLED") throw new Error("This bill is cancelled, so its payments cannot be changed.");
       // A payment on a finished bill can be taken back too: the bill then has money to collect, so it opens again (below)
       if (bill && row.payment_type === "SECURITY_DEPOSIT") {
@@ -6424,7 +6911,8 @@ export class SupabaseStore {
       .select("*")
       .eq("id", id)
       .maybeSingle();
-    if (error) return undefined;
+    // The database did not answer: that is an error (500, try again), not "no such session", which would sign everybody out
+    if (error) throw new Error(friendlyDbError("checking the sign-in", error));
     return data ? mapSessionFromRow(data) : undefined;
   }
 

@@ -7,6 +7,8 @@ import type { Bill, Company } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { billReminderText, dateText, whatsAppLink } from "@/lib/books/statement";
+import { formatDate } from "@/components/makebill/shared";
+import DownloadExcel from "@/components/ui/DownloadExcel";
 
 /** India date (YYYY-MM-DD) of a saved time. */
 const indiaDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(iso));
@@ -201,6 +203,42 @@ export default function PendingBillsPage() {
           <input type="checkbox" checked={byCustomer} onChange={(e) => setByCustomer(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
           <Users className="w-4 h-4 text-slate-500" /> Group by customer
         </label>
+        <DownloadExcel
+          file={`Money to collect ${formatDate(today)}`}
+          disabled={!filtered.length}
+          sheets={() => [
+            {
+              name: "Bill by bill",
+              about: [`As of ${formatDate(today)}`],
+              rows: filtered,
+              columns: [
+                { label: "Bill no.", value: (b: Bill) => b.billNumber },
+                { label: "Bill date", type: "date", value: (b: Bill) => b.billDate },
+                { label: "Customer", width: 30, value: (b: Bill) => b.customerName },
+                { label: "Phone", width: 14, value: (b: Bill) => b.customerPhone },
+                { label: "Company", width: 26, value: (b: Bill) => b.companySnapshot?.displayName || b.companySnapshot?.name },
+                { label: "Days", type: "number", total: false, width: 8, value: (b: Bill) => daysBetween(b.billDate, today) },
+                { label: "Bill total", type: "money", value: (b: Bill) => b.grandTotal },
+                { label: "Received", type: "money", value: (b: Bill) => Number(b.amountPaid || 0) + Number(b.advancePaid || 0) },
+                { label: "To collect", type: "money", value: (b: Bill) => b.balanceDue },
+              ],
+            },
+            {
+              name: "Customer by customer",
+              about: [`As of ${formatDate(today)}`],
+              rows: groups,
+              columns: [
+                { label: "Customer", width: 30, value: (g: CustomerGroup) => g.name },
+                { label: "Phone", width: 14, value: (g: CustomerGroup) => g.phone },
+                { label: "Bills", type: "number", total: true, width: 8, value: (g: CustomerGroup) => g.bills.length },
+                { label: "Oldest bill", type: "date", value: (g: CustomerGroup) => g.oldestDate },
+                { label: "Bill value", type: "money", value: (g: CustomerGroup) => g.grand },
+                { label: "Received", type: "money", value: (g: CustomerGroup) => g.paid },
+                { label: "To collect", type: "money", value: (g: CustomerGroup) => g.balance },
+              ],
+            },
+          ]}
+        />
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -235,7 +273,7 @@ export default function PendingBillsPage() {
           </div>
         ) : byCustomer ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="cards cards-tab w-full text-xs text-left">
               <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Customer</th>
@@ -252,7 +290,7 @@ export default function PendingBillsPage() {
                   const days = daysBetween(g.oldestDate, today);
                   return (
                     <tr key={g.key} className="hover:bg-slate-50/60 align-top">
-                      <td className="py-2 px-3">
+                      <td className="card-title py-2 px-3">
                         <div className="font-semibold text-slate-800">{g.name}</div>
                         {canSeeStatement && g.bills[0]?.customerId && (
                           <Link
@@ -270,14 +308,14 @@ export default function PendingBillsPage() {
                           ))}
                         </div>
                       </td>
-                      <td className="py-2 px-3 font-mono">{g.phone || "—"}</td>
-                      <td className="py-2 px-3 text-right font-mono">{g.bills.length}</td>
-                      <td className="py-2 px-3 font-mono whitespace-nowrap">
+                      <td data-label="Phone" className="py-2 px-3 font-mono">{g.phone || "—"}</td>
+                      <td data-label="Bills" className="py-2 px-3 text-right font-mono">{g.bills.length}</td>
+                      <td data-label="Oldest bill" className="py-2 px-3 font-mono whitespace-nowrap">
                         {g.oldestDate} <span className={ageClass(days)}>({days}d)</span>
                       </td>
-                      <td className="py-2 px-3 text-right font-mono">{formatINR(g.grand)}</td>
-                      <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(g.paid)}</td>
-                      <td className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{formatINR(g.balance)}</td>
+                      <td data-label="Bill value" className="py-2 px-3 text-right font-mono">{formatINR(g.grand)}</td>
+                      <td data-label="Received" className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(g.paid)}</td>
+                      <td data-label="To collect" className="card-side py-2 px-3 text-right font-mono text-rose-700 font-semibold">{formatINR(g.balance)}</td>
                     </tr>
                   );
                 })}
@@ -286,7 +324,7 @@ export default function PendingBillsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="cards cards-tab w-full text-xs text-left">
               <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
@@ -305,19 +343,19 @@ export default function PendingBillsPage() {
                   const days = daysBetween(b.billDate, today);
                   return (
                     <tr key={b.id} className="hover:bg-slate-50/60">
-                      <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
+                      <td data-label="Bill No." className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
                         <Link href={`/bills/${b.id}`} className="text-indigo-700 hover:underline">
                           {b.billNumber}
                         </Link>
                       </td>
-                      <td className="py-2 px-3 font-semibold text-slate-800">{b.customerName}</td>
-                      <td className="py-2 px-3 font-mono">{b.customerPhone || "—"}</td>
-                      <td className="py-2 px-3 font-mono whitespace-nowrap">{b.billDate}</td>
-                      <td className={`py-2 px-3 text-right font-mono ${ageClass(days)}`}>{days}</td>
-                      <td className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
-                      <td className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0) + Number(b.advancePaid || 0))}</td>
-                      <td className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{formatINR(Number(b.balanceDue || 0))}</td>
-                      <td className="py-2 px-3 text-right whitespace-nowrap align-top">
+                      <td className="card-title py-2 px-3 font-semibold text-slate-800">{b.customerName}</td>
+                      <td data-label="Phone" className="py-2 px-3 font-mono">{b.customerPhone || "—"}</td>
+                      <td data-label="Bill date" className="py-2 px-3 whitespace-nowrap">{formatDate(b.billDate)}</td>
+                      <td data-label="Days" className={`py-2 px-3 text-right font-mono ${ageClass(days)}`}>{days}</td>
+                      <td data-label="Grand total" className="py-2 px-3 text-right font-mono">{formatINR(Number(b.grandTotal || 0))}</td>
+                      <td data-label="Paid" className="py-2 px-3 text-right font-mono text-emerald-700">{formatINR(Number(b.amountPaid || 0) + Number(b.advancePaid || 0))}</td>
+                      <td data-label="Balance" className="card-side py-2 px-3 text-right font-mono text-rose-700 font-semibold">{formatINR(Number(b.balanceDue || 0))}</td>
+                      <td className="card-actions py-2 px-3 text-right whitespace-nowrap align-top">
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
                           {canRemind &&
                             (() => {
@@ -376,7 +414,7 @@ export default function PendingBillsPage() {
             </p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="cards cards-tab w-full text-sm text-left">
               <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3 font-medium">Bill no.</th>
@@ -391,15 +429,15 @@ export default function PendingBillsPage() {
               <tbody className="divide-y divide-slate-100">
                 {depositBills.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50/60">
-                    <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
+                    <td data-label="Bill no." className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
                       <Link href={`/bills/${b.id}`} className="text-indigo-700 hover:underline">
                         {b.billNumber}
                       </Link>
                     </td>
-                    <td className="py-2 px-3 text-slate-800">{b.customerName}</td>
-                    <td className="py-2 px-3 font-mono">{b.customerPhone || "—"}</td>
-                    <td className="py-2 px-3 text-right font-mono font-semibold text-amber-800">{formatINR(Number(b.securityDepositHeld || 0))}</td>
-                    <td className="py-2 px-3 text-right whitespace-nowrap">
+                    <td className="card-title py-2 px-3 text-slate-800">{b.customerName}</td>
+                    <td data-label="Phone" className="py-2 px-3 font-mono">{b.customerPhone || "—"}</td>
+                    <td data-label="Deposit held" className="card-side py-2 px-3 text-right font-mono font-semibold text-amber-800">{formatINR(Number(b.securityDepositHeld || 0))}</td>
+                    <td className="card-actions py-2 px-3 text-right whitespace-nowrap">
                       {canRecordPayment && (
                         <Link
                           href={`/bills/${b.id}#payments`}

@@ -14,6 +14,8 @@ import AttachmentsPanel from "@/components/ui/AttachmentsPanel";
 import type { Company, Product } from "@/lib/types";
 import { companyLabel, mainCompany, recordCompanyId } from "@/lib/books/companies";
 import type { Purchase, Vendor } from "@/lib/types/modules";
+import DownloadExcel from "@/components/ui/DownloadExcel";
+import { usePeriod } from "@/components/books/Period";
 
 /** gstTouched: GST % picked by hand, so a vendor change does not reset it. */
 type Row = { key: string; productId: string; itemName: string; quantity: string; rate: string; gstRate: string; gstTouched?: boolean };
@@ -153,15 +155,16 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
     [products]
   );
 
+  const dates = usePeriod("all", ["all", "month", "last-month", "year", "last-year", "custom"]);
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (!needle) return purchases;
-    return purchases.filter((p) =>
-      [p.purchaseNumber, p.vendorName, p.vendorInvoiceNumber, p.vendorGstin, p.notes, ...p.items.map((i) => i.itemName)].some((f) =>
+    return purchases.filter((p) => dates.covers(p.purchaseDate)).filter((p) =>
+      !needle || [p.purchaseNumber, p.vendorName, p.vendorInvoiceNumber, p.vendorGstin, p.notes, ...p.items.map((i) => i.itemName)].some((f) =>
         String(f || "").toLowerCase().includes(needle)
       )
     );
-  }, [purchases, search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [purchases, search, dates.range]);
   const visibleTotal = useMemo(() => round2(visible.reduce((s, p) => s + Number(p.totalAmount || 0), 0)), [visible]);
   const selected = useMemo(() => purchases.find((p) => p.id === openId) || null, [purchases, openId]);
 
@@ -393,13 +396,13 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           </h1>
           <p className="text-xs text-slate-500 mt-1">Items bought from vendors, with photos of the vendor bill. Items from the stock list can be added to stock.</p>
         </div>
-        <div className="flex gap-2 self-start sm:self-auto">
-          <Link href="/vendors" className="text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5">
-            <Truck className="w-3.5 h-3.5" /> Vendors
+        <div className="flex gap-2 shrink-0 whitespace-nowrap self-start sm:self-auto">
+          <Link href="/vendors" className="h-11 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-base text-slate-700 inline-flex items-center gap-2">
+            <Truck className="w-4 h-4" strokeWidth={1.75} /> Vendors
           </Link>
           {canManage && (
-            <button onClick={openNew} className="text-xs font-semibold px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5" /> New purchase
+            <button onClick={openNew} className="h-11 px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-base font-medium text-white inline-flex items-center gap-2">
+              <Plus className="w-4 h-4" strokeWidth={1.75} /> New purchase
             </button>
           )}
         </div>
@@ -528,7 +531,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           </div>
 
           <div className="border border-slate-200 rounded-lg overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[760px]">
+            <table className="cards cards-form w-full text-left text-xs min-w-[760px]">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                   <th className="py-2 px-2 w-64">Item from stock list</th>
@@ -543,7 +546,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => (
                   <tr key={r.key}>
-                    <td className="py-2 px-2">
+                    <td data-label="Item from stock list" className="py-2 px-2">
                       <SearchableSelect
                         options={productOptions}
                         value={r.productId}
@@ -554,7 +557,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                         ariaLabel="Item from stock list"
                       />
                     </td>
-                    <td className="py-2 px-2">
+                    <td data-label="Item description" className="py-2 px-2">
                       <input
                         type="text"
                         value={r.itemName}
@@ -563,7 +566,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                         className="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-slate-900"
                       />
                     </td>
-                    <td className="py-2 px-2">
+                    <td data-label="Qty" className="py-2 px-2">
                       <input
                         type="number"
                         min={0}
@@ -573,7 +576,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                         className="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-right text-slate-900"
                       />
                     </td>
-                    <td className="py-2 px-2">
+                    <td data-label="Rate before GST (₹)" className="py-2 px-2">
                       <input
                         type="number"
                         min={0}
@@ -583,7 +586,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                         className="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-right text-slate-900"
                       />
                     </td>
-                    <td className="py-2 px-2">
+                    <td data-label="GST %" className="py-2 px-2">
                       <select
                         value={r.gstRate}
                         aria-label="GST %"
@@ -597,8 +600,8 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                         ))}
                       </select>
                     </td>
-                    <td className="py-2 px-2 text-right font-semibold text-slate-900">{formatINR(round2((Number(r.quantity) || 0) * (Number(r.rate) || 0)))}</td>
-                    <td className="py-2 px-2 text-right">
+                    <td data-label="Amount" className="py-2 px-2 text-right font-semibold text-slate-900">{formatINR(round2((Number(r.quantity) || 0) * (Number(r.rate) || 0)))}</td>
+                    <td className="card-actions py-2 px-2 text-right">
                       {rows.length > 1 && (
                         <button type="button" onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))} className="text-rose-600 hover:text-rose-800" aria-label="Remove item">
                           <X className="w-4 h-4" />
@@ -725,8 +728,8 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
         </form>
       )}
 
-      <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row sm:items-center gap-3 shadow-xs">
-        <div className="relative flex-1">
+      <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 shadow-xs">
+        <div className="relative flex-1 sm:min-w-64">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -736,13 +739,39 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
             className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-1.5 text-xs"
           />
         </div>
+        <div className="flex flex-wrap items-center gap-2">{dates.picker}</div>
+        <DownloadExcel
+          file={`Purchases ${dates.label}`}
+          disabled={!visible.length}
+          sheets={() => [
+            {
+              name: "Purchases",
+              about: [dates.label],
+              rows: visible,
+              columns: [
+                { label: "Purchase no.", value: (p: Purchase) => p.purchaseNumber },
+                { label: "Date", type: "date", value: (p: Purchase) => p.purchaseDate },
+                { label: "Vendor", width: 28, value: (p: Purchase) => p.vendorName },
+                { label: "Vendor GSTIN", value: (p: Purchase) => p.vendorGstin },
+                { label: "Vendor bill no.", value: (p: Purchase) => p.vendorInvoiceNumber },
+                { label: "Company", width: 26, value: purchaseCompanyName },
+                { label: "Items", width: 44, value: (p: Purchase) => p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ") },
+                { label: "Before GST", type: "money", value: (p: Purchase) => p.subtotal },
+                { label: "GST", type: "money", value: (p: Purchase) => p.gstAmount },
+                { label: "Other charges", type: "money", value: (p: Purchase) => p.otherCharges },
+                { label: "Total", type: "money", value: (p: Purchase) => p.totalAmount },
+                { label: "We owe", type: "money", value: (p: Purchase) => (p.paymentStatus === "PAID" ? 0 : (p.balanceDue ?? p.totalAmount)) },
+              ],
+            },
+          ]}
+        />
         <div className="text-xs text-slate-600 whitespace-nowrap">
           {visible.length} purchase{visible.length === 1 ? "" : "s"} · <span className="font-semibold text-slate-900">{formatINR(visibleTotal)}</span>
         </div>
       </div>
 
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
-        <table className="w-full text-left text-xs">
+        <table className="cards cards-tab w-full text-left text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Purchase</th>
@@ -773,18 +802,18 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
             ) : (
               visible.map((p) => (
                 <tr key={p.id} className="hover:bg-blue-50/40 cursor-pointer" onClick={() => setOpenId(p.id)}>
-                  <td className="py-3 px-3 font-semibold text-blue-700 font-mono">{p.purchaseNumber}</td>
-                  <td className="py-3 px-3 text-slate-700 whitespace-nowrap">{formatDate(p.purchaseDate)}</td>
-                  <td className="py-3 px-3 font-semibold text-slate-900">{p.vendorName}</td>
-                  <td className="py-3 px-3 text-slate-600">{p.vendorInvoiceNumber || "—"}</td>
-                  {showCompanyColumn && <td className="py-3 px-3 text-slate-700">{purchaseCompanyName(p)}</td>}
-                  <td className="py-3 px-3 text-slate-600 max-w-xs truncate" title={p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ")}>
+                  <td data-label="Purchase" className="py-3 px-3 font-semibold text-blue-700 font-mono">{p.purchaseNumber}</td>
+                  <td data-label="Date" className="py-3 px-3 text-slate-700 whitespace-nowrap">{formatDate(p.purchaseDate)}</td>
+                  <td className="card-title py-3 px-3 font-semibold text-slate-900">{p.vendorName}</td>
+                  <td data-label="Vendor bill no." className="py-3 px-3 text-slate-600">{p.vendorInvoiceNumber || "—"}</td>
+                  {showCompanyColumn && <td data-label="Company" className="py-3 px-3 text-slate-700">{purchaseCompanyName(p)}</td>}
+                  <td data-label="Items" className="py-3 px-3 text-slate-600 max-w-xs truncate" title={p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ")}>
                     {p.items.map((i) => `${i.itemName} × ${i.quantity}`).join(", ")}
                   </td>
-                  <td className="py-3 px-3 text-right font-semibold text-slate-900">{formatINR(p.totalAmount)}</td>
-                  <td className="py-3 px-3 whitespace-nowrap">
+                  <td data-label="Total" className="card-side py-3 px-3 text-right font-semibold text-slate-900">{formatINR(p.totalAmount)}</td>
+                  <td data-label="Payment" className="py-3 px-3 whitespace-nowrap">
                     {p.paymentStatus === "PAID" ? (
-                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Paid</span>
+                      <span className="pill pill-green">Paid</span>
                     ) : (
                       <span className="inline-flex items-center gap-2">
                         <span className="text-rose-700 font-semibold">We owe {formatINR(p.balanceDue ?? p.totalAmount)}</span>
@@ -792,7 +821,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                           <Link
                             href={`/purchases/payments?purchase=${p.id}`}
                             onClick={(e) => e.stopPropagation()}
-                            className="text-2xs font-semibold px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                            className="inline-flex h-9 items-center px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700"
                           >
                             Pay
                           </Link>
@@ -800,14 +829,14 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                       </span>
                     )}
                   </td>
-                  <td className="py-3 px-3">
+                  <td data-label="Stock" className="py-3 px-3">
                     {p.addedToStock ? (
-                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Added</span>
+                      <span className="pill pill-green">Added</span>
                     ) : (
-                      <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-50 text-slate-600 border border-slate-200">Not added</span>
+                      <span className="pill pill-gray">Not added</span>
                     )}
                   </td>
-                  <td className="py-3 px-3 text-center">{p.photoCount ? <span className="font-semibold text-indigo-700">{p.photoCount}</span> : <span className="text-slate-500">—</span>}</td>
+                  <td data-label="Photos" className="py-3 px-3 text-center">{p.photoCount ? <span className="font-semibold text-indigo-700">{p.photoCount}</span> : <span className="text-slate-500">—</span>}</td>
                 </tr>
               ))
             )}
@@ -824,9 +853,9 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                   <PackagePlus className="w-5 h-5 text-blue-600" />
                   {selected.purchaseNumber}
                   {selected.addedToStock ? (
-                    <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Added to stock</span>
+                    <span className="pill pill-green">Added to stock</span>
                   ) : (
-                    <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-50 text-slate-600 border border-slate-200">Not added to stock</span>
+                    <span className="pill pill-gray">Not added to stock</span>
                   )}
                 </h2>
                 <p className="text-slate-500 mt-0.5">
@@ -1014,7 +1043,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
             </div>
 
             <div className="border border-slate-200 rounded-lg overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="cards w-full text-left text-xs">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
                     <th className="py-2 px-3">Item</th>
@@ -1027,37 +1056,37 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
                 <tbody className="divide-y divide-slate-100">
                   {selected.items.map((it, i) => (
                     <tr key={i}>
-                      <td className="py-2 px-3">
+                      <td className="card-title py-2 px-3">
                         <span className="font-semibold text-slate-900">{it.itemName}</span>
                         {it.productId ? (
-                          <span className="ml-2 text-2xs px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-semibold">Stock list</span>
+                          <span className="pill pill-blue ml-2">Stock list</span>
                         ) : null}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono">{it.quantity}</td>
-                      <td className="py-2 px-3 text-right">{formatINR(it.rate)}</td>
-                      <td className="py-2 px-3 text-right">{it.gstRate}%</td>
-                      <td className="py-2 px-3 text-right font-semibold">{formatINR(it.amount)}</td>
+                      <td data-label="Qty" className="py-2 px-3 text-right font-mono">{it.quantity}</td>
+                      <td data-label="Rate before GST" className="py-2 px-3 text-right">{formatINR(it.rate)}</td>
+                      <td data-label="GST" className="py-2 px-3 text-right">{it.gstRate}%</td>
+                      <td data-label="Amount" className="card-side py-2 px-3 text-right font-semibold">{formatINR(it.amount)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot className="border-t border-slate-200 bg-slate-50/60">
                   <tr>
                     <td colSpan={4} className="py-1.5 px-3 text-right text-slate-600">Subtotal</td>
-                    <td className="py-1.5 px-3 text-right font-semibold">{formatINR(selected.subtotal)}</td>
+                    <td data-label="Amount" className="py-1.5 px-3 text-right font-semibold">{formatINR(selected.subtotal)}</td>
                   </tr>
                   <tr>
                     <td colSpan={4} className="py-1.5 px-3 text-right text-slate-600">GST</td>
-                    <td className="py-1.5 px-3 text-right font-semibold">{formatINR(selected.gstAmount)}</td>
+                    <td data-label="Amount" className="py-1.5 px-3 text-right font-semibold">{formatINR(selected.gstAmount)}</td>
                   </tr>
                   {Number(selected.otherCharges) > 0 && (
                     <tr>
                       <td colSpan={4} className="py-1.5 px-3 text-right text-slate-600">Other charges</td>
-                      <td className="py-1.5 px-3 text-right font-semibold">{formatINR(selected.otherCharges)}</td>
+                      <td data-label="Amount" className="py-1.5 px-3 text-right font-semibold">{formatINR(selected.otherCharges)}</td>
                     </tr>
                   )}
                   <tr>
                     <td colSpan={4} className="py-2 px-3 text-right font-semibold text-slate-800">Total</td>
-                    <td className="py-2 px-3 text-right font-semibold text-slate-900 text-sm">{formatINR(selected.totalAmount)}</td>
+                    <td data-label="Amount" className="py-2 px-3 text-right font-semibold text-slate-900 text-sm">{formatINR(selected.totalAmount)}</td>
                   </tr>
                 </tfoot>
               </table>

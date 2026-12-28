@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { FileSpreadsheet, FileText, Loader2, Package, Receipt, Search, ShoppingCart, Store, Users } from "lucide-react";
 import { formatINR } from "@/lib/calculations/financial";
 import { billStatusLabel, orderStatusLabel } from "@/lib/statusLabels";
+import { formatDate } from "@/components/makebill/shared";
 
 type HitKind = "BILL" | "QUOTATION" | "CUSTOMER" | "PRODUCT" | "VENDOR" | "PURCHASE" | "EWAY_BILL";
 
@@ -36,7 +37,14 @@ const prettyStatus = (s: string, kind: HitKind) =>
 
 function SearchScreen() {
   const searchParams = useSearchParams();
-  const [query, setQuery] = useState(() => searchParams.get("q") || "");
+  const asked = searchParams.get("q") || "";
+  const [query, setQuery] = useState(asked);
+  // Searched again from the box in the side menu while this page is open
+  const [lastAsked, setLastAsked] = useState(asked);
+  if (asked !== lastAsked) {
+    setLastAsked(asked);
+    if (asked.trim() !== query.trim()) setQuery(asked);
+  }
   const [result, setResult] = useState<{ term: string; hits: SearchHit[]; error?: string } | null>(null);
 
   const term = query.trim();
@@ -130,10 +138,10 @@ function SearchScreen() {
                           {h.subtitle && <span className="block text-slate-500 truncate">{h.subtitle}</span>}
                         </span>
                         <span className="flex items-center gap-2 shrink-0 text-right">
-                          {h.date && <span className="font-mono text-slate-500 hidden sm:inline">{String(h.date).slice(0, 10)}</span>}
+                          {h.date && <span className="text-slate-500 hidden sm:inline">{formatDate(String(h.date))}</span>}
                           {typeof h.amount === "number" && <span className="font-mono text-slate-800">{formatINR(h.amount)}</span>}
                           {h.status && (
-                            <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-slate-100 text-slate-700 border-slate-200 whitespace-nowrap">
+                            <span className="pill pill-gray">
                               {prettyStatus(h.status, h.kind)}
                             </span>
                           )}

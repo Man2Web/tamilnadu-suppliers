@@ -37,7 +37,7 @@ export function documentErrorResponse(req: Request, status: number, message: str
 <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px">
 <h1 style="font-size:20px;margin:0 0 8px">Could not open the document</h1>
 <p style="font-size:16px;line-height:1.5;margin:0 0 16px">${escapeHtml(message)}</p>
-<p style="font-size:15px;margin:0"><a href="javascript:window.close()" style="color:#1d4ed8">Close this tab</a> and try again. If it keeps happening, tell the owner.</p>
+<p style="font-size:15px;margin:0"><a href="javascript:window.close()" style="color:#c81119">Close this tab</a> and try again. If it keeps happening, tell the owner.</p>
 </div></body></html>`;
   return new NextResponse(html, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
 }

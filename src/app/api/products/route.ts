@@ -5,6 +5,7 @@ import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { addOpeningStock, refuseStockChange } from "@/lib/inventory/productStock";
 import { categoryOrDefault, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 /** Blank means 0; anything else must be a whole number 0 or more (null when it is not). */
 function wholeCount(value: unknown): number | null {
@@ -44,7 +45,7 @@ export async function GET(req: Request) {
   return NextResponse.json(products);
 }
 
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await checkPermissionGuardAsync(req, "products:create");
   if (denied) return denied;
 
@@ -82,9 +83,9 @@ export async function POST(req: Request) {
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});
 
-export async function PUT(req: Request) {
+export const PUT = withRequestKey(async function PUT(req: Request) {
   const denied = await checkPermissionGuardAsync(req, "products:edit");
   if (denied) return denied;
 
@@ -101,4 +102,4 @@ export async function PUT(req: Request) {
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

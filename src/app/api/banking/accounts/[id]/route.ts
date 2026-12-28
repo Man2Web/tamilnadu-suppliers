@@ -4,6 +4,7 @@ import { requireOwnerOrAdmin } from "@/lib/books/guard";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { statementFor } from "@/lib/books/banking";
 import { todayInIndia } from "@/lib/books/dashboard";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 type Ctx = { params: Promise<{ id: string }> };
 const isDate = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   }
 }
 
-export async function PUT(req: NextRequest, { params }: Ctx) {
+export const PUT = withRequestKey(async function PUT(req: NextRequest, { params }: Ctx) {
   const { denied } = await requireOwnerOrAdmin(req);
   if (denied) return denied;
   try {
@@ -42,9 +43,9 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the account.") }, { status: 400 });
   }
-}
+});
 
-export async function DELETE(req: NextRequest, { params }: Ctx) {
+export const DELETE = withRequestKey(async function DELETE(req: NextRequest, { params }: Ctx) {
   const { denied } = await requireOwnerOrAdmin(req);
   if (denied) return denied;
   try {
@@ -53,4 +54,4 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not remove the account.") }, { status: 400 });
   }
-}
+});

@@ -132,6 +132,23 @@ describe("Production Authentication, Logout & Live Server Audit", () => {
       assert.equal(actor.isSessionRejected, true);
     });
 
+    it("6b. a database that does not answer is an error (500), never a sign-out", async () => {
+      const token = await createSessionToken(FAKE_USERS["u-admin"], "sid-hiccup-1");
+      ctx.overrides.getSession = async () => {
+        throw new Error("Could not finish checking the sign-in. Please try again.");
+      };
+      const me = (await import("../../src/app/api/auth/me/route")).GET as any;
+      const res = await me(new NextRequest("http://localhost:3000/api/auth/me", { headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` } }));
+      assert.equal(res.status, 500);
+      assert.equal(res.headers.get("set-cookie"), null, "the sign-in cookie must stay");
+    });
+
+    it("6c. the store reports a database error instead of saying the session does not exist", async () => {
+      const src = (await import("node:fs")).readFileSync(new URL("../../src/lib/db/supabaseStore.ts", import.meta.url), "utf8");
+      const body = src.slice(src.indexOf("async getSession("), src.indexOf("async getSession(") + 900);
+      assert.match(body, /if \(error\) throw/);
+    });
+
     it("7. allows active session and touches last_activity_at", async () => {
       let touched = false;
       const token = await createSessionToken(FAKE_USERS["u-admin"], "sid-active-1");

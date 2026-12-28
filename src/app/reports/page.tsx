@@ -5,9 +5,11 @@ import Link from "next/link";
 import { BarChart3 } from "lucide-react";
 import type { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
-import { depositsHeldOn, financialYearOf, isLiveBill, moneyToCollect, todayInIndia } from "@/lib/books/dashboard";
+import { depositsHeldOn, isLiveBill, moneyToCollect } from "@/lib/books/dashboard";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { CompanyPicker, ReportsHub, reportTitle, useReportCompany } from "@/components/reports/ReportParts";
+import DownloadExcel from "@/components/ui/DownloadExcel";
+import { usePeriod } from "@/components/books/Period";
 
 // ============================================================================
 // Bills report: every bill raised (not drafts, not cancelled) with its total
@@ -15,7 +17,6 @@ import { CompanyPicker, ReportsHub, reportTitle, useReportCompany } from "@/comp
 // For all companies or one (?companyId=, filtered by the bills API).
 // ============================================================================
 
-type Period = "month" | "year" | "all";
 
 const dateLabel = (d?: string | null) =>
   d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
@@ -33,7 +34,7 @@ function BillsReport() {
   const { isAdmin } = useAuth();
   const { companyId, setCompanyId, companies, chosen } = useReportCompany();
   const [result, setResult] = useState<{ companyId: string; bills: Bill[] | null; error: string | null } | null>(null);
-  const [period, setPeriod] = useState<Period>("year");
+  const dates = usePeriod("year", ["month", "last-month", "year", "last-year", "all", "custom"]);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,19 +56,12 @@ function BillsReport() {
   const error = ready ? result.error : null;
   const manyCompanies = (companies?.length || 0) > 1;
 
-  const today = todayInIndia();
-  const fy = financialYearOf(today);
-  const range: { from: string; to: string; label: string } | null =
-    period === "month"
-      ? { from: `${today.slice(0, 7)}-01`, to: `${today.slice(0, 7)}-31`, label: "this month" }
-      : period === "year"
-        ? { from: fy.start, to: fy.end, label: fy.label }
-        : null;
+  const inWords = dates.range ? dates.label : "";
 
   // Drafts and cancelled bills are not sales (same rule as Home).
   const liveBills = useMemo(() => (bills || []).filter(isLiveBill), [bills]);
   const shown = liveBills
-    .filter((b) => !range || (String(b.billDate).slice(0, 10) >= range.from && String(b.billDate).slice(0, 10) <= range.to))
+    .filter((b) => dates.covers(b.billDate))
     .sort((a, b) => String(b.billDate).localeCompare(String(a.billDate)) || String(b.billNumber).localeCompare(String(a.billNumber)));
   const sales = shown.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
   const shownTaxable = shown.reduce((s, b) => s + (Number(b.taxableAmount) || 0), 0);
@@ -101,24 +95,31 @@ function BillsReport() {
             onChange={setCompanyId}
             className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-300"
           />
-          <div className="flex max-w-full overflow-x-auto gap-1 rounded-lg border border-slate-300 bg-white p-1" role="radiogroup" aria-label="Period">
-            {([
-              ["month", "This month"],
-              ["year", "This financial year"],
-              ["all", "All time"],
-            ] as const).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="radio"
-                aria-checked={period === key}
-                onClick={() => setPeriod(key)}
-                className={`h-9 px-3 rounded-md text-sm whitespace-nowrap ${period === key ? "bg-blue-700 text-white font-medium" : "text-slate-700 hover:bg-slate-50"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {dates.picker}
+          <DownloadExcel
+            file={`Bills ${dates.label}`}
+            disabled={!shown.length}
+            sheets={() => [
+              {
+                name: "Bills",
+                about: [companyId ? chosen?.name || "" : "All companies", dates.label],
+                rows: shown,
+                columns: [
+                  { label: "Bill no.", value: (b: Bill) => b.billNumber },
+                  { label: "Date", type: "date", value: (b: Bill) => b.billDate },
+                  { label: "Company", width: 26, value: (b: Bill) => b.companySnapshot?.displayName || b.companySnapshot?.name },
+                  { label: "Customer", width: 30, value: (b: Bill) => b.customerName },
+                  { label: "Customer GSTIN", value: (b: Bill) => b.customerGstin },
+                  { label: "Before GST", type: "money", value: (b: Bill) => b.taxableAmount },
+                  { label: "CGST", type: "money", value: (b: Bill) => b.cgstAmount },
+                  { label: "SGST", type: "money", value: (b: Bill) => b.sgstAmount },
+                  { label: "IGST", type: "money", value: (b: Bill) => b.igstAmount },
+                  { label: "Bill total", type: "money", value: (b: Bill) => b.grandTotal },
+                  { label: "Money to collect", type: "money", value: (b: Bill) => Math.max(0, Number(b.balanceDue) || 0) },
+                ],
+              },
+            ]}
+          />
         </div>
       </div>
 
@@ -129,7 +130,7 @@ function BillsReport() {
           <div className="text-sm text-slate-500">Sales</div>
           <div className="text-2xl font-semibold text-slate-900 tabular-nums mt-1">{formatINR(sales)}</div>
           <div className="text-sm text-slate-500 mt-1">
-            {shown.length} {shown.length === 1 ? "bill" : "bills"} {range ? `in ${range.label}` : "in all"}
+            {shown.length} {shown.length === 1 ? "bill" : "bills"} {inWords ? `· ${inWords}` : "in all"}
           </div>
         </div>
 
@@ -154,10 +155,10 @@ function BillsReport() {
       </div>
 
       <div className="bg-white rounded-xl p-5 border border-slate-200 space-y-3">
-        <h2 className="text-[15px] font-semibold text-slate-900">Bills {range ? `in ${range.label}` : "(all time)"}</h2>
+        <h2 className="text-[15px] font-semibold text-slate-900">Bills · {inWords || "all dates"}</h2>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm min-w-[860px]">
+          <table className="cards cards-tab w-full text-left text-sm min-w-[860px]">
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <th className="py-2.5 px-3 font-medium">Bill no.</th>
@@ -180,24 +181,24 @@ function BillsReport() {
               ) : shown.length === 0 ? (
                 <tr>
                   <td colSpan={columns} className="py-8 text-center text-slate-500">
-                    No bills {range ? `in ${range.label}` : "yet"}
+                    {inWords ? "No bills in these dates" : "No bills yet"}
                   </td>
                 </tr>
               ) : (
                 shown.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50">
-                    <td className="py-2 px-3 font-medium">
+                    <td data-label="Bill no." className="py-2 px-3 font-medium">
                       <Link href={`/bills/${b.id}`} className="text-blue-700 hover:underline">
                         {b.billNumber}
                       </Link>
                     </td>
-                    <td className="py-2 px-3 text-slate-600 whitespace-nowrap">{dateLabel(b.billDate)}</td>
-                    {showCompany && <td className="py-2 px-3 text-slate-700">{b.companySnapshot?.displayName}</td>}
-                    <td className="py-2 px-3 text-slate-900">{b.customerName}</td>
-                    <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(b.taxableAmount)}</td>
-                    <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(b.totalTax)}</td>
-                    <td className="py-2 px-3 text-right tabular-nums font-medium text-slate-900">{formatINR(b.grandTotal)}</td>
-                    <td className="py-2 px-3 text-right tabular-nums font-medium text-amber-700">
+                    <td data-label="Date" className="py-2 px-3 text-slate-600 whitespace-nowrap">{dateLabel(b.billDate)}</td>
+                    {showCompany && <td data-label="Company" className="py-2 px-3 text-slate-700">{b.companySnapshot?.displayName}</td>}
+                    <td className="card-title py-2 px-3 text-slate-900">{b.customerName}</td>
+                    <td data-label="Before GST" className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(b.taxableAmount)}</td>
+                    <td data-label="GST" className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(b.totalTax)}</td>
+                    <td data-label="Bill total" className="card-side py-2 px-3 text-right tabular-nums font-medium text-slate-900">{formatINR(b.grandTotal)}</td>
+                    <td data-label="Money to collect" className="py-2 px-3 text-right tabular-nums font-medium text-amber-700">
                       {Number(b.balanceDue) > 0.005 ? formatINR(b.balanceDue) : "–"}
                     </td>
                   </tr>
@@ -210,10 +211,10 @@ function BillsReport() {
                   <td colSpan={showCompany ? 4 : 3} className="py-2.5 px-3 text-slate-700">
                     Total of {shown.length} {shown.length === 1 ? "bill" : "bills"}
                   </td>
-                  <td className="py-2.5 px-3 text-right tabular-nums">{formatINR(shownTaxable)}</td>
-                  <td className="py-2.5 px-3 text-right tabular-nums">{formatINR(shownTax)}</td>
-                  <td className="py-2.5 px-3 text-right tabular-nums text-slate-900">{formatINR(sales)}</td>
-                  <td className="py-2.5 px-3 text-right tabular-nums text-amber-700">{formatINR(shownToCollect)}</td>
+                  <td data-label="Before GST" className="py-2.5 px-3 text-right tabular-nums">{formatINR(shownTaxable)}</td>
+                  <td data-label="GST" className="py-2.5 px-3 text-right tabular-nums">{formatINR(shownTax)}</td>
+                  <td data-label="Bill total" className="py-2.5 px-3 text-right tabular-nums text-slate-900">{formatINR(sales)}</td>
+                  <td data-label="Money to collect" className="py-2.5 px-3 text-right tabular-nums text-amber-700">{formatINR(shownToCollect)}</td>
                 </tr>
               </tfoot>
             )}

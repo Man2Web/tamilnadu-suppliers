@@ -2,16 +2,25 @@ import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { checkPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { SentItemsError } from "@/lib/billEdit";
+import { withRequestKey } from "@/lib/idempotency/server";
+
+const textOrLeftOut = (v: unknown) => (typeof v === "string" ? v : v === null ? "" : undefined);
 
 /**
- * "Edit bill" on the bill page: the full list of item lines after the change, plus the charges and discount.
- * Each line is { id } for a line already on the bill (with its new quantity and rate), or { productId } for a new item.
- * Lines left out are removed. The server works the totals out again and refuses anything unsafe.
+ * "Edit bill" on the bill page: the bill as it should be afterwards, so sending the same save twice changes nothing
+ * the second time (every line has an id, a new line brings its own).
+ * Each line: id, productId (another item than now = swapped), sizeSpec, deliveryLocation, notes, quantity, unitPrice, days;
+ * or { id, entryType: "note", text }. A field left out stays as it is. Lines left out are removed.
+ * fullList: the list has the note lines too and its order is saved.
+ * dates (optional): { billDate, fromDate, toDate }.
+ * putSentBack: the person said yes to putting pieces that were sent back in stock. Without it the answer is 409 with
+ * code "SENT_ITEMS" and the list of those pieces, and nothing is saved.
  * companyId (optional) moves the bill to another company: its GST and its bill number follow that company.
  * supplyState (optional): the state of the place; another state than the company's means IGST.
  * A finished bill can be edited by the owner or admin only.
  */
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withRequestKey(async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await checkPermissionGuardAsync(req, "bills:amend");
   if (denied) return denied;
 
@@ -22,12 +31,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const lines = Array.isArray(body?.lines)
       ? body.lines.map((l: any) => ({
           id: typeof l?.id === "string" ? l.id : undefined,
-          productId: typeof l?.productId === "string" ? l.productId : undefined,
+          entryType: l?.entryType === "note" ? ("note" as const) : undefined,
+          text: typeof l?.text === "string" ? l.text : undefined,
+          productId: typeof l?.productId === "string" && l.productId ? l.productId : undefined,
+          sizeSpec: textOrLeftOut(l?.sizeSpec),
+          deliveryLocation: textOrLeftOut(l?.deliveryLocation),
+          notes: textOrLeftOut(l?.notes),
           quantity: l?.quantity,
           unitPrice: l?.unitPrice,
           days: l?.days,
         }))
       : null;
+    if (lines && lines.length > 500) return NextResponse.json({ error: "That is too many lines for one bill." }, { status: 400 });
     if (!lines) return NextResponse.json({ error: "No items were sent. Press Edit bill again." }, { status: 400 });
     const c = body?.charges && typeof body.charges === "object" ? body.charges : null;
     const charges = c
@@ -44,9 +59,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const allowFinished = actor.role === "SUPER_ADMIN" || actor.role === "ADMIN";
     const companyId = typeof body?.companyId === "string" && body.companyId ? body.companyId : undefined;
     const supplyState = typeof body?.supplyState === "string" && body.supplyState.trim() ? body.supplyState.trim().slice(0, 60) : undefined;
-    const bill = await store.changeBillItems(id, { lines, charges, companyId, supplyState, allowFinished }, actor);
+    const d = body?.dates && typeof body.dates === "object" ? body.dates : null;
+    const dates = d
+      ? {
+          billDate: typeof d.billDate === "string" ? d.billDate : undefined,
+          fromDate: typeof d.fromDate === "string" ? d.fromDate : undefined,
+          toDate: typeof d.toDate === "string" ? d.toDate : undefined,
+        }
+      : undefined;
+    const bill = await store.changeBillItems(
+      id,
+      { lines, fullList: body?.fullList === true, dates, putSentBack: body?.putSentBack === true, charges, companyId, supplyState, allowFinished },
+      actor
+    );
     return NextResponse.json({ success: true, bill });
   } catch (err: any) {
+    if (err instanceof SentItemsError) {
+      return NextResponse.json({ error: err.message, code: err.code, sentItems: err.sentItems }, { status: 409 });
+    }
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

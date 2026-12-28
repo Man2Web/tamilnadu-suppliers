@@ -32,7 +32,7 @@ export default function EditAccountPage({
   const resolvedParams = use(params);
   const userId = resolvedParams.id;
   const router = useRouter();
-  const { currentUser, isSuperAdmin, fetchWithAuth, refreshUsers } = useAuth();
+  const { currentUser, isSuperAdmin, fetchWithAuth, refreshUsers, loading: authLoading } = useAuth();
   // Editing your own account: role, status and password are not shown, so the owner cannot lock themselves out
   const isSelf = currentUser?.id === userId;
 
@@ -152,7 +152,7 @@ export default function EditAccountPage({
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8">
-          <h2 className="text-lg font-semibold text-rose-900">User Not Found</h2>
+          <h2 className="text-lg font-semibold text-rose-900">User not found</h2>
           <p className="text-sm text-rose-700 mt-2">{error || "Could not retrieve the requested account."}</p>
           <Link
             href="/admin/users"
@@ -165,13 +165,15 @@ export default function EditAccountPage({
     );
   }
 
+  // Wait until it is known who is signed in, so that nobody sees a false "only the owner" message
+  if (authLoading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
   if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
           <h2 className="text-lg font-semibold text-amber-900">Only the owner can change accounts</h2>
           <p className="text-sm text-amber-700 mt-2">
-            Accounts are changed by the Super Admin.
+            Accounts are changed by the owner.
           </p>
           <Link
             href="/admin/users"
@@ -206,15 +208,6 @@ export default function EditAccountPage({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={saving}
-          className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-        >
-          <Save className="w-4 h-4" />
-          <span>{saving ? "Saving Changes..." : "Save Changes"}</span>
-        </button>
       </div>
 
       {error && (
@@ -241,7 +234,7 @@ export default function EditAccountPage({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Full Employee Name *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Name</label>
               <input
                 type="text"
                 required
@@ -262,7 +255,7 @@ export default function EditAccountPage({
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Email (or leave blank and use Username)</label>
+              <label className="block text-slate-700 font-semibold mb-1">Email (not needed if there is a username)</label>
               <input
                 type="email"
                 value={email}
@@ -286,23 +279,23 @@ export default function EditAccountPage({
               <div className="md:col-span-2 p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-600">
                 This is your own account. Your role and status cannot be changed here. To change your password, use{" "}
                 <Link href="/change-password" className="font-semibold text-blue-700 hover:underline">
-                  Change Password
+                  Change password
                 </Link>
                 .
               </div>
             ) : (
             <>
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Account Role *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Job</label>
               <select
                 value={role}
                 onChange={(e) => handleRolePresetChange(e.target.value as UserRole)}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="BILLING">Billing Operator</option>
-                <option value="ADMIN">Administrator</option>
+                <option value="BILLING">Billing (quotations, bills and returns)</option>
+                <option value="ADMIN">Admin (also stock, accounts and reports)</option>
                 {isSuperAdmin && (
-                  <option value="SUPER_ADMIN">Super Administrator</option>
+                  <option value="SUPER_ADMIN">Owner</option>
                 )}
               </select>
             </div>
@@ -357,7 +350,7 @@ export default function EditAccountPage({
                   onClick={() => setSelectedPermissions([...SUPER_ADMIN_PERMISSIONS])}
                   className="px-2.5 py-1 text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 rounded-md hover:bg-purple-100"
                 >
-                  All (Super Admin)
+                  All (Owner)
                 </button>
               )}
             </div>
@@ -429,7 +422,7 @@ export default function EditAccountPage({
             className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? "Saving Changes..." : "Save Changes"}</span>
+            <span>{saving ? "Saving…" : "Save changes"}</span>
           </button>
         </div>
       </form>

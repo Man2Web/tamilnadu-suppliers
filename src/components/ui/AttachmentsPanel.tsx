@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate } from "@/components/makebill/shared";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, FileText, Loader2, Paperclip, Trash2, Upload, X } from "lucide-react";
 import type { Attachment, AttachmentEntityType } from "@/lib/types/modules";
@@ -206,7 +207,7 @@ export default function AttachmentsPanel({ entityType, entityId, entityLabel, ca
                     {att.caption || att.fileName}
                   </div>
                   <div className="text-2xs text-slate-500 truncate">
-                    {formatSize(att.sizeBytes)} · {new Date(att.createdAt).toLocaleDateString("en-IN")}
+                    {formatSize(att.sizeBytes)} · {formatDate(att.createdAt)}
                     {att.uploadedBy ? ` · ${att.uploadedBy}` : ""}
                   </div>
                   <div className="flex items-center justify-between pt-1">

@@ -269,7 +269,7 @@ export default function ReturnsForm({
       </div>
 
       <div className="mt-4 overflow-x-auto border border-slate-200 rounded-lg">
-        <table className="w-full text-left text-base">
+        <table className="cards w-full text-left text-base">
           <thead>
             <tr className="bg-slate-50 text-sm text-slate-600 border-b border-slate-200">
               <th className="py-3 px-4 font-medium">Item</th>
@@ -288,7 +288,7 @@ export default function ReturnsForm({
               const label = row.sizeSpec ? `${row.itemName} (${row.sizeSpec})` : row.itemName;
               return (
                 <tr key={row.gatePassItemId} className={off ? "bg-amber-50" : undefined}>
-                  <td className="py-2.5 px-4 align-middle">
+                  <td className="card-title py-2.5 px-4 align-middle">
                     <div className="text-slate-900 font-medium">{label}</div>
                     {off && (
                       <div className={`text-sm mt-0.5 ${over ? "text-rose-700" : "text-amber-800"}`}>
@@ -298,9 +298,9 @@ export default function ReturnsForm({
                       </div>
                     )}
                   </td>
-                  <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">{row.sent}</td>
-                  <td className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-900">{row.stillOut}</td>
-                  <td className="py-2.5 px-3 text-right">
+                  <td data-label="Sent" className="py-2.5 px-3 text-right tabular-nums text-slate-700">{row.sent}</td>
+                  <td data-label="Still out" className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-900">{row.stillOut}</td>
+                  <td data-label="Came back OK" className="py-2.5 px-3 text-right">
                     <NumberInput
                       value={e?.ok ?? ""}
                       onChange={(ev) => update(row, "ok", ev.target.value)}
@@ -309,7 +309,7 @@ export default function ReturnsForm({
                       className={qtyInput}
                     />
                   </td>
-                  <td className="py-2.5 px-3 text-right align-top">
+                  <td data-label="Damaged" className="py-2.5 px-3 text-right align-top">
                     <NumberInput
                       value={e?.damaged ?? ""}
                       onChange={(ev) => update(row, "damaged", ev.target.value)}
@@ -333,7 +333,7 @@ export default function ReturnsForm({
                       </label>
                     )}
                   </td>
-                  <td className="py-2.5 px-4 text-right align-top">
+                  <td data-label="Missing" className="py-2.5 px-4 text-right align-top">
                     <NumberInput
                       value={e?.missing ?? ""}
                       onChange={(ev) => update(row, "missing", ev.target.value)}

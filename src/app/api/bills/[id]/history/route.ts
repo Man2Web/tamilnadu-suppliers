@@ -9,7 +9,7 @@ export async function GET(
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
     return NextResponse.json(
-      { error: "Unauthorized: Authentication required." },
+      { error: "You are signed out. Please sign in again." },
       { status: 401 }
     );
   }
@@ -23,7 +23,7 @@ export async function GET(
   // Super Admin has full access; Admin / Billing need bills:view permission
   if (actor.role !== "SUPER_ADMIN" && !actor.hasPermission("bills:view")) {
     return NextResponse.json(
-      { error: "Forbidden: Permission required to view bill history." },
+      { error: "You are not allowed to do this. Ask the owner." },
       { status: 403 }
     );
   }
@@ -61,7 +61,7 @@ export async function GET(
           customerName: bill.customerName,
           action: "BILL_CREATED_FROM_QUOTE",
           actionLabel: "Bill Created from Quotation",
-          actor: { name: bill.createdBy || "Super Administrator", role: "SUPER_ADMIN" },
+          actor: { name: bill.createdBy || "Owner", role: "SUPER_ADMIN" },
           details: {
             summary: `Bill #${bill.billNumber} created from Quotation #${sourceQuotationNumber || ""}`,
             sourceQuotationId: bill.sourceQuotationId,
@@ -78,7 +78,7 @@ export async function GET(
           customerName: bill.customerName,
           action: "BILL_CREATED",
           actionLabel: "Direct Bill Created",
-          actor: { name: bill.createdBy || "Super Administrator", role: "SUPER_ADMIN" },
+          actor: { name: bill.createdBy || "Owner", role: "SUPER_ADMIN" },
           details: {
             summary: `Direct rental bill #${bill.billNumber} created for ${bill.customerName}`,
             grandTotal: bill.grandTotal,
@@ -119,7 +119,7 @@ export async function GET(
           customerName: bill.customerName,
           action: "BILL_CLOSED",
           actionLabel: "Rental Bill Closed",
-          actor: { name: "Super Administrator", role: "SUPER_ADMIN" },
+          actor: { name: "Owner", role: "SUPER_ADMIN" },
           details: {
             summary: `Rental bill #${bill.billNumber} closed`,
             closureNotes: bill.notes || "Final settlement & closure",

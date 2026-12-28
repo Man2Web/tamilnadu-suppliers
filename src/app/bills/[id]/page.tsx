@@ -196,6 +196,9 @@ export default function BillWorkspacePage({
 
   const [bill, setBill] = useState<Bill | null>(null);
   const [loading, setLoading] = useState(true);
+  // After a save the bill is read again while the page stays where it is; presses wait for that moment
+  const [refreshing, setRefreshing] = useState(false);
+  const [timesRead, setTimesRead] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -332,7 +335,8 @@ export default function BillWorkspacePage({
 
   const fetchBill = async () => {
     try {
-      setLoading(true);
+      if (bill?.id === billId) setRefreshing(true);
+      else setLoading(true);
       const res = await fetchWithAuth(`/api/bills/${billId}`);
       if (!res.ok) throw new Error("Bill not found");
       const data: Bill = await res.json();
@@ -421,10 +425,12 @@ export default function BillWorkspacePage({
 
       // Baseline of what is saved, so loading the page does not save anything
       lastSavedPayloadRef.current = JSON.stringify(buildSavePayload(stateRef.current));
+      setTimesRead((n) => n + 1);
     } catch (err: any) {
       setError(err.message);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -572,15 +578,14 @@ export default function BillWorkspacePage({
   const canSaveReturns = isSuperAdmin || ROUTE_PERMISSIONS.returnsProcess.some((p) => hasPermission(p));
   // An old bill from Import old records never sends goods (the server refuses it too)
   const importedOldBill = isImportedBill(bill);
-  // Edit bill: items, rates, charges and discount. A finished bill only by the owner or admin (the server checks the same,
-  // keeps pieces already sent, and never lets the total drop below money already paid)
+  // Edit bill: dates, every part of the item lines, charges and discount. A finished bill, and an old bill from Import old
+  // records, only by the owner or admin (the server checks the same). Pieces already sent can be taken off: they go back to stock.
   // Billed to / Shipped to: like Edit bill, a finished bill only by the owner or admin
   const canChangeParties =
     !isCancelled && (bill.status === "CLOSED" ? isSuperAdmin || isAdmin : isSuperAdmin || hasPermission("bills:amend"));
   const canEditBill =
     !isCancelled &&
-    !importedOldBill &&
-    (bill.status === "CLOSED" ? isSuperAdmin || isAdmin : isSuperAdmin || hasPermission("bills:amend"));
+    (bill.status === "CLOSED" || importedOldBill ? isSuperAdmin || isAdmin : isSuperAdmin || hasPermission("bills:amend"));
   const canSendGoods = !importedOldBill && (isSuperAdmin || ROUTE_PERMISSIONS.dispatch.some((p) => hasPermission(p)));
   // A bill that has not been dispatched yet has nothing dispatched or returned, whatever the pre-filled return fields say
   // A cancelled bill was never dispatched (cancelling is refused once goods go out)
@@ -649,29 +654,29 @@ export default function BillWorkspacePage({
         );
 
   // Status badges: same words and colours as src/lib/statusLabels (bills list)
-  const badgeCls = "inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-sm font-medium";
+  const badgeCls = "pill";
   const getOperationalStatusBadge = (status: string) => {
     switch (status) {
       case "DRAFT":
       case "ACTIVE":
       case "ISSUED":
-        return <span className={`${badgeCls} bg-blue-50 text-blue-800 border-blue-200`}>Booked</span>;
+        return <span className={`${badgeCls} pill-blue`}>Booked</span>;
       case "OUT_ON_RENT":
-        return <span className={`${badgeCls} bg-amber-50 text-amber-800 border-amber-200`}><Truck className="w-4 h-4" aria-hidden="true" /> Goods out</span>;
+        return <span className={`${badgeCls} pill-orange`}>Goods out</span>;
       case "PARTIALLY_RETURNED":
-        return <span className={`${badgeCls} bg-amber-50 text-amber-800 border-amber-200`}><RotateCcw className="w-4 h-4" aria-hidden="true" /> Part returned</span>;
+        return <span className={`${badgeCls} pill-orange`}>Part returned</span>;
       case "RETURN_INSPECTION":
-        return <span className={`${badgeCls} bg-orange-50 text-orange-800 border-orange-200`}><Clock className="w-4 h-4" aria-hidden="true" /> Damage check</span>;
+        return <span className={`${badgeCls} pill-orange`}>Damage check</span>;
       case "PENDING_SETTLEMENT":
-        return <span className={`${badgeCls} bg-orange-50 text-orange-800 border-orange-200`}><PackageCheck className="w-4 h-4" aria-hidden="true" /> Goods back</span>;
+        return <span className={`${badgeCls} pill-orange`}>Goods back</span>;
       case "CLOSED":
       case "SETTLED":
       case "PAID":
-        return <span className={`${badgeCls} bg-emerald-50 text-emerald-700 border-emerald-200`}><CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Finished</span>;
+        return <span className={`${badgeCls} pill-green`}>Finished</span>;
       case "CANCELLED":
-        return <span className={`${badgeCls} bg-rose-50 text-rose-700 border-rose-200`}>Cancelled</span>;
+        return <span className={`${badgeCls} pill-red`}>Cancelled</span>;
       default:
-        return <span className={`${badgeCls} bg-slate-100 text-slate-700 border-slate-200`}>{status}</span>;
+        return <span className={`${badgeCls} pill-gray`}>{status}</span>;
     }
   };
 
@@ -1186,7 +1191,7 @@ export default function BillWorkspacePage({
   const hasGoodsLines = (bill.branches || []).some((b) =>
     (b.items || []).some((it) => (it.entryType || "product") !== "note" && it.productId && Number(it.quantity || 0) > 0)
   );
-  const canFinishEarly = goodsSent || !hasGoodsLines;
+  const canFinishEarly = goodsSent || !hasGoodsLines || importedOldBill;
 
   // One main action for the current step. Each runs the same handler, with the same enabled/disabled rule, as before.
   type NextKind = "send" | "returns" | "decide" | "pay" | "finish";
@@ -1425,7 +1430,7 @@ export default function BillWorkspacePage({
   };
 
   return (
-    <div className="space-y-5 max-w-[1600px] mx-auto pb-24">
+    <div className="space-y-5 max-w-[1600px] mx-auto pb-24" inert={refreshing} aria-busy={refreshing}>
       {/* Header */}
       <div className="flex flex-col lg:flex-row items-start lg:items-end justify-between gap-4">
         <div className="min-w-0">
@@ -1441,14 +1446,14 @@ export default function BillWorkspacePage({
             {!isCancelled && (() => {
               const stage = invoiceStageInfo(invoiceStage(bill, todayInIndia()));
               return (
-                <span title={stage.hint} className={`inline-flex items-center px-2.5 py-1 rounded-full border text-sm font-medium ${stage.badge}`}>
+                <span title={stage.hint} className={`pill ${stage.badge}`}>
                   {stage.label}
                 </span>
               );
             })()}
             {bill.isOverdue && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-sm font-medium bg-rose-50 text-rose-700 border-rose-200">
-                <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Late by {dayCount(bill.overdueDays || 0)}
+              <span className="pill pill-red">
+                Late by {dayCount(bill.overdueDays || 0)}
               </span>
             )}
           </div>
@@ -1586,7 +1591,7 @@ export default function BillWorkspacePage({
 
       {/* Messages: they stay in view at the top while scrolling, until closed */}
       {(actionSuccess || actionError) && (
-        <div className="sticky top-0 z-20 space-y-2">
+        <div className="sticky top-[var(--top-bar)] z-20 space-y-2">
           {actionSuccess && (
             <div role="status" className="pl-4 pr-2 py-2 bg-emerald-50 border border-emerald-200 rounded-xl shadow-sm flex items-center justify-between gap-3 text-sm text-emerald-900">
               <div className="flex items-center gap-2">
@@ -1641,7 +1646,7 @@ export default function BillWorkspacePage({
             Bill details
           </h2>
           <div className="text-sm text-slate-600">
-            Bill date: <span className="font-medium text-slate-900">{bill.billDate}</span>
+            Bill date: <span className="font-medium text-slate-900">{formatDate(bill.billDate)}</span>
             {!isLocked && <span className="hidden sm:inline text-slate-500"> · Changes are saved automatically.</span>}
           </div>
         </div>
@@ -1747,11 +1752,11 @@ export default function BillWorkspacePage({
             <dl className="space-y-1.5">
               <div className="flex justify-between gap-3">
                 <dt className="text-slate-600">From date</dt>
-                <dd className="font-medium text-slate-900">{bill.rentalStartDate || "—"}</dd>
+                <dd className="font-medium text-slate-900">{formatDate(bill.rentalStartDate)}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-slate-600">To date</dt>
-                <dd className="font-medium text-slate-900">{bill.expectedReturnDate || "—"}</dd>
+                <dd className="font-medium text-slate-900">{formatDate(bill.expectedReturnDate)}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-slate-600">Days</dt>
@@ -1786,7 +1791,7 @@ export default function BillWorkspacePage({
                 <Calendar className="w-4 h-4 text-slate-500" aria-hidden="true" />
                 <span className="text-slate-600">Delivery:</span>
                 <span className="font-medium text-slate-900">
-                  {bill.deliveryDate || "—"}
+                  {formatDate(bill.deliveryDate)}
                   {bill.deliveryTime ? ` at ${formatTime12(bill.deliveryTime)}` : ""}
                 </span>
               </div>
@@ -1814,16 +1819,22 @@ export default function BillWorkspacePage({
       {showChangeItems && (
         <EditBillDialog
           bill={bill}
-          lines={productLines.map((l: any) => ({
+          lines={billLines.map((l: any) => ({
             id: l.id,
+            entryType: l.entryType,
+            text: l.entryType === "note" ? rowStates[l.id]?.notes ?? l.text : undefined,
             productId: l.productId,
             itemName: l.itemName,
             sizeSpec: l.sizeSpec,
+            // As typed on this page just now (the page saves them by itself)
+            deliveryLocation: rowStates[l.id]?.deliveryLocation ?? l.deliveryLocation,
+            notes: rowStates[l.id]?.notes ?? l.notes,
             quantity: Number(l.quantity) || 0,
             unitPrice: Number(l.unitPrice) || 0,
             days: Number(l.days) || undefined,
+            amount: l.amount === undefined || l.amount === null ? undefined : Number(l.amount),
           }))}
-          sentByProduct={sentByProduct}
+          gatePasses={gatePasses}
           onClose={() => setShowChangeItems(false)}
           onSaved={async (saved) => {
             setShowChangeItems(false);
@@ -1915,14 +1926,14 @@ export default function BillWorkspacePage({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm border-collapse">
+          <table className="cards w-full text-left text-sm border-collapse">
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <th className="py-2.5 px-3 font-medium min-w-[200px]">Item</th>
+                <th className="py-2.5 px-3 font-medium min-w-[150px] xl:min-w-[200px]">Item</th>
                 <th className="py-2.5 px-3 font-medium text-right w-20">Qty</th>
                 <th className="py-2.5 px-3 font-medium text-right w-28">Rate / day</th>
-                <th className="py-2.5 px-3 font-medium min-w-[180px]">Placed at</th>
-                <th className="py-2.5 px-3 font-medium min-w-[200px]">Note</th>
+                <th className="py-2.5 px-3 font-medium min-w-[130px] xl:min-w-[180px]">Placed at</th>
+                <th className="py-2.5 px-3 font-medium min-w-[130px] xl:min-w-[200px]">Note</th>
                 {!isLocked && (
                   <th className="py-2.5 px-2 w-14">
                     <span className="sr-only">Remove</span>
@@ -1951,7 +1962,7 @@ export default function BillWorkspacePage({
                     <tr key={item.id} className="bg-amber-50/50">
                       <td colSpan={5} className="py-2 px-3">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-medium bg-amber-100 text-amber-900 px-2 py-1 rounded shrink-0">Note</span>
+                          <span className="pill pill-orange shrink-0">Note</span>
                           {!isLocked ? (
                             <input
                               type="text"
@@ -1986,17 +1997,17 @@ export default function BillWorkspacePage({
 
                 return (
                   <tr key={item.id} className="hover:bg-slate-50/60 transition">
-                    <td className="py-2.5 px-3">
+                    <td className="card-title py-2.5 px-3">
                       <div className="font-medium text-slate-900">{item.itemName}</div>
                       {item.sizeSpec && (
                         <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          <span className="text-xs text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">{item.sizeSpec}</span>
+                          <span className="pill pill-gray">{item.sizeSpec}</span>
                         </div>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-medium text-slate-900 tabular-nums">{item.quantity}</td>
-                    <td className="py-2.5 px-3 text-right text-slate-700 tabular-nums">{formatINR(item.unitPrice)}</td>
-                    <td className="py-2.5 px-3">
+                    <td data-label="Qty" className="py-2.5 px-3 text-right font-medium text-slate-900 tabular-nums">{item.quantity}</td>
+                    <td data-label="Rate / day" className="py-2.5 px-3 text-right text-slate-700 tabular-nums">{formatINR(item.unitPrice)}</td>
+                    <td data-label="Placed at" className="card-wide py-2.5 px-3">
                       <input
                         type="text"
                         aria-label={`Placed at, for ${item.itemName}`}
@@ -2009,7 +2020,7 @@ export default function BillWorkspacePage({
                         className={inputCls}
                       />
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td data-label="Note" className="card-wide py-2.5 px-3">
                       <input
                         type="text"
                         aria-label={`Note for ${item.itemName}`}
@@ -2074,7 +2085,7 @@ export default function BillWorkspacePage({
               {gatePassError}
             </p>
           ) : canRecordReturn && outRows.length > 0 ? (
-            <ReturnsForm key={`returns-${returnsVersion}`} bill={bill} rows={outRows} canSave={canSaveReturns} onSaved={onReturnsSaved} />
+            <ReturnsForm key={`returns-${returnsVersion}-${timesRead}`} bill={bill} rows={outRows} canSave={canSaveReturns} onSaved={onReturnsSaved} />
           ) : canRecordReturn && stillOut > 0 && sentLines === 0 ? (
             <p className="text-sm text-slate-600">No goods sent are on record for this bill yet.</p>
           ) : null}
@@ -2107,7 +2118,7 @@ export default function BillWorkspacePage({
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm border-collapse">
+            <table className="cards cards-tab w-full text-left text-sm border-collapse">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                   <th className="py-2.5 px-3 font-medium min-w-[180px]">Item</th>
@@ -2124,16 +2135,16 @@ export default function BillWorkspacePage({
                   const isMissing = inc.type === "MISSING";
                   return (
                     <tr key={inc.id} className="align-top">
-                      <td className="py-3 px-3 font-medium text-slate-900">{inc.productName || "Item"}</td>
-                      <td className="py-3 px-3">
+                      <td className="card-title py-3 px-3 font-medium text-slate-900">{inc.productName || "Item"}</td>
+                      <td data-label="What happened" className="py-3 px-3">
                         <span className={`inline-flex px-2 py-0.5 rounded border text-xs font-medium ${isMissing ? "bg-rose-50 text-rose-800 border-rose-200" : "bg-orange-50 text-orange-800 border-orange-200"}`}>
                           {isMissing ? "Missing" : "Damaged"}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-right font-medium text-slate-900 tabular-nums">{inc.quantityAffected}</td>
-                      <td className="py-3 px-3 text-slate-700">{inc.inspectionDate ? formatDate(inc.inspectionDate) : "—"}</td>
-                      <td className="py-3 px-3 text-slate-700">{inc.description || "—"}</td>
-                      <td className="py-2 px-3">
+                      <td data-label="Pieces" className="py-3 px-3 text-right font-medium text-slate-900 tabular-nums">{inc.quantityAffected}</td>
+                      <td data-label="Came back on" className="py-3 px-3 text-slate-700">{inc.inspectionDate ? formatDate(inc.inspectionDate) : "—"}</td>
+                      <td data-label="Note" className="py-3 px-3 text-slate-700">{inc.description || "—"}</td>
+                      <td data-label="Charge" className="card-side py-2 px-3">
                         <div className="space-y-1.5">
                           <select
                             value={d.decision}
@@ -2523,7 +2534,7 @@ export default function BillWorkspacePage({
 
         {/* Payments list */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="cards w-full text-left text-sm">
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <th className="py-2.5 px-3 font-medium">Date</th>
@@ -2532,7 +2543,7 @@ export default function BillWorkspacePage({
                 <th className="py-2.5 px-3 font-medium">Paid by</th>
                 <th className="py-2.5 px-3 font-medium text-right">Amount</th>
                 <th className="py-2.5 px-3 font-medium">Status</th>
-                {canTakeBack && <th className="py-2.5 px-3 font-medium sr-only">Actions</th>}
+                {canTakeBack && <th className="py-2.5 px-3 font-medium"><span className="sr-only">Take back</span></th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -2545,33 +2556,33 @@ export default function BillWorkspacePage({
                   const strike = takenBack ? "line-through text-slate-400" : "";
                   return (
                     <tr key={p.id} className={takenBack ? "bg-slate-50/60" : "hover:bg-slate-50/60"}>
-                      <td className={`py-2.5 px-3 tabular-nums ${strike}`}>{p.paymentDate ? formatDate(p.paymentDate) : "—"}</td>
-                      <td className="py-2.5 px-3 text-slate-700">
+                      <td data-label="Date" className={`py-2.5 px-3 tabular-nums ${strike}`}>{p.paymentDate ? formatDate(p.paymentDate) : "—"}</td>
+                      <td className="card-title py-2.5 px-3 text-slate-700">
                         <div className={strike}>{receiptNo || "—"}</div>
                         {p.referenceNumber && <div className="text-xs text-slate-500">Ref: {p.referenceNumber}</div>}
                       </td>
-                      <td className={`py-2.5 px-3 text-slate-800 ${strike}`}>{PAYMENT_TYPE_LABELS[typeCode] || typeCode || "—"}</td>
-                      <td className={`py-2.5 px-3 text-slate-700 ${strike}`}>{PAYMENT_METHOD_LABELS[p.paymentMethod || ""] || p.paymentMethod || "—"}</td>
-                      <td className={`py-2.5 px-3 text-right font-semibold tabular-nums ${takenBack ? "line-through text-slate-400" : "text-slate-900"}`}>
+                      <td data-label="For" className={`py-2.5 px-3 text-slate-800 ${strike}`}>{PAYMENT_TYPE_LABELS[typeCode] || typeCode || "—"}</td>
+                      <td data-label="Paid by" className={`py-2.5 px-3 text-slate-700 ${strike}`}>{PAYMENT_METHOD_LABELS[p.paymentMethod || ""] || p.paymentMethod || "—"}</td>
+                      <td data-label="Amount" className={`card-side py-2.5 px-3 text-right font-semibold tabular-nums ${takenBack ? "line-through text-slate-400" : "text-slate-900"}`}>
                         {formatINR(p.amount)}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td data-label="Status" className="py-2.5 px-3">
                         {takenBack ? (
                           <span
-                            className="text-xs bg-slate-100 text-slate-700 border border-slate-300 px-2 py-0.5 rounded"
+                            className="pill pill-gray"
                             title={p.reversalReason ? `Why: ${p.reversalReason}` : undefined}
                           >
                             Taken back
                           </span>
                         ) : (
-                          <span className="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded">
+                          <span className="pill pill-green">
                             {typeCode === "DEPOSIT_REFUND" || typeCode === "REFUND" ? "Given back" : typeCode === "TDS" ? "Noted" : "Received"}
                           </span>
                         )}
                         {takenBack && p.reversalReason && <div className="text-xs text-slate-500 mt-0.5">{p.reversalReason}</div>}
                       </td>
                       {canTakeBack && (
-                        <td className="py-2.5 px-3 text-right">
+                        <td className="card-actions py-2.5 px-3 text-right">
                           {!takenBack && (
                             <button
                               type="button"
@@ -2633,7 +2644,7 @@ export default function BillWorkspacePage({
           <div className="py-2 text-slate-500">No e-way bill for this bill.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="cards w-full text-left text-sm">
               <thead className="text-slate-600 border-b border-slate-200">
                 <tr>
                   <th className="py-2 pr-3 font-medium">E-way bill no.</th>
@@ -2647,12 +2658,12 @@ export default function BillWorkspacePage({
               <tbody className="divide-y divide-slate-100">
                 {ewayBills.map((e) => (
                   <tr key={e.id}>
-                    <td className="py-2 pr-3 font-mono font-medium text-slate-900">{e.ewayBillNumber}</td>
-                    <td className="py-2 pr-3 tabular-nums">{e.ewayDate}</td>
-                    <td className="py-2 pr-3 tabular-nums">{e.validUntil || "—"}</td>
-                    <td className="py-2 pr-3">{e.vehicleNumber || "—"}</td>
-                    <td className="py-2 pr-3">{[e.fromPlace, e.toPlace].filter(Boolean).join(" → ") || "—"}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{formatINR(e.documentValue || 0)}</td>
+                    <td className="card-title py-2 pr-3 font-mono font-medium text-slate-900">{e.ewayBillNumber}</td>
+                    <td data-label="Date" className="py-2 pr-3 tabular-nums">{formatDate(e.ewayDate)}</td>
+                    <td data-label="Valid until" className="py-2 pr-3 tabular-nums">{e.validUntil ? formatDate(e.validUntil) : "—"}</td>
+                    <td data-label="Vehicle" className="py-2 pr-3">{e.vehicleNumber || "—"}</td>
+                    <td data-label="Route" className="py-2 pr-3">{[e.fromPlace, e.toPlace].filter(Boolean).join(" → ") || "—"}</td>
+                    <td data-label="Value" className="py-2 pr-3 text-right tabular-nums">{formatINR(e.documentValue || 0)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -3124,7 +3135,7 @@ export default function BillWorkspacePage({
       {autoSaveError && (
         <div
           role="alert"
-          className="fixed bottom-4 right-4 z-50 max-w-md flex items-center gap-2 pl-4 pr-2 py-2.5 bg-slate-900 text-slate-100 text-sm rounded-xl shadow-xl border border-slate-700"
+          className="fixed bottom-[calc(var(--tab-bar)+1rem)] right-4 max-sm:left-4 z-50 max-w-md flex items-center gap-2 pl-4 pr-2 py-2.5 bg-slate-900 text-slate-100 text-sm rounded-xl shadow-xl border border-slate-700"
         >
           <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" aria-hidden="true" />
           <span>Could not save your change: {autoSaveError}. Check the internet connection and try again.</span>

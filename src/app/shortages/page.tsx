@@ -58,10 +58,10 @@ async function fetchDetails(ids: string[]): Promise<Bill[]> {
 
 function Decision({ decision, amount }: { decision?: string; amount: number }) {
   if (decision === "ADD_CHARGE")
-    return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-rose-50 text-rose-700 border-rose-200 whitespace-nowrap">Charged {formatINR(amount)}</span>;
+    return <span className="pill pill-red">Charged {formatINR(amount)}</span>;
   if (decision === "NO_CHARGE")
-    return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-slate-100 text-slate-700 border-slate-200 whitespace-nowrap">No charge</span>;
-  return <span className="text-2xs px-2 py-0.5 rounded-full font-semibold border bg-amber-50 text-amber-800 border-amber-300 whitespace-nowrap">Decision pending</span>;
+    return <span className="pill pill-gray">No charge</span>;
+  return <span className="pill pill-orange">Decision pending</span>;
 }
 
 export default function ShortagesPage() {
@@ -205,7 +205,7 @@ export default function ShortagesPage() {
       </div>
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col xl:flex-row xl:items-center gap-3 shadow-xs">
-        <div className="flex max-w-full rounded-lg border border-slate-200 text-xs font-semibold shrink-0 overflow-x-auto" role="tablist">
+        <div className="inline-flex flex-wrap max-w-full gap-0.5 p-0.5 rounded-xl bg-[var(--fill)] text-sm shrink-0" role="tablist">
           {tabs.map((t) => {
             const Icon = t.icon;
             const active = tab === t.key;
@@ -216,9 +216,9 @@ export default function ShortagesPage() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(t.key)}
-                className={`flex items-center gap-1.5 px-3 py-2 whitespace-nowrap ${active ? "bg-indigo-600 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+                className={`flex items-center gap-1.5 px-3 h-9 rounded-[1rem] whitespace-nowrap ${active ? "bg-white text-slate-900 font-semibold shadow-[0_2px_6px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.05)]" : "text-slate-700 hover:text-slate-900"}`}
               >
-                <Icon className="w-3.5 h-3.5" /> {t.label} ({t.count})
+                <Icon className="w-3.5 h-3.5" /> {t.label}{details ? ` (${t.count})` : ""}
               </button>
             );
           })}
@@ -250,7 +250,7 @@ export default function ShortagesPage() {
           </div>
         ) : tab === "INCIDENTS" ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="cards cards-tab w-full text-xs text-left">
               <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
@@ -272,21 +272,21 @@ export default function ShortagesPage() {
                 )}
                 {shownIncidents.map((r) => (
                   <tr key={r.key} className="hover:bg-slate-50/60">
-                    <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
+                    <td data-label="Bill No." className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
                       {/* Opens the bill at "Damage charges", where the charge is decided */}
                       <Link href={`/bills/${r.bill.id}#damage`} className="text-indigo-700 hover:underline">
                         {r.bill.billNumber}
                       </Link>
                     </td>
-                    <td className="py-2 px-3">
+                    <td data-label="Customer" className="py-2 px-3">
                       <div className="font-semibold text-slate-800">{r.bill.customerName}</div>
                       {r.bill.customerPhone && <div className="text-2xs text-slate-500 font-mono">{r.bill.customerPhone}</div>}
                     </td>
-                    <td className="py-2 px-3 font-semibold text-slate-800">{r.itemName}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${r.damaged ? "text-amber-700 font-semibold" : "text-slate-500"}`}>{r.damaged}</td>
-                    <td className="py-2 px-3">{r.damaged > 0 ? <Decision decision={r.damageDecision} amount={r.damageAmount} /> : <span className="text-slate-300">—</span>}</td>
-                    <td className={`py-2 px-3 text-right font-mono ${r.missing ? "text-rose-700 font-semibold" : "text-slate-500"}`}>{r.missing}</td>
-                    <td className="py-2 px-3">{r.missing > 0 ? <Decision decision={r.missingDecision} amount={r.missingAmount} /> : <span className="text-slate-300">—</span>}</td>
+                    <td className="card-title py-2 px-3 font-semibold text-slate-800">{r.itemName}</td>
+                    <td data-label="Damaged" className={`py-2 px-3 text-right font-mono ${r.damaged ? "text-amber-700 font-semibold" : "text-slate-500"}`}>{r.damaged}</td>
+                    <td data-label="Damage charge" className="py-2 px-3">{r.damaged > 0 ? <Decision decision={r.damageDecision} amount={r.damageAmount} /> : <span className="text-slate-300">—</span>}</td>
+                    <td data-label="Missing" className={`py-2 px-3 text-right font-mono ${r.missing ? "text-rose-700 font-semibold" : "text-slate-500"}`}>{r.missing}</td>
+                    <td data-label="Missing charge" className="py-2 px-3">{r.missing > 0 ? <Decision decision={r.missingDecision} amount={r.missingAmount} /> : <span className="text-slate-300">—</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -294,7 +294,7 @@ export default function ShortagesPage() {
           </div>
         ) : tab === "OVERDUE" ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="cards w-full text-xs text-left">
               <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Bill No.</th>
@@ -316,21 +316,21 @@ export default function ShortagesPage() {
                 )}
                 {shownOverdue.map((r) => (
                   <tr key={r.key} className="hover:bg-slate-50/60">
-                    <td className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
+                    <td data-label="Bill No." className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
                       {/* Opens the bill at "Goods coming back", where returns are recorded */}
                       <Link href={`/bills/${r.bill.id}#returns`} className="text-indigo-700 hover:underline">
                         {r.bill.billNumber}
                       </Link>
                     </td>
-                    <td className="py-2 px-3">
+                    <td data-label="Customer" className="py-2 px-3">
                       <div className="font-semibold text-slate-800">{r.bill.customerName}</div>
                       {r.bill.customerPhone && <div className="text-2xs text-slate-500 font-mono">{r.bill.customerPhone}</div>}
                     </td>
-                    <td className="py-2 px-3 font-semibold text-slate-800">{r.itemName}</td>
-                    <td className="py-2 px-3 text-right font-mono">{r.sent}</td>
-                    <td className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{r.outstanding}</td>
-                    <td className="py-2 px-3 font-mono whitespace-nowrap">{r.expected}</td>
-                    <td className={`py-2 px-3 text-right font-mono font-semibold ${r.daysLate > 7 ? "text-rose-700" : "text-amber-700"}`}>{r.daysLate}</td>
+                    <td className="card-title py-2 px-3 font-semibold text-slate-800">{r.itemName}</td>
+                    <td data-label="Sent" className="py-2 px-3 text-right font-mono">{r.sent}</td>
+                    <td data-label="Still out" className="py-2 px-3 text-right font-mono text-rose-700 font-semibold">{r.outstanding}</td>
+                    <td data-label="Due back" className="py-2 px-3 font-mono whitespace-nowrap">{r.expected}</td>
+                    <td data-label="Days late" className={`py-2 px-3 text-right font-mono font-semibold ${r.daysLate > 7 ? "text-rose-700" : "text-amber-700"}`}>{r.daysLate}</td>
                   </tr>
                 ))}
               </tbody>
@@ -338,7 +338,7 @@ export default function ShortagesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="cards w-full text-xs text-left">
               <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="py-2.5 px-3">Product</th>
@@ -358,11 +358,11 @@ export default function ShortagesPage() {
                 )}
                 {products.map((p) => (
                   <tr key={p.key} className="hover:bg-slate-50/60">
-                    <td className="py-2 px-3 font-semibold text-slate-800">{p.name}</td>
-                    <td className="py-2 px-3 text-right font-mono text-amber-700">{p.damaged}</td>
-                    <td className="py-2 px-3 text-right font-mono text-rose-700">{p.missing}</td>
-                    <td className="py-2 px-3 text-right font-mono text-indigo-700">{p.outstanding}</td>
-                    <td className="py-2 px-3 text-right font-mono">{p.bills.size}</td>
+                    <td className="card-title py-2 px-3 font-semibold text-slate-800">{p.name}</td>
+                    <td data-label="Damaged" className="py-2 px-3 text-right font-mono text-amber-700">{p.damaged}</td>
+                    <td data-label="Missing" className="py-2 px-3 text-right font-mono text-rose-700">{p.missing}</td>
+                    <td data-label="Still out (late)" className="py-2 px-3 text-right font-mono text-indigo-700">{p.outstanding}</td>
+                    <td data-label="Bills" className="py-2 px-3 text-right font-mono">{p.bills.size}</td>
                   </tr>
                 ))}
               </tbody>

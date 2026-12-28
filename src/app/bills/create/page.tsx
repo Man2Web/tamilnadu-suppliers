@@ -1,7 +1,8 @@
 "use client";
 
+import { useLatest } from "@/lib/utils/useLatest";
 import { phoneDigits } from "@/lib/utils/phone";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import NumberInput from "@/components/ui/NumberInput";
 import AddItemDialog from "@/components/ui/AddItemDialog";
 import ChargesEditor, { chargeMissingAmount } from "@/components/ui/ChargesEditor";
@@ -22,6 +23,8 @@ import {
   isInterStateSupply,
 } from "@/lib/calculations/financial";
 import { generateUuid } from "@/lib/utils/uuid";
+import { UnfinishedCopy, useTypedCopy } from "@/components/ui/UnfinishedCopy";
+import { loadList } from "@/lib/utils/loadList";
 
 // Today's date in India (the server and browser clocks may be in UTC).
 const todayInIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -112,37 +115,32 @@ export default function CreateBillPage() {
   // Single advance payment amount
   const [advancePaid, setAdvancePaid] = useState(0);
 
+  const keepLineDays = useRef(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/companies")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          // A switched-off company cannot make new bills, so it is not offered
-          const active = (data as Company[]).filter((c) => c.isActive !== false);
-          setCompanies(active);
-          if (active.length > 0) setSelectedCompanyId(active[0].id);
-        }
-      });
-
-    fetch("/api/products")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setProducts(data);
-      });
-
-    fetch("/api/customers")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) setCustomers(data);
-      });
+    // These keep trying while the internet is weak
+    const stop = [
+      loadList<Company>("/api/companies", (data) => {
+        // A switched-off company cannot make new bills, so it is not offered
+        const active = data.filter((c) => c.isActive !== false);
+        setCompanies(active);
+        if (active.length > 0) setSelectedCompanyId((prev) => prev || active[0].id);
+      }),
+      loadList<Product>("/api/products", setProducts),
+      loadList<Customer>("/api/customers", setCustomers),
+    ];
+    return () => stop.forEach((s) => s());
   }, []);
 
   useEffect(() => {
     const days = Math.max(1, calculateRentalDays(rentalStartDate, rentalEndDate)); // a same-day rental is billed as 1 day
     setRentalDays(days);
+    if (keepLineDays.current) {
+      keepLineDays.current = false;
+      return;
+    }
     setLines((prev) =>
       prev.map((l) =>
         l.entryType === "product"
@@ -178,6 +176,9 @@ export default function CreateBillPage() {
       prev.map((l) => {
         if (l.entryType !== "product" || !l.productId) return l;
         const prod = products.find((p) => p.id === l.productId);
+        // A rate typed by hand stays: only a rate the app filled in by itself follows the customer
+        const filledIn = customerRates[l.productId] ?? prod?.defaultRentalRate ?? 0;
+        if (prod && Number(l.unitPrice || 0) !== Number(filledIn)) return l;
         const unitPrice = rates[l.productId] ?? prod?.defaultRentalRate ?? l.unitPrice ?? 0;
         return {
           ...l,
@@ -203,7 +204,10 @@ export default function CreateBillPage() {
     }
   };
 
+  // One customer chosen and then another: the first one's special rates must not land on the second one's bill
+  const askRates = useLatest();
   const handleCustomerPick = (cust: Customer) => {
+    const isLatest = askRates();
     setSelectedCustomerId(cust.id);
     setCustomerName(cust.name);
     setCustomerPhone(cust.mobile || "");
@@ -213,13 +217,14 @@ export default function CreateBillPage() {
     fetch(`/api/customer-rates?customerId=${encodeURIComponent(cust.id)}`, { credentials: "include" })
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
+        if (!isLatest()) return;
         const rates: Record<string, number> = {};
         if (Array.isArray(data)) for (const r of data) rates[r.productId] = Number(r.rate) || 0;
         setCustomerRates(rates);
         applyRates(rates);
       })
       .catch(() => {
-        setCustomerRates({});
+        if (isLatest()) setCustomerRates({});
       });
   };
 
@@ -400,6 +405,19 @@ export default function CreateBillPage() {
       return;
     }
 
+    const noQuantity = lines.find((l) => l.entryType === "product" && l.productId && !(Number(l.quantity) > 0));
+    if (noQuantity) {
+      setFormError(`Type how many of ${noQuantity.itemName || "this item"}, or remove that line.`);
+      return;
+    }
+
+    // Free items are allowed, but never by mistake
+    const free = lines.filter((l) => l.entryType === "product" && l.productId && !(Number(l.unitPrice) > 0));
+    if (free.length > 0 && !window.confirm(`No rate typed for ${free.map((l) => l.itemName).join(", ")}.\n\nSave ${free.length === 1 ? "it" : "them"} as free (₹0)?`)) {
+      setFormError(`Type the rate for ${free[0].itemName}.`);
+      return;
+    }
+
     const validLines = lines.map((l, idx) => ({ ...l, position: idx + 1 }));
     const validItems = validLines
       .filter(
@@ -466,6 +484,7 @@ export default function CreateBillPage() {
         advancePaid: Number(advancePaid) || 0,
       };
 
+      copy.sending(true);
       const res = await fetch("/api/bills", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -473,7 +492,9 @@ export default function CreateBillPage() {
       });
 
       const data = await res.json();
+      if (res.status < 500) copy.sending(false);
       if (res.ok && data?.id) {
+        copy.done();
         router.push(`/bills/${data.id}`);
       } else {
         const errorMsg = data.error || "Could not save the bill entry. Please try again.";
@@ -484,6 +505,55 @@ export default function CreateBillPage() {
       setFormError(e.message || "Could not save. Check the internet connection and try again.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  // A copy of what is typed stays on this device until the bill is saved (refresh, Back, a closed browser)
+  const typed = { selectedCompanyId, selectedCustomerId, customerName, customerPhone, customerAddress, customerGstin, placeOfSupply, supplyState, eventName, deliveryDate, deliveryDateTouched, deliveryTime, rentalStartDate, lines, transportCharges, loadingCharges, laborCharges, discountAmount, extraCharges, shipElsewhere, shipToName, shipToAddress, billDate, rentalEndDate, advancePaid };
+  const pickedItems = lines.filter((l) => l.entryType === "product" && l.productId).length;
+  const copy = useTypedCopy({
+    name: "bill",
+    data: typed,
+    about: `${customerName.trim() || "No customer name yet"}, ${pickedItems} ${pickedItems === 1 ? "item" : "items"}`,
+    worthKeeping: customerName.trim().length > 0 || pickedItems > 0,
+  });
+  const continueCopy = () => {
+    const d = copy.take();
+    if (!d) return;
+    // Changing the dates sets the days on every line; the kept lines already have their days
+    keepLineDays.current = d.rentalStartDate !== rentalStartDate || d.rentalEndDate !== rentalEndDate;
+    setSelectedCompanyId(d.selectedCompanyId);
+    setSelectedCustomerId(d.selectedCustomerId);
+    setCustomerName(d.customerName);
+    setCustomerPhone(d.customerPhone);
+    setCustomerAddress(d.customerAddress);
+    setCustomerGstin(d.customerGstin);
+    setPlaceOfSupply(d.placeOfSupply);
+    setSupplyState(d.supplyState);
+    setEventName(d.eventName);
+    setDeliveryDate(d.deliveryDate);
+    setDeliveryDateTouched(d.deliveryDateTouched);
+    setDeliveryTime(d.deliveryTime);
+    setRentalStartDate(d.rentalStartDate);
+    setTransportCharges(d.transportCharges);
+    setLoadingCharges(d.loadingCharges);
+    setLaborCharges(d.laborCharges);
+    setDiscountAmount(d.discountAmount);
+    setExtraCharges(d.extraCharges);
+    setShipElsewhere(d.shipElsewhere);
+    setShipToName(d.shipToName);
+    setShipToAddress(d.shipToAddress);
+    setBillDate(d.billDate);
+    setRentalEndDate(d.rentalEndDate);
+    setAdvancePaid(d.advancePaid);
+    setLines(d.lines);
+    // The customer's own rates, for items added from now on
+    if (d.selectedCustomerId) {
+      const isLatest = askRates();
+      fetch(`/api/customer-rates?customerId=${encodeURIComponent(d.selectedCustomerId)}`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : []))
+        .then((rows: Array<{ productId: string; rate: number }>) => isLatest() && Array.isArray(rows) && setCustomerRates(Object.fromEntries(rows.map((r) => [r.productId, Number(r.rate) || 0]))))
+        .catch(() => undefined);
     }
   };
 
@@ -531,6 +601,8 @@ export default function CreateBillPage() {
         <h1 className="text-2xl font-semibold text-slate-900">New bill entry</h1>
         <p className="text-sm text-slate-600 mt-1">Fill in the customer, dates and items. Then press &ldquo;Save bill entry&rdquo; at the bottom.</p>
       </div>
+
+      <UnfinishedCopy word="bill" listHref="/bills" found={copy.found} onContinue={continueCopy} onThrowAway={copy.forget} />
 
       <form onSubmit={handleSubmit} onKeyDown={enterMovesToNextField} className="space-y-5">
         {/* Customer */}
@@ -725,7 +797,7 @@ export default function CreateBillPage() {
                       </td>
                       <td className="xl:p-2 max-xl:order-4 max-xl:col-span-3 sm:max-xl:col-span-2">
                         <span aria-hidden="true" className="xl:hidden block text-sm text-slate-600 mb-1">Rate (₹)</span>
-                        <NumberInput min="0" step="0.01" value={line.unitPrice || ""} onChange={(e) => handleItemChange(line.id, "unitPrice", e.target.value)} className={`${fieldCls} text-right tabular-nums`} aria-label="Rate" required={!!line.productId} />
+                        <NumberInput min="0" step="0.01" value={line.unitPrice || ""} onChange={(e) => handleItemChange(line.id, "unitPrice", e.target.value)} className={`${fieldCls} text-right tabular-nums`} aria-label="Rate" placeholder={line.productId ? "0" : undefined} />
                       </td>
                       <td className="xl:p-2 text-right tabular-nums text-slate-900 max-xl:order-4 max-xl:col-span-3 sm:max-xl:col-span-2">
                         <span className="xl:hidden block text-sm text-slate-600 mb-1">Amount</span>
@@ -959,7 +1031,7 @@ export default function CreateBillPage() {
         </details>
 
         {/* Save bar: always visible at the bottom of the screen */}
-        <div className="fixed bottom-0 right-0 left-[var(--menu-width,0px)] z-30 bg-white/95 backdrop-blur border-t border-slate-200">
+        <div className="fixed bottom-0 right-0 left-[var(--menu-width,0px)] z-30 material-bar bottom-bar border-t border-[var(--hairline)]">
           <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center gap-2 sm:gap-3">
             {formError ? (
               <div className="flex-1 basis-full sm:basis-64 flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-base" role="alert">
@@ -975,7 +1047,7 @@ export default function CreateBillPage() {
                 To pay <span className={`font-semibold tabular-nums ${financials.balanceDue > 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatINR(financials.balanceDue)}</span>
               </div>
             )}
-            <button type="button" onClick={() => router.back()} className="h-12 px-5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-base">
+            <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push("/bills"))} className="h-12 px-5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-base">
               Cancel
             </button>
             <button type="submit" disabled={saving} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 h-12 px-4 sm:px-8 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-lg font-medium disabled:opacity-60 transition-colors">

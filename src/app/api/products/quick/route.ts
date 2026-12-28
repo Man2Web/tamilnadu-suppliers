@@ -4,13 +4,14 @@ import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/au
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { addOpeningStock } from "@/lib/inventory/productStock";
 import { cleanText, DEFAULT_CATEGORY, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 /**
  * Add a new stock item while filling a bill or order ("Add new item" in the item list).
  * Allowed for anyone who can make bills or orders, not only stock managers, and limited to the few fields a bill needs.
  * If an item with the same name and size already exists it is returned instead of making a duplicate.
  */
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, ["products:create", "bills:create", "bills:amend", "quotations:create", "quotations:edit"]);
   if (denied) return denied;
   try {
@@ -53,4 +54,4 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

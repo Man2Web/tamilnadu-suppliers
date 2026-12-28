@@ -119,7 +119,7 @@ export default function BillAttachmentsPage() {
                     {g.label}
                   </Link>
                   {g.bill && <span className="text-slate-500"> · {g.bill.customerName} · {g.bill.billDate}</span>}
-                  {g.bill?.status === "CANCELLED" && <span className="ml-2 text-2xs px-2 py-0.5 rounded-full font-semibold border bg-rose-50 text-rose-700 border-rose-200">Cancelled</span>}
+                  {g.bill?.status === "CANCELLED" && <span className="pill pill-red ml-2">Cancelled</span>}
                 </div>
                 <Link href={`/bills/${g.billId}`} className="inline-flex items-center gap-1 text-indigo-700 font-semibold hover:underline">
                   Open bill <ExternalLink className="w-3.5 h-3.5" />

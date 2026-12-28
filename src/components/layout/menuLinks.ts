@@ -1,8 +1,8 @@
 // ============================================================================
 // TAMILNADU SUPPLIERS - MENU LINKS (one list for the menus, the Shortcuts page and the server)
-// The owner's sidebar (Sidebar.tsx) and the staff top menu (TopMenu.tsx) draw these; Settings -> Shortcuts
+// The side menu, the phone tab bar and "More" (AppMenu.tsx) draw these; Settings -> Shortcuts
 // offers their pages; the shortcuts API checks a saved shortcut opens one of them. Plain data, no React,
-// so the server can read it. Icons are added by the two menu components.
+// so the server can read it. Icons are added by the menu component.
 // ============================================================================
 
 export type PermissionCheck = (permission: string) => boolean;
@@ -18,6 +18,8 @@ export interface SideLink {
   name: string;
   href: string;
   anyOf: string[];
+  /** A second list: one of these is needed as well (the page asks for both). */
+  alsoAnyOf?: string[];
   /** Small "+" beside the link, like Zoho's quick create. */
   create?: { href: string; anyOf: string[]; label: string };
   badge?: "alerts";
@@ -31,6 +33,7 @@ export interface SideSectionData {
   href?: string;
   anyOf?: string[];
   links?: SideLink[];
+  badge?: "alerts";
 }
 
 export const SIDEBAR_SECTIONS: SideSectionData[] = [
@@ -62,6 +65,8 @@ export const SIDEBAR_SECTIONS: SideSectionData[] = [
       { name: "Deliveries due", href: "/alerts", anyOf: [...QUOTE_VIEW, ...BILL_VIEW], badge: "alerts" },
       { name: "Make bill", href: "/bills/make", anyOf: BILL_VIEW },
       { name: "Take payment", href: "/finance/payments", anyOf: ["payments:record"] },
+      // Owner and admin only, like the other accounts screens
+      { name: "Payments received", href: "/finance/received", anyOf: [] },
       { name: "Money to collect", href: "/bills/pending", anyOf: [...BILL_VIEW, "payments:record"] },
       { name: "Finished bills", href: "/bills/finished", anyOf: BILL_VIEW },
       { name: "Cancelled bills", href: "/bills/cancelled", anyOf: BILL_VIEW },
@@ -93,7 +98,7 @@ export const SIDEBAR_SECTIONS: SideSectionData[] = [
     links: [
       { name: "Reprint", href: "/reprint", anyOf: ["bills:pdf", "bills:view", "quotations:pdf", "quotations:view"] },
       { name: "Attachments", href: "/bills/attachments", anyOf: BILL_VIEW },
-      { name: "Import old records", href: "/records/import", anyOf: ["products:edit"] },
+      { name: "Import old records", href: "/records/import", anyOf: ["products:edit"], alsoAnyOf: ["bills:create"] },
     ],
   },
   {
@@ -132,7 +137,7 @@ export function visibleSidebarSections(hasPermission: PermissionCheck, isSuperAd
   return SIDEBAR_SECTIONS.map((s) => {
     if (!s.links) return allowed(s.anyOf) ? s : null;
     const links = s.links
-      .filter((l) => (l.superAdminOnly ? isSuperAdmin : allowed(l.anyOf)))
+      .filter((l) => (l.superAdminOnly ? isSuperAdmin : allowed(l.anyOf) && allowed(l.alsoAnyOf)))
       .map((l) => (l.create && !allowed(l.create.anyOf) ? { ...l, create: undefined } : l));
     return links.length > 0 ? { ...s, links } : null;
   }).filter(Boolean) as SideSectionData[];
@@ -257,6 +262,27 @@ export function visibleTopMenu(hasPermission: PermissionCheck): TopItemData[] {
       .filter((g) => g.links.length > 0);
     return groups.length > 0 ? { ...item, groups } : null;
   }).filter(Boolean) as TopItemData[];
+}
+
+/**
+ * The same staff links as sections for the side menu: the daily work first (Home, Bill Entry, Make bill ...),
+ * then the groups under Home (Stock and purchase, Customers and GST, Settings).
+ */
+export function visibleStaffSections(hasPermission: PermissionCheck): SideSectionData[] {
+  const daily: SideSectionData[] = [];
+  const later: SideSectionData[] = [];
+  for (const item of visibleTopMenu(hasPermission)) {
+    if (!item.groups) {
+      daily.push({ key: item.key, name: item.name, href: item.href, badge: item.badgeKey });
+      continue;
+    }
+    for (const g of item.groups) {
+      if (g.links.length === 1 && g.title === item.name) daily.push({ key: item.key, name: item.name, href: g.links[0].href });
+      else if (item.groups.length === 1) daily.push({ key: item.key, name: item.name, links: g.links });
+      else later.push({ key: `${item.key}-${g.title}`, name: g.title, links: g.links });
+    }
+  }
+  return [...daily, ...later];
 }
 
 // ---------------------------------------------------------------------------

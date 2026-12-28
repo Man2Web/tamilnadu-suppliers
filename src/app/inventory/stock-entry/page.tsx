@@ -426,7 +426,7 @@ export default function StockEntryPage() {
       </div>
 
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
-        <table className="w-full text-left text-xs">
+        <table className="cards w-full text-left text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Date</th>
@@ -460,19 +460,19 @@ export default function StockEntryPage() {
                 const out = entrySign(e.entryType) < 0;
                 return (
                   <tr key={e.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-3 text-slate-600 whitespace-nowrap">{formatDateTime(e.createdAt)}</td>
-                    <td className="py-3 px-3 font-semibold text-slate-900">{e.productName}</td>
-                    <td className="py-3 px-3">
+                    <td data-label="Date" className="py-3 px-3 text-slate-600 whitespace-nowrap">{formatDateTime(e.createdAt)}</td>
+                    <td className="card-title py-3 px-3 font-semibold text-slate-900">{e.productName}</td>
+                    <td data-label="Type" className="py-3 px-3">
                       <span className={`text-2xs px-2 py-0.5 rounded-full font-semibold border ${badge.cls}`}>{badge.label}</span>
                     </td>
-                    <td className={`py-3 px-3 text-right font-mono font-semibold ${out ? "text-rose-700" : "text-emerald-700"}`}>
+                    <td data-label="Quantity" className={`card-side py-3 px-3 text-right font-mono font-semibold ${out ? "text-rose-700" : "text-emerald-700"}`}>
                       {out ? "−" : "+"}
                       {e.quantity}
                     </td>
-                    <td className="py-3 px-3 text-center font-mono text-slate-700">
+                    <td data-label="Owned before → after" className="py-3 px-3 text-center font-mono text-slate-700">
                       {e.stockBefore} → {e.stockAfter}
                     </td>
-                    <td className="py-3 px-3 text-slate-700">
+                    <td data-label="Reason / reference" className="py-3 px-3 text-slate-700">
                       {e.referenceType === "PURCHASE" && e.referenceId ? (
                         <Link href={`/purchases?open=${e.referenceId}`} className="text-blue-600 hover:underline font-semibold mr-1">
                           {e.referenceLabel || "Purchase"}
@@ -480,7 +480,7 @@ export default function StockEntryPage() {
                       ) : null}
                       {e.notes || (e.referenceType ? "" : "—")}
                     </td>
-                    <td className="py-3 px-3 text-slate-500">{e.createdBy || "—"}</td>
+                    <td data-label="By" className="py-3 px-3 text-slate-500">{e.createdBy || "—"}</td>
                   </tr>
                 );
               })

@@ -162,8 +162,9 @@ const mapVendorPayment = (r: Row): VendorPayment => ({
   updatedAt: r.updated_at,
 });
 
-/** EXP-0001, VP-0001 ... the next free number for the table. */
+/** EXP-0001, VP-0001 ... the next free number for the table. One at a time, so two saves never take the same number. */
 async function nextNumber(exec: Exec, table: string, column: string, prefix: string): Promise<string> {
+  if (typeof exec.lockName === "function") await exec.lockName(`${table}:number`);
   const { data, error } = await exec.from(table).select(column);
   if (error) fail(`numbering the ${table === "expenses" ? "expense" : "payment"}`, error);
   const pattern = new RegExp(`^${prefix}-(\\d+)$`);
@@ -226,7 +227,10 @@ export async function insertVendorPayment(exec: Exec, input: VendorPaymentInput)
   let vendorName = text(input.vendorName);
   const purchaseId = text(input.purchaseId);
   if (purchaseId) {
-    const { data: pRow, error: pErr } = await exec.from("purchases").select("*").eq("id", purchaseId).maybeSingle();
+    // Locked while the balance is checked: two payments at the same moment can never pay it twice
+    let purchaseQuery = exec.from("purchases").select("*").eq("id", purchaseId);
+    if (typeof purchaseQuery.forUpdate === "function") purchaseQuery = purchaseQuery.forUpdate();
+    const { data: pRow, error: pErr } = await purchaseQuery.maybeSingle();
     if (pErr) fail("finding the purchase", pErr);
     if (!pRow) throw new Error("That purchase was not found.");
     const purchase = purchaseFromRow(pRow);
@@ -492,6 +496,8 @@ export const booksStore = {
     const openingDate = input.openingDate ? pickDate(input.openingDate, "opening balance") : todayInIndia();
 
     return inTransaction(async (exec) => {
+      // One at a time: the name check and the payment types look at every account
+      if (typeof exec.lockName === "function") await exec.lockName("money_accounts");
       await pinMoneyToAccounts(exec);
       const { data: all, error: allErr } = await exec.from("money_accounts").select("*");
       if (allErr) fail("checking accounts", allErr);

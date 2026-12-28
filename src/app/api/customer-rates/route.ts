@@ -3,6 +3,7 @@ import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/au
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 // GET ?customerId=... returns one customer's special rates (used to pre-fill quotation/bill prices).
 export async function GET(req: Request) {
@@ -17,7 +18,7 @@ export async function GET(req: Request) {
 }
 
 // POST adds or updates the rate of one product for one customer.
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.customerRateManage]);
   if (denied) return denied;
   try {
@@ -28,4 +29,4 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the rate.") }, { status: 400 });
   }
-}
+});

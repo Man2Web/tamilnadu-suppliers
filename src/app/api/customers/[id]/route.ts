@@ -5,6 +5,7 @@ import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { findCustomerByPhone, phoneDigits } from "@/lib/utils/phone";
 import { checkCustomerFields } from "@/lib/utils/customerFields";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(
   req: Request,
@@ -39,7 +40,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
+export const PUT = withRequestKey(async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -71,4 +72,4 @@ export async function PUT(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

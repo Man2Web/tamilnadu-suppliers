@@ -85,7 +85,7 @@ export default function MyAccountPage() {
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-12">
       {/* Top Header */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Link
             href="/dashboard"
@@ -99,17 +99,17 @@ export default function MyAccountPage() {
               My account
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              View and manage your personal user credentials, profile information, and security settings.
+              Your name, username, phone and password.
             </p>
           </div>
         </div>
 
         <Link
           href="/change-password"
-          className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold shadow-2xs transition"
+          className="inline-flex items-center gap-2 h-11 px-4 bg-white border border-slate-300 text-slate-800 rounded-lg text-base"
         >
-          <KeyRound className="w-4 h-4 text-amber-600" />
-          <span>Change Password</span>
+          <KeyRound className="w-4 h-4" strokeWidth={1.75} />
+          <span>Change password</span>
         </Link>
       </div>
 
@@ -142,35 +142,27 @@ export default function MyAccountPage() {
             >
               {currentUser.name.slice(0, 2).toUpperCase()}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-lg font-semibold text-slate-900">{currentUser.name}</h2>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                    currentUser.role === "SUPER_ADMIN"
-                      ? "bg-purple-50 text-purple-700 border border-purple-200"
-                      : currentUser.role === "ADMIN"
-                      ? "bg-blue-50 text-blue-700 border border-blue-200"
-                      : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  }`}
-                >
+                <span className="pill pill-gray">
                   {currentUser.role === "SUPER_ADMIN"
-                    ? "Super Administrator"
+                    ? "Owner"
                     : currentUser.role === "ADMIN"
-                    ? "Administrator"
-                    : "Billing Operator"}
+                    ? "Admin"
+                    : "Billing"}
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="pill pill-green">
                   Active
                 </span>
               </div>
-              <p className="text-xs text-slate-500 font-mono mt-0.5">{currentUser.email}</p>
+              <p className="text-xs text-slate-500 break-all mt-0.5">{currentUser.email}</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Full Name *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Full name</label>
               <input
                 type="text"
                 required
@@ -242,7 +234,7 @@ export default function MyAccountPage() {
 
           {currentUser.role === "SUPER_ADMIN" ? (
             <div className="p-3 bg-purple-50 rounded-lg border border-purple-200 text-xs text-purple-900">
-              You are the Super Admin: you can do everything, including users, companies and settings.
+              You are the owner: you can do everything, including users, companies and settings.
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5 p-2 bg-slate-50 rounded-lg border border-slate-200 max-h-48 overflow-y-auto">

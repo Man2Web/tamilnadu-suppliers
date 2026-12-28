@@ -224,7 +224,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
                 )}
               </div>
             )}
-            <dl className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+            <dl className="mt-4 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4 gap-4">
               {receivables.buckets.map((b, i) => (
                 <div key={b.label}>
                   <dt className="flex items-center gap-2 text-sm text-slate-500">
@@ -246,7 +246,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
             title="Money we owe vendors"
             meta={payables.vendorCount === 0 ? "Nothing to pay" : `To ${payables.vendorCount} ${payables.vendorCount === 1 ? "vendor" : "vendors"}`}
             href="/purchases/payments"
-            linkLabel="Payments made"
+            linkLabel="Open"
           />
           <div className="px-5 mt-4">
             <p className="text-3xl font-semibold text-slate-900 tabular-nums">{rupees(payables.total)}</p>
@@ -375,9 +375,9 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
                   tick={{ fill: "#6b7280", fontSize: 12 }}
                 />
                 <Tooltip cursor={{ fill: "#f3f4f6" }} content={<ChartTooltip />} />
-                <Bar dataKey="billed" name="Billed" fill="#cbd5e1" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                <Bar dataKey="received" name="Received" fill="#2563eb" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                <Bar dataKey="spent" name="Spent" fill="#f59e0b" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="billed" name="Billed" fill="#d1d1d6" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="received" name="Received" fill="#e5161f" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="spent" name="Spent" fill="#ff9500" radius={[3, 3, 0, 0]} maxBarSize={28} />
               </BarChart>
             </ResponsiveContainer>
           </div>

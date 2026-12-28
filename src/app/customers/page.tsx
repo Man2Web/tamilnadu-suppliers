@@ -1,5 +1,7 @@
 "use client";
 
+import { useLatest } from "@/lib/utils/useLatest";
+import { say } from "@/components/ui/Notice";
 import React, { useEffect, useState, useMemo } from "react";
 import {
   Users,
@@ -35,10 +37,11 @@ interface EnrichedCustomer extends Customer {
 }
 
 export default function CustomersPage() {
-  const { currentUser, isSuperAdmin, hasPermission } = useAuth();
+  const { currentUser, isSuperAdmin, hasPermission, loading: authLoading } = useAuth();
   // A statement shows bills and payments, so it needs both "View customers" and "View bills"
   const canSeeStatement = isSuperAdmin || (hasPermission("customers:view") && hasPermission("bills:view"));
   const [customers, setCustomers] = useState<EnrichedCustomer[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState<"ALL" | "COMMERCIAL" | "DIRECT">("ALL");
   const [viewMode, setViewMode] = useState<"card" | "table">("card");
@@ -62,13 +65,26 @@ export default function CustomersPage() {
     postalCode: "632001",
   });
 
+  const ask = useLatest();
+  // The search the list on the screen belongs to; until its answer is here the old list is narrowed down on the spot
+  const [answered, setAnswered] = useState("");
   const loadCustomers = () => {
+    const isLatest = ask();
+    const wanted = search;
     fetch(`/api/customers?q=${encodeURIComponent(search)}`)
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) setCustomers(data);
+        if (!isLatest()) return;
+        if (Array.isArray(data)) {
+          setCustomers(data);
+          setAnswered(wanted);
+        }
+        setLoaded(true);
       })
-      .catch((err) => console.error("Error loading customers:", err));
+      .catch((err) => {
+        console.error("Error loading customers:", err);
+        setLoaded(true);
+      });
   };
 
   useEffect(() => {
@@ -89,12 +105,14 @@ export default function CustomersPage() {
 
   // Filtered dataset
   const filteredCustomers = useMemo(() => {
+    const words = search === answered ? "" : search.trim().toLowerCase();
     return customers.filter((c) => {
+      if (words && ![c.name, c.mobile, c.email, c.gstin].some((v) => String(v || "").toLowerCase().includes(words))) return false;
       if (filterType === "COMMERCIAL") return !!c.gstin;
       if (filterType === "DIRECT") return !c.gstin;
       return true;
     });
-  }, [customers, filterType]);
+  }, [customers, filterType, search, answered]);
 
   // Pagination slice
   const totalPages = Math.ceil(filteredCustomers.length / pageSize) || 1;
@@ -112,7 +130,7 @@ export default function CustomersPage() {
         body: JSON.stringify(customerForm),
       });
       if (res.ok) {
-        alert("Customer created successfully!");
+        say("Customer saved.");
         setShowAddCustomer(false);
         setCustomerForm({
           name: "",
@@ -128,10 +146,10 @@ export default function CustomersPage() {
         loadCustomers();
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to create customer");
+        say(err.error || "Could not save the customer.", "problem");
       }
     } catch (e: any) {
-      alert(e.message);
+      say(e.message, "problem");
     }
   };
 
@@ -145,19 +163,20 @@ export default function CustomersPage() {
         body: JSON.stringify(editingCustomer),
       });
       if (res.ok) {
-        alert("Customer updated successfully!");
+        say("Customer saved.");
         setEditingCustomer(null);
         loadCustomers();
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to update customer");
+        say(err.error || "Could not save the customer.", "problem");
       }
     } catch (e: any) {
-      alert(e.message);
+      say(e.message, "problem");
     }
   };
 
   // Permission Guard: customers:view required
+  if (authLoading) return <div className="py-16 text-center text-base text-slate-500">Loading customers…</div>;
   if (!isSuperAdmin && !hasPermission("customers:view")) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4">
@@ -193,28 +212,28 @@ export default function CustomersPage() {
 
         <div className="flex items-center gap-2.5 self-stretch sm:self-auto justify-between sm:justify-end">
           {/* View Selector Toggle */}
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+          <div className="hidden md:inline-flex rounded-xl bg-[var(--fill)] p-0.5">
             <button
               onClick={() => setViewMode("card")}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
                 viewMode === "card"
-                  ? "bg-white text-blue-700 shadow-xs"
+                  ? "bg-white text-slate-900 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Card View</span>
+              <span>Cards</span>
             </button>
             <button
               onClick={() => setViewMode("table")}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
                 viewMode === "table"
-                  ? "bg-white text-blue-700 shadow-xs"
+                  ? "bg-white text-slate-900 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <TableIcon className="w-3.5 h-3.5" />
-              <span>Table View</span>
+              <span>List</span>
             </button>
           </div>
 
@@ -224,8 +243,7 @@ export default function CustomersPage() {
               className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
             >
               <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">Add Customer</span>
-              <span className="sm:hidden">Add</span>
+              <span>Add customer</span>
             </button>
           )}
         </div>
@@ -271,10 +289,12 @@ export default function CustomersPage() {
       </div>
 
       {/* Content: Card View OR Table View */}
-      {filteredCustomers.length === 0 ? (
+      {!loaded ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-base text-slate-500">Loading customers…</div>
+      ) : filteredCustomers.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3">
           <Users className="w-10 h-10 text-slate-300 mx-auto" />
-          <h3 className="text-base font-semibold text-slate-700">No Customers Found</h3>
+          <h3 className="text-base font-semibold text-slate-700">No customers found</h3>
           <p className="text-xs text-slate-500 max-w-sm mx-auto">
             {search
               ? "No customers match your search criteria. Try a different query."
@@ -392,7 +412,7 @@ export default function CustomersPage() {
         /* TABLE VIEW */
         <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="cards w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold text-2xs">
                   <th className="py-3 px-4">Customer Name</th>
@@ -410,19 +430,19 @@ export default function CustomersPage() {
               <tbody className="divide-y divide-slate-100">
                 {paginatedCustomers.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50/70 transition">
-                    <td className="py-3 px-4">
+                    <td className="card-title py-3 px-4">
                       <div className="font-semibold text-slate-900">{c.name}</div>
                       {c.contactPerson && (
                         <div className="text-xs text-slate-500">Attn: {c.contactPerson}</div>
                       )}
                     </td>
-                    <td className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
+                    <td data-label="Phone" className="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">
                       {c.mobile || "—"}
                     </td>
-                    <td className="py-3 px-4 text-slate-600">
+                    <td data-label="Email" className="py-3 px-4 text-slate-600">
                       {c.email ? <span className="truncate max-w-[150px] block">{c.email}</span> : "—"}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td data-label="Type" className="py-3 px-4 whitespace-nowrap">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded text-2xs font-semibold ${
                           c.gstin
@@ -433,16 +453,16 @@ export default function CustomersPage() {
                         {c.customerType || (c.gstin ? "With GST no." : "Without GST no.")}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-xs font-medium text-slate-700 whitespace-nowrap">
+                    <td data-label="GST no." className="py-3 px-4 font-mono text-xs font-medium text-slate-700 whitespace-nowrap">
                       {c.gstin || "—"}
                     </td>
-                    <td className="py-3 px-4 text-slate-600 max-w-xs truncate" title={c.billingAddress}>
+                    <td data-label="Address" className="py-3 px-4 text-slate-600 max-w-xs truncate" title={c.billingAddress}>
                       {c.billingAddress}
                     </td>
-                    <td className="py-3 px-4 text-center font-semibold text-slate-800">
+                    <td data-label="Total Bills" className="py-3 px-4 text-center font-semibold text-slate-800">
                       {c.totalBills ?? 0}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold whitespace-nowrap">
+                    <td data-label="Money to collect" className="py-3 px-4 text-right font-mono font-semibold whitespace-nowrap">
                       <span
                         className={
                           (c.outstandingBalance || 0) > 0 ? "text-amber-600" : "text-emerald-600"
@@ -451,13 +471,12 @@ export default function CustomersPage() {
                         ₹{(c.outstandingBalance || 0).toLocaleString("en-IN")}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-center">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 className="w-2.5 h-2.5" />
+                    <td data-label="Status" className="py-3 px-4 text-center">
+                      <span className="pill pill-green">
                         <span>{c.status || "Active"}</span>
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                    <td className="card-actions py-3 px-4 text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5">
                         {canSeeStatement && (
                           <Link

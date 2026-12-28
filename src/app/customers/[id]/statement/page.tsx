@@ -1,5 +1,6 @@
 "use client";
 
+import { useLatest } from "@/lib/utils/useLatest";
 import React, { use, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, BellRing, Loader2, Lock, MessageCircle, Printer } from "lucide-react";
@@ -17,6 +18,7 @@ import {
   type StatementPeriod,
   type StatementRange,
 } from "@/lib/books/statement";
+import DownloadExcel from "@/components/ui/DownloadExcel";
 
 // ============================================================================
 // Customer statement: opening balance, every bill and payment with a running
@@ -63,7 +65,9 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
   const [reminding, setReminding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const ask = useLatest();
   const load = useCallback(async () => {
+    const isLatest = ask();
     setLoading(true);
     try {
       const q = new URLSearchParams({ period });
@@ -73,15 +77,16 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
       }
       const res = await fetch(`/api/customers/${encodeURIComponent(id)}/statement?${q}`, { credentials: "include", cache: "no-store" });
       const body = await res.json().catch(() => null);
+      if (!isLatest()) return;
       if (!res.ok) throw new Error(body?.error || "Could not load the statement.");
       setData(body as StatementData);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load the statement.");
+      if (isLatest()) setError(e instanceof Error ? e.message : "Could not load the statement.");
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [id, period, dates.from, dates.to]);
+  }, [ask, id, period, dates.from, dates.to]);
 
   useEffect(() => {
     if (authLoading || !canSee) return;
@@ -226,6 +231,36 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
               <Printer className="w-5 h-5" strokeWidth={1.5} />
               Print
             </button>
+            <DownloadExcel
+              file={`Statement ${customer?.name || ""} ${s ? `${dateText(s.from)} to ${dateText(s.to)}` : ""}`}
+              disabled={!s}
+              className={secondaryBtn}
+              sheets={() => {
+                type Row = { date: string; details: string; billNumber?: string | null; reference?: string | null; billAmount: number | null; paid: number | null; balance: number };
+                const rows: Row[] = [
+                  { date: s!.from, details: "Opening balance", billAmount: null, paid: null, balance: s!.opening },
+                  ...s!.lines.map((l) => ({ date: l.date, details: l.kind === "BILL" ? "Bill" : [l.details, l.method].filter(Boolean).join(" · "), billNumber: l.billNumber, reference: l.reference, billAmount: l.billAmount || null, paid: l.paid || null, balance: l.balance })),
+                  { date: s!.to, details: "Closing balance", billAmount: s!.billed, paid: s!.paidTotal, balance: s!.closing },
+                ];
+                return [
+                  {
+                    name: "Statement",
+                    about: [customer?.name || "", `${dateText(s!.from)} to ${dateText(s!.to)}`],
+                    noTotal: true,
+                    rows,
+                    columns: [
+                      { label: "Date", type: "date", value: (r: Row) => r.date },
+                      { label: "Details", width: 32, value: (r: Row) => r.details },
+                      { label: "Bill no.", value: (r: Row) => r.billNumber },
+                      { label: "Reference", value: (r: Row) => r.reference },
+                      { label: "Bill amount", type: "money", value: (r: Row) => r.billAmount },
+                      { label: "Paid", type: "money", value: (r: Row) => r.paid },
+                      { label: "Balance", type: "money", value: (r: Row) => r.balance },
+                    ],
+                  },
+                ];
+              }}
+            />
             {phoneOk ? (
               <a
                 href={statementLink || undefined}
@@ -240,7 +275,7 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
             ) : (
               <button type="button" disabled className={secondaryBtn} title="This customer has no phone number">
                 <MessageCircle className="w-5 h-5" strokeWidth={1.5} />
-                No phone number
+                {customer ? "No phone number" : "Loading…"}
               </button>
             )}
             {owes && canRemind && (
@@ -260,7 +295,7 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
               ) : (
                 <button type="button" disabled className={primaryBtn}>
                   <BellRing className="w-5 h-5" strokeWidth={1.75} />
-                  No phone number
+                  {customer ? "No phone number" : "Loading…"}
                 </button>
               )
             )}
@@ -277,7 +312,7 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
       <div className="flex flex-wrap items-center gap-3 print:hidden">
         <label className="flex items-center gap-2 text-base text-slate-700">
           Show
-          <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value as StatementPeriod)} className={`${fieldCls} w-auto`}>
+          <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value as StatementPeriod)} className={`${fieldCls} sm:w-auto!`}>
             <option value="this-year">This year ({thisYear.label})</option>
             <option value="last-year">Last year ({lastYear.label})</option>
             <option value="dates">Choose dates</option>
@@ -345,7 +380,7 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
           </dl>
 
           <section className="rounded-xl bg-white border border-slate-200 overflow-x-auto print:overflow-visible print:border-slate-300">
-            <table className="w-full min-w-[720px] print:min-w-0 text-sm">
+            <table className="cards w-full min-w-[720px] print:min-w-0 text-sm">
               <thead>
                 <tr className="text-left text-slate-600 border-b border-slate-200 bg-slate-50">
                   <th className="py-3 px-4 font-medium">Date</th>
@@ -357,11 +392,11 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
               </thead>
               <tbody>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
-                  <td className="py-3 px-4 whitespace-nowrap text-slate-600">{dateText(s.from)}</td>
-                  <td className="py-3 px-4 text-slate-700">Opening balance</td>
-                  <td />
-                  <td />
-                  <td className="py-3 px-4 text-right tabular-nums font-medium text-slate-900">{formatINR(s.opening)}</td>
+                  <td data-label="Date" className="py-3 px-4 whitespace-nowrap text-slate-600">{dateText(s.from)}</td>
+                  <td className="card-title py-3 px-4 text-slate-700">Opening balance</td>
+                  <td data-label="Bill amount" />
+                  <td data-label="Paid" />
+                  <td data-label="Balance" className="py-3 px-4 text-right tabular-nums font-medium text-slate-900">{formatINR(s.opening)}</td>
                 </tr>
                 {s.lines.length === 0 && (
                   <tr>
@@ -372,8 +407,8 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
                 )}
                 {s.lines.map((l) => (
                   <tr key={l.key} className="border-b border-slate-100 break-inside-avoid">
-                    <td className="py-3 px-4 whitespace-nowrap text-slate-900">{dateText(l.date)}</td>
-                    <td className="py-3 px-4 text-slate-900">
+                    <td data-label="Date" className="py-3 px-4 whitespace-nowrap text-slate-900">{dateText(l.date)}</td>
+                    <td className="card-title py-3 px-4 text-slate-900">
                       {l.kind === "BILL" ? (
                         <>
                           Bill{" "}
@@ -395,17 +430,17 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
                         </>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right tabular-nums text-slate-900">{l.billAmount ? formatINR(l.billAmount) : ""}</td>
-                    <td className={`py-3 px-4 text-right tabular-nums ${l.paid < 0 ? "text-amber-800" : "text-emerald-700"}`}>{l.paid ? formatINR(l.paid) : ""}</td>
-                    <td className={`py-3 px-4 text-right tabular-nums ${l.balance > 0.005 ? "text-slate-900" : "text-emerald-700"}`}>{formatINR(l.balance)}</td>
+                    <td data-label="Bill amount" className="py-3 px-4 text-right tabular-nums text-slate-900">{l.billAmount ? formatINR(l.billAmount) : ""}</td>
+                    <td data-label="Paid" className={`py-3 px-4 text-right tabular-nums ${l.paid < 0 ? "text-amber-800" : "text-emerald-700"}`}>{l.paid ? formatINR(l.paid) : ""}</td>
+                    <td data-label="Balance" className={`py-3 px-4 text-right tabular-nums ${l.balance > 0.005 ? "text-slate-900" : "text-emerald-700"}`}>{formatINR(l.balance)}</td>
                   </tr>
                 ))}
                 <tr className="bg-slate-50/60 font-medium">
-                  <td className="py-3 px-4 whitespace-nowrap text-slate-600">{dateText(s.to)}</td>
-                  <td className="py-3 px-4 text-slate-900">Closing balance</td>
-                  <td className="py-3 px-4 text-right tabular-nums text-slate-900">{formatINR(s.billed)}</td>
-                  <td className="py-3 px-4 text-right tabular-nums text-emerald-700">{formatINR(s.paidTotal)}</td>
-                  <td className="py-3 px-4 text-right tabular-nums font-semibold text-slate-900">{formatINR(s.closing)}</td>
+                  <td data-label="Date" className="py-3 px-4 whitespace-nowrap text-slate-600">{dateText(s.to)}</td>
+                  <td className="card-title py-3 px-4 text-slate-900">Closing balance</td>
+                  <td data-label="Bill amount" className="py-3 px-4 text-right tabular-nums text-slate-900">{formatINR(s.billed)}</td>
+                  <td data-label="Paid" className="py-3 px-4 text-right tabular-nums text-emerald-700">{formatINR(s.paidTotal)}</td>
+                  <td data-label="Balance" className="py-3 px-4 text-right tabular-nums font-semibold text-slate-900">{formatINR(s.closing)}</td>
                 </tr>
               </tbody>
             </table>

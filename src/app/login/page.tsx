@@ -74,7 +74,7 @@ function LoginForm() {
       // Fast client-side navigation without cold full-page reload
       const target = outcome.user?.mustChangePassword
         ? "/change-password"
-        : from.startsWith("/")
+        : /^\/(?![/\\])/.test(from) // a page of this app only, never "//another-site"
         ? from
         : "/dashboard";
 
@@ -102,12 +102,9 @@ function LoginForm() {
     <div className="w-full max-w-md mx-auto">
       {/* Brand Header */}
       <div className="text-center mb-8">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-blue-700 text-white font-semibold text-lg mb-4">
-          TS
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-          Tamilnadu Suppliers
-        </h1>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/logo.png" alt="Tamilnadu Suppliers" width={132} height={140} className="mx-auto h-[140px] w-auto mb-4" />
+        <h1 className="sr-only">Tamilnadu Suppliers</h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-1.5 font-medium">
           Rental billing
         </p>
@@ -135,6 +132,12 @@ function LoginForm() {
               <div className="font-medium text-amber-800 mt-0.5">The admin signed you out. Please sign in again.</div>
             </div>
           </div>
+        )}
+
+        {searchParams.get("error") === "signed_out" && !errorMessage && (
+          <p role="status" className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm">
+            You are signed out. Please sign in again.
+          </p>
         )}
 
         {/* Error Alert */}

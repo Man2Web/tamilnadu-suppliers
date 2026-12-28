@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { Pool } from "pg";
 import { closePostgresPool } from "../src/lib/db/postgresClient";
 import { SupabaseStore } from "../src/lib/db/supabaseStore";
+import { putItemsOnBill } from "./helpers/billItems";
 import { getTestDbConfig } from "./helpers/testDbConfig";
 
 const testDb = getTestDbConfig();
@@ -95,6 +96,7 @@ describe("Stock shortfall dispatch, returns, damaged, missing and closure", { sk
          'ISSUED', 'NON_GST', 0, 0, 0, 'Zero')`,
       [id, number, COMPANY_ID, CUSTOMER_ID]
     );
+    await putItemsOnBill(pool, id, [{ productId: PROD_ZERO, itemName: "Stock Test Dabara", quantity: 4 }, { productId: PROD_PARTIAL, itemName: "Stock Test Chair", quantity: 5 }]);
   }
 
   const prod = async (id: string) =>
@@ -149,7 +151,7 @@ describe("Stock shortfall dispatch, returns, damaged, missing and closure", { sk
         store.createGatePass(
           dispatchBody(billId, [{ productId: PROD_ZERO, itemName: "x", quantityDispatched: 1 }])
         ),
-      /already been dispatched/
+      /already been sent/
     );
   });
 
@@ -194,7 +196,7 @@ describe("Stock shortfall dispatch, returns, damaged, missing and closure", { sk
     for (const inc of mid!.incidents || []) {
       await store.resolveDamageMissingIncident(billId, inc.id, { action: "NO_CHARGE" }, admin);
     }
-    await assert.rejects(() => store.closeBill(billId, { allowOutstandingClose: true }, admin), /not yet accounted for/);
+    await assert.rejects(() => store.closeBill(billId, { allowOutstandingClose: true }, admin), /Some goods are still out/);
     const status = (await pool.query(`SELECT status FROM public.bills WHERE id = $1`, [billId])).rows[0].status;
     assert.notEqual(status, "PAID");
   });
@@ -204,7 +206,7 @@ describe("Stock shortfall dispatch, returns, damaged, missing and closure", { sk
 
     await assert.rejects(
       () => store.recordBillReturn(billId, { items: [{ gatePassItemId: dabara.id, productId: PROD_ZERO, itemName: "d", goodQuantity: 4 }] }, admin),
-      /Over-return rejected/
+      /only \d+ still out, but \d+ were typed/
     );
     assert.deepEqual(await prod(PROD_ZERO), { a: 2, r: 1, d: 1, m: 0, t: 10 });
 

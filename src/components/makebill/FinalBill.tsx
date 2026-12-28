@@ -126,7 +126,7 @@ export default function FinalBill({
 
       {/* Items */}
       <div className="mt-4 overflow-x-auto border border-slate-200 rounded-lg">
-        <table className="w-full text-left text-base">
+        <table className="cards w-full text-left text-base">
           <thead>
             <tr className="bg-slate-50 text-sm text-slate-600 border-b border-slate-200">
               <th className="py-3 px-4 font-medium">Item</th>
@@ -146,14 +146,14 @@ export default function FinalBill({
             )}
             {lines.map((l) => (
               <tr key={l.id}>
-                <td className="py-2.5 px-4 text-slate-900">
+                <td className="card-title py-2.5 px-4 text-slate-900">
                   {l.itemName}
                   {l.sizeSpec ? <span className="text-slate-500"> ({l.sizeSpec})</span> : null}
                 </td>
-                <td className="py-2.5 px-3 text-right tabular-nums">{n(l.quantity)}</td>
-                <td className="py-2.5 px-3 text-right tabular-nums">{l.days ?? "—"}</td>
-                <td className="py-2.5 px-3 text-right tabular-nums">{formatINR(n(l.unitPrice))}</td>
-                <td className="py-2.5 px-4 text-right tabular-nums">{formatINR(n(l.amount))}</td>
+                <td data-label="Qty" className="py-2.5 px-3 text-right tabular-nums">{n(l.quantity)}</td>
+                <td data-label="Days" className="py-2.5 px-3 text-right tabular-nums">{l.days ?? "—"}</td>
+                <td data-label="Rate" className="py-2.5 px-3 text-right tabular-nums">{formatINR(n(l.unitPrice))}</td>
+                <td data-label="Amount" className="card-side py-2.5 px-4 text-right tabular-nums">{formatINR(n(l.amount))}</td>
               </tr>
             ))}
           </tbody>
@@ -165,7 +165,7 @@ export default function FinalBill({
         <div className="mt-4">
           <h3 className="text-base font-medium text-slate-900">Damaged or missing</h3>
           <div className="mt-2 overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left text-base">
+            <table className="cards w-full text-left text-base">
               <thead>
                 <tr className="bg-slate-50 text-sm text-slate-600 border-b border-slate-200">
                   <th className="py-2.5 px-4 font-medium">Item</th>
@@ -179,10 +179,10 @@ export default function FinalBill({
                   const c = chargeText(inc);
                   return (
                     <tr key={inc.id}>
-                      <td className="py-2.5 px-4 text-slate-900">{inc.productName}</td>
-                      <td className="py-2.5 px-3 text-slate-700">{inc.type === "MISSING" ? "Missing" : "Damaged"}</td>
-                      <td className="py-2.5 px-3 text-right tabular-nums">{n(inc.quantityAffected)}</td>
-                      <td className={`py-2.5 px-4 text-right tabular-nums ${c.cls}`}>{c.text}</td>
+                      <td className="card-title py-2.5 px-4 text-slate-900">{inc.productName}</td>
+                      <td data-label="What happened" className="py-2.5 px-3 text-slate-700">{inc.type === "MISSING" ? "Missing" : "Damaged"}</td>
+                      <td data-label="Qty" className="py-2.5 px-3 text-right tabular-nums">{n(inc.quantityAffected)}</td>
+                      <td data-label="Charge" className={`card-side py-2.5 px-4 text-right tabular-nums ${c.cls}`}>{c.text}</td>
                     </tr>
                   );
                 })}

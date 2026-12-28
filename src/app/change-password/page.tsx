@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, ArrowRight, ArrowLeft } from "lucide-react";
+import { Lock, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, ArrowRight, ArrowLeft } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 
 export default function ChangePasswordPage() {
@@ -67,7 +67,7 @@ export default function ChangePasswordPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        setErrorMessage(data.error || "Failed to update password.");
+        setErrorMessage(data.error || "Could not save the password. Please try again.");
         setLoading(false);
         return;
       }
@@ -97,14 +97,13 @@ export default function ChangePasswordPage() {
     <div className="w-full max-w-md mx-auto">
       {/* Brand Header */}
       <div className="text-center mb-8">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-amber-100 text-amber-800 font-semibold text-lg mb-4">
-          <KeyRound className="w-8 h-8 text-white" />
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/logo.png" alt="" width={94} height={100} className="mx-auto h-[100px] w-auto mb-4" />
         <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-          {forced ? "Set Your Password" : "Change Password"}
+          {forced ? "Set your password" : "Change password"}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-1.5 font-medium">
-          {forced ? "Please choose your own password before you start." : "Type your current password, then your new one."}
+          {forced ? "Choose your own password before you start." : "Type the password you use now, then the new one."}
         </p>
       </div>
 
@@ -151,7 +150,7 @@ export default function ChangePasswordPage() {
               htmlFor="current-password-input"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              {forced ? "Temporary Password" : "Current Password"}
+              {forced ? "Temporary password" : "Password you use now"}
             </label>
             <div className="relative rounded-xl shadow-2xs">
               <input
@@ -160,7 +159,7 @@ export default function ChangePasswordPage() {
                 type={showCurrent ? "text" : "password"}
                 required
                 disabled={loading}
-                placeholder={forced ? "The password you signed in with" : "Your current password"}
+                placeholder={forced ? "The password you signed in with" : "The password you use now"}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 className="w-full pl-3.5 pr-11 py-2.5 bg-slate-50 border border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 rounded-xl text-xs sm:text-sm text-slate-900 font-mono transition outline-none disabled:opacity-60"
@@ -168,6 +167,7 @@ export default function ChangePasswordPage() {
               <button
                 type="button"
                 onClick={() => setShowCurrent((prev) => !prev)}
+                aria-label={showCurrent ? "Hide password" : "Show password"}
                 className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 hover:text-slate-600"
               >
                 {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -181,7 +181,7 @@ export default function ChangePasswordPage() {
               htmlFor="new-password-input"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              New Password (at least 6 characters)
+              New password (at least 6 letters or numbers)
             </label>
             <div className="relative rounded-xl shadow-2xs">
               <input
@@ -198,6 +198,7 @@ export default function ChangePasswordPage() {
               <button
                 type="button"
                 onClick={() => setShowNew((prev) => !prev)}
+                aria-label={showNew ? "Hide password" : "Show password"}
                 className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 hover:text-slate-600"
               >
                 {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -205,13 +206,13 @@ export default function ChangePasswordPage() {
             </div>
           </div>
 
-          {/* Confirm New Password */}
+          {/* New password again */}
           <div>
             <label
               htmlFor="confirm-password-input"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              Confirm New Password
+              New password again
             </label>
             <div className="relative rounded-xl shadow-2xs">
               <input
@@ -228,6 +229,7 @@ export default function ChangePasswordPage() {
               <button
                 type="button"
                 onClick={() => setShowConfirm((prev) => !prev)}
+                aria-label={showConfirm ? "Hide password" : "Show password"}
                 className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 hover:text-slate-600"
               >
                 {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -250,7 +252,7 @@ export default function ChangePasswordPage() {
                 </>
               ) : (
                 <>
-                  <span>{forced ? "Save Password and Continue" : "Save New Password"}</span>
+                  <span>{forced ? "Save and start" : "Save new password"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
@@ -265,7 +267,7 @@ export default function ChangePasswordPage() {
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to My Account</span>
+              <span>Back to My account</span>
             </Link>
           </div>
         )}

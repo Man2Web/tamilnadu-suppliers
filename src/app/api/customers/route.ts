@@ -4,6 +4,7 @@ import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { checkCustomerFields } from "@/lib/utils/customerFields";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.customerRead]);
@@ -48,7 +49,7 @@ export async function GET(req: Request) {
   return NextResponse.json(enrichedCustomers);
 }
 
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.customerCreate]);
   if (denied) return denied;
   try {
@@ -62,4 +63,4 @@ export async function POST(req: Request) {
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

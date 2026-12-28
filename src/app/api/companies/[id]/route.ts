@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getActorFromRequestAsync, requireAuthenticatedAsync, requireSuperAdminAsync } from "@/lib/auth/serverAuth";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 /** GET: one company. A Super Admin also gets `nextBill` (the number the next bill gets this financial year). */
 export async function GET(
@@ -27,7 +28,7 @@ export async function GET(
 }
 
 /** DELETE: remove a company with no bills, quotations or gate passes (Super Admin only). */
-export async function DELETE(
+export const DELETE = withRequestKey(async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -41,14 +42,14 @@ export async function DELETE(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});
 
 /**
  * PUT: change a company (Super Admin only), including switching it on/off ({ isActive }).
  * { nextBillNumber: n } sets the number the next bill of the current financial year gets.
  * The running counters are not changed here: bills, quotations and gate passes number themselves.
  */
-export async function PUT(
+export const PUT = withRequestKey(async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -95,4 +96,4 @@ export async function PUT(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

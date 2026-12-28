@@ -4,8 +4,9 @@ import { NextRequest, NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { requireOwnerOrAdmin } from "@/lib/books/guard";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const POST = withRequestKey(async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { actor, denied } = await requireOwnerOrAdmin(req);
   if (denied) return denied;
   try {
@@ -16,4 +17,4 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

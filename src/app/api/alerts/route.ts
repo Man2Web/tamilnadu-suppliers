@@ -39,7 +39,8 @@ function piecesOnBill(lines: Array<{ entryType?: string; productId?: string; qua
 }
 
 /** True while some goods on the bill have not been sent yet. */
-function goodsStillToSend(b: { totalDispatched?: number; documentLines?: any[] | null }): boolean {
+function goodsStillToSend(b: { totalDispatched?: number; piecesLeftToSend?: number; documentLines?: any[] | null }): boolean {
+  if (b.piecesLeftToSend !== undefined) return b.piecesLeftToSend > 0;
   const sent = Number(b.totalDispatched || 0);
   const pieces = piecesOnBill(b.documentLines);
   return pieces === null ? sent <= 0 : sent < pieces;

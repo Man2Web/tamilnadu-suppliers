@@ -414,7 +414,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
           <option value="expired">Expired</option>
         </select>
         {billFilter && (
-          <span className="text-xs bg-blue-50 border border-blue-200 text-blue-800 rounded-full px-3 py-1 flex items-center gap-1.5 whitespace-nowrap">
+          <span className="pill pill-blue">
             Bill {filteredBill?.billNumber || ""}
             <button onClick={() => setBillFilter("")} aria-label="Show all bills" className="text-blue-600">
               <X className="w-3 h-3" />
@@ -424,7 +424,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
       </div>
 
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
-        <table className="w-full text-left text-xs">
+        <table className="cards cards-tab w-full text-left text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">E-way bill no.</th>
@@ -455,9 +455,9 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
                 const expired = isExpired(e);
                 return (
                   <tr key={e.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">{formatEwb(e.ewayBillNumber)}</td>
-                    <td className="py-3 px-3 text-slate-700 whitespace-nowrap">{formatDate(e.ewayDate)}</td>
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="card-title py-3 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">{formatEwb(e.ewayBillNumber)}</td>
+                    <td data-label="Date" className="py-3 px-3 text-slate-700 whitespace-nowrap">{formatDate(e.ewayDate)}</td>
+                    <td data-label="Valid until" className="py-3 px-3 whitespace-nowrap">
                       {e.validUntil ? (
                         <>
                           <span className="text-slate-700">{formatDate(e.validUntil)}</span>{" "}
@@ -473,7 +473,7 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
                         <span className="text-slate-500">—</span>
                       )}
                     </td>
-                    <td className="py-3 px-3">
+                    <td data-label="Bill / customer" className="py-3 px-3">
                       {e.billId && e.billNumber ? (
                         <Link href={`/bills/${e.billId}`} className="font-semibold text-blue-700 hover:underline">
                           {e.billNumber}
@@ -483,16 +483,16 @@ function EwayScreen({ initialQuery, initialBillId }: { initialQuery: string; ini
                       )}
                       {e.customerName && <div className="text-slate-500">{e.customerName}</div>}
                     </td>
-                    <td className="py-3 px-3 text-right font-semibold text-slate-900">{e.documentValue ? formatINR(e.documentValue) : "—"}</td>
-                    <td className="py-3 px-3 text-slate-700">
+                    <td data-label="Value" className="card-side py-3 px-3 text-right font-semibold text-slate-900">{e.documentValue ? formatINR(e.documentValue) : "—"}</td>
+                    <td data-label="Route" className="py-3 px-3 text-slate-700">
                       {e.fromPlace || e.toPlace ? `${e.fromPlace || "?"} → ${e.toPlace || "?"}` : "—"}
                       {e.distanceKm ? <div className="text-slate-500">{e.distanceKm} km · {MODES.find((m) => m.value === e.transportMode)?.label || e.transportMode}</div> : null}
                     </td>
-                    <td className="py-3 px-3 text-slate-700">
+                    <td data-label="Vehicle / transporter" className="py-3 px-3 text-slate-700">
                       {e.vehicleNumber ? <span className="font-mono">{e.vehicleNumber}</span> : "—"}
                       {e.transporterName && <div className="text-slate-500">{e.transporterName}</div>}
                     </td>
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                    <td className="card-actions py-3 px-3 text-right whitespace-nowrap">
                       <button onClick={() => setFilesFor(e)} className="text-indigo-600 hover:text-indigo-800 font-semibold mr-3 inline-flex items-center gap-1 align-middle">
                         <Paperclip className="w-3.5 h-3.5" /> Files
                       </button>

@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
     const actor = await getActorFromRequestAsync(req);
     if (!actor.isAuthenticated) {
       return NextResponse.json(
-        { error: "Unauthorized: Authentication required." },
+        { error: "You are signed out. Please sign in again." },
         { status: 401 }
       );
     }

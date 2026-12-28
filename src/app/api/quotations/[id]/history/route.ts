@@ -9,7 +9,7 @@ export async function GET(
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) {
     return NextResponse.json(
-      { error: "Unauthorized: Authentication required." },
+      { error: "You are signed out. Please sign in again." },
       { status: 401 }
     );
   }
@@ -23,7 +23,7 @@ export async function GET(
   // Super Admin has full access; Admin / Billing need quotations:view permission
   if (actor.role !== "SUPER_ADMIN" && !actor.hasPermission("quotations:view")) {
     return NextResponse.json(
-      { error: "Forbidden: Permission required to view quotation history." },
+      { error: "You are not allowed to do this. Ask the owner." },
       { status: 403 }
     );
   }
@@ -43,7 +43,7 @@ export async function GET(
         customerName: quote.customerName,
         action: "QUOTATION_CREATED",
         actionLabel: "Quotation Created",
-        actor: { name: quote.createdBy || "Super Administrator", role: "SUPER_ADMIN" },
+        actor: { name: quote.createdBy || "Owner", role: "SUPER_ADMIN" },
         details: {
           summary: `Quotation #${quote.quotationNumber} created for ${quote.customerName}`,
           grandTotal: quote.grandTotal,
@@ -60,7 +60,7 @@ export async function GET(
           customerName: quote.customerName,
           action: "QUOTATION_CONVERTED",
           actionLabel: "Quotation Converted to Bill",
-          actor: { name: "Super Administrator", role: "SUPER_ADMIN" },
+          actor: { name: "Owner", role: "SUPER_ADMIN" },
           details: {
             summary: `Quotation #${quote.quotationNumber} converted to bill #${quote.convertedBillNumber || ""}`,
             convertedBillId: quote.convertedBillId,

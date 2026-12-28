@@ -11,6 +11,7 @@ import { friendlyApiError } from "@/lib/db/friendlyError";
 import { getUserShortcuts, saveUserShortcuts } from "@/lib/db/shortcutsStore";
 import { checkShortcuts, DEFAULT_SHORTCUTS } from "@/lib/shortcuts";
 import { shortcutTargets } from "@/components/layout/menuLinks";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function PUT(req: Request) {
+export const PUT = withRequestKey(async function PUT(req: Request) {
   const denied = await requireAuthenticatedAsync(req);
   if (denied) return denied;
   try {
@@ -55,4 +56,4 @@ export async function PUT(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save your shortcuts.") }, { status: 400, headers: noStore });
   }
-}
+});

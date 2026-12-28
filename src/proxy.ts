@@ -46,7 +46,7 @@ export async function proxy(req: NextRequest) {
       if (isApiRoute) {
         const response = NextResponse.json(
           {
-            error: "Unauthorized: Authentication required. Please log in.",
+            error: "You are signed out. Please sign in again.",
             code: "UNAUTHENTICATED",
           },
           { status: 401 }
@@ -72,7 +72,7 @@ export async function proxy(req: NextRequest) {
     if (isApiRoute) {
       return NextResponse.json(
         {
-          error: "Unauthorized: Authentication required. Please log in.",
+          error: "You are signed out. Please sign in again.",
           code: "UNAUTHENTICATED",
         },
         { status: 401 }

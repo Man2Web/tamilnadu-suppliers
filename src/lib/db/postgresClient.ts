@@ -6,6 +6,7 @@
 import { Pool, PoolClient, QueryResult, types } from "pg";
 import { cleanEnvValue } from "./guard";
 import { validatePostgresDatabaseUrl } from "./provider";
+import { markCommitted, noteCommitted, runSingleStatement } from "../idempotency/context";
 
 // // Configure PostgreSQL type parsers to ensure type consistency:
 // - TIMESTAMPTZ (1184) and TIMESTAMP (1114) normalized to ISO 8601 strings (safely handling infinity/-infinity)
@@ -861,7 +862,8 @@ export class PostgresExecutor {
       // Default: active connection pool
       this.runner = (sql, params) => {
         this.assertNotCompleted();
-        return getPostgresPool().query(sql, params);
+        const pool = getPostgresPool();
+        return runSingleStatement(sql, () => pool.query(sql, params), (q, p) => pool.query(q, p as any[]));
       };
     }
   }
@@ -890,6 +892,15 @@ export class PostgresExecutor {
    */
   public get inTransaction(): boolean {
     return this.isTransaction;
+  }
+
+  /**
+   * One at a time: waits until no other transaction holds this name (freed at COMMIT or ROLLBACK).
+   * For "find the next free number" and "is this name already used", where there is no row to lock yet.
+   */
+  async lockName(name: string): Promise<void> {
+    if (!this.isTransaction) return;
+    await this.runner("SELECT pg_advisory_xact_lock(hashtext($1))", [name]);
   }
 
   from(tableName: string): PostgresQueryBuilder {
@@ -992,7 +1003,12 @@ export class PostgresExecutor {
     try {
       await client.query("BEGIN");
       const result = await callback(txExecutor);
-      await client.query("COMMIT");
+      // A save with a request key: note it as done in this same transaction (src/lib/idempotency)
+      await markCommitted((q, p) => client.query(q, p as any[]));
+      const committed = (await client.query("COMMIT")) as { command?: string } | undefined;
+      // After a failed statement PostgreSQL answers COMMIT with ROLLBACK: nothing was saved, so never report success
+      if (committed?.command === "ROLLBACK") throw new Error("Nothing was saved. Please try again.");
+      noteCommitted();
       return result;
     } catch (originalErr) {
       try {

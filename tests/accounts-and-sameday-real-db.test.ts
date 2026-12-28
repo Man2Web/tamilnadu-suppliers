@@ -15,6 +15,8 @@ const testDb = getTestDbConfig();
 const P = "ZZACC-";
 const COMPANY_ID = `${P}company`;
 
+const TODAY = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
 describe("Accounts and same-day rentals on real PostgreSQL", { skip: !testDb.isConfigured ? testDb.skipReason : false }, () => {
   let pool: Pool;
   let store: SupabaseStore;
@@ -24,6 +26,10 @@ describe("Accounts and same-day rentals on real PostgreSQL", { skip: !testDb.isC
     await pool.query(`DELETE FROM public.quotation_items WHERE quotation_id IN (SELECT id FROM public.quotations WHERE company_id = $1)`, [COMPANY_ID]);
     await pool.query(`DELETE FROM public.quotation_branches WHERE quotation_id IN (SELECT id FROM public.quotations WHERE company_id = $1)`, [COMPANY_ID]);
     await pool.query(`DELETE FROM public.quotations WHERE company_id = $1`, [COMPANY_ID]);
+    await pool.query(`DELETE FROM public.return_items WHERE return_id IN (SELECT id FROM public.returns WHERE company_id = $1)`, [COMPANY_ID]);
+    await pool.query(`DELETE FROM public.returns WHERE company_id = $1`, [COMPANY_ID]);
+    await pool.query(`DELETE FROM public.gate_pass_items WHERE gate_pass_id IN (SELECT id FROM public.gate_passes WHERE company_id = $1)`, [COMPANY_ID]);
+    await pool.query(`DELETE FROM public.gate_passes WHERE company_id = $1`, [COMPANY_ID]);
     await pool.query(`DELETE FROM public.bill_items WHERE bill_id IN (SELECT id FROM public.bills WHERE company_id = $1)`, [COMPANY_ID]);
     await pool.query(`DELETE FROM public.bill_branches WHERE bill_id IN (SELECT id FROM public.bills WHERE company_id = $1)`, [COMPANY_ID]);
     await pool.query(`DELETE FROM public.bills WHERE company_id = $1`, [COMPANY_ID]);
@@ -219,7 +225,7 @@ describe("Accounts and same-day rentals on real PostgreSQL", { skip: !testDb.isC
     assert.equal(Number((await pool.query(`SELECT subtotal FROM public.bills WHERE id = $1`, [bill.id])).rows[0].subtotal), 200);
   });
 
-  it("page flow after dispatch: Record Return, then the page's autosave decides the damage charge without errors or stock changes", async () => {
+  it("page flow after sending: goods come back, the damage charge is decided, and the page's own save changes neither charge nor stock", async () => {
     const actor = { id: "system", name: "Test", role: "SUPER_ADMIN" };
     const line = { productId: `${P}prod`, itemName: `${P}Chair`, sizeSpec: "std", quantity: 10, days: 1, unitPrice: 20, amount: 200 };
     const bill = await store.createBill({
@@ -238,7 +244,7 @@ describe("Accounts and same-day rentals on real PostgreSQL", { skip: !testDb.isC
 
     // What the new Record Return button sends
     await store.recordBillReturn(bill.id, {
-      gatePassId: gp.id, returnDate: "2026-11-06",
+      gatePassId: gp.id, returnDate: TODAY,
       items: [{ gatePassItemId: gpItem.id, productId: line.productId, itemName: line.itemName, goodQuantity: 8, damagedQuantity: 2, missingQuantity: 0 }],
     }, actor);
     const afterReturn = await stock();
@@ -246,10 +252,12 @@ describe("Accounts and same-day rentals on real PostgreSQL", { skip: !testDb.isC
     assert.equal(afterReturn.damaged_quantity, before.damaged_quantity + 2);
     assert.equal((await store.getBill(bill.id))?.status, "RETURN_INSPECTION");
 
-    // What the page's autosave then sends: its own (formula) quantities plus the decision and amount
+    // "Add charge" on the damaged pieces, then the page's own save with its lines
+    const waiting = await store.getBill(bill.id);
+    await store.resolveDamageMissingIncident(bill.id, waiting!.incidents![0].id, { action: "ADD_CHARGE", finalApprovedCharge: 100 }, actor);
     const current = await store.getBill(bill.id);
     const pageLines = (current!.documentLines || []).map((l: any) => ({
-      ...l, quantityDamaged: 2, quantityMissing: 0, damageChargeDecision: "ADD_CHARGE", damageChargeAmount: 100,
+      ...l, quantityDamaged: 2, quantityMissing: 0, damageChargeDecision: "NO_CHARGE", damageChargeAmount: 0,
     }));
     await store.saveBillWorkspaceChanges(bill.id, { items: pageLines, documentLines: pageLines, actualReturnDate: "2026-11-06" } as never);
 

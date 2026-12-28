@@ -27,7 +27,7 @@ export function ReportsHub() {
   const companyId = useSearchParams().get("companyId") || "";
   const suffix = companyId ? `?companyId=${encodeURIComponent(companyId)}` : "";
   return (
-    <nav aria-label="Reports" className="flex flex-wrap gap-2 print:hidden">
+    <nav aria-label="Reports" className="inline-flex flex-wrap gap-0.5 p-0.5 rounded-xl bg-[var(--fill)] print:hidden">
       {REPORTS.map((r) => {
         const on = pathname === r.href;
         return (
@@ -35,8 +35,8 @@ export function ReportsHub() {
             key={r.href}
             href={`${r.href}${suffix}`}
             aria-current={on ? "page" : undefined}
-            className={`h-9 px-3.5 inline-flex items-center rounded-full border text-sm ${
-              on ? "bg-blue-700 border-blue-700 text-white font-medium" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+            className={`h-9 px-3.5 inline-flex items-center rounded-[1rem] text-sm ${
+              on ? "bg-white text-slate-900 font-semibold shadow-[0_2px_6px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.05)]" : "text-slate-700 hover:text-slate-900"
             }`}
           >
             {r.label}

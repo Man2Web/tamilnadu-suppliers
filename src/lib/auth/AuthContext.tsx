@@ -1,14 +1,22 @@
 "use client";
 
+import { say } from "@/components/ui/Notice";
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { User, UserRole } from "@/lib/types";
 import { ModulePermissionId, checkUserPermission } from "@/lib/types/permissions";
+import { installRequestKeys } from "@/lib/idempotency/client";
+import { forgetOldCopies } from "@/lib/utils/typedCopies";
+
+// Before anything on the page can save: a button pressed twice must not save twice.
+installRequestKeys();
 
 interface AuthContextType {
   currentUser: User | null;
   users: User[];
   loading: boolean;
+  /** The last check did not reach the server. The person stays signed in and nothing typed is lost. */
+  offline: boolean;
   setCurrentUser: (user: User | null) => void;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -28,6 +36,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUserState] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
+  const failuresRef = useRef(0);
+  const refreshRef = useRef<(() => void) | null>(null);
 
   const isLoggingOutRef = useRef(false);
   const isFetchingSessionRef = useRef(false);
@@ -47,28 +58,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: { "Cache-Control": "no-cache" },
         credentials: "include",
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.authenticated && data.user) {
-          setCurrentUserState(data.user);
-        } else {
-          setCurrentUserState(null);
-        }
+      // The server had a problem: it did not say "signed out". Keep the person on the page they are typing in.
+      if (res.status !== 401 && !res.ok) throw new Error(`The sign-in check answered ${res.status}`);
+      const data = await res.json().catch(() => ({}));
+      failuresRef.current = 0;
+      setOffline(false);
+      if (res.ok && data.authenticated && data.user) {
+        setCurrentUserState(data.user);
       } else {
-        const data = await res.json().catch(() => ({}));
         setCurrentUserState(null);
+        const here = window.location.pathname;
         if (data.isSessionRejected || data.code === "SESSION_REJECTED") {
           router.replace("/login?error=session_rejected");
+        } else if (here !== "/login" && here !== "/change-password") {
+          router.replace("/login?error=signed_out");
         }
       }
-    } catch (err) {
-      console.error("Failed to fetch session:", err);
-      setCurrentUserState(null);
+      setLoading(false);
+    } catch {
+      // Weak internet: whoever was signed in stays signed in. One missed check is nothing; after two, say so.
+      failuresRef.current += 1;
+      if (failuresRef.current >= 2 || !navigator.onLine) setOffline(true);
+      window.setTimeout(() => refreshRef.current?.(), 3000);
     } finally {
       isFetchingSessionRef.current = false;
-      setLoading(false);
     }
   }, [router]);
+
+  // The newest refreshUser, for the second try after a weak signal
+  useEffect(() => {
+    refreshRef.current = refreshUser;
+    return () => {
+      refreshRef.current = null;
+    };
+  }, [refreshUser]);
 
   // Fetch full user list on-demand (strictly on Account Management screen, not eagerly on all pages)
   const refreshUsers = useCallback(async () => {
@@ -93,7 +116,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshUser();
       }
     }, 12000);
-    return () => clearInterval(interval);
+    // The phone found its signal again: check at once
+    window.addEventListener("online", refreshUser);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("online", refreshUser);
+    };
   }, [refreshUser]);
 
   // Reliable server-invalidated logout with full history entry replacement
@@ -114,6 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Purge local state
+      forgetOldCopies(true);
       setCurrentUserState(null);
       setUsers([]);
 
@@ -127,9 +156,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (err: unknown) {
       console.error("Logout request failed:", err);
-      const msg = err instanceof Error ? err.message : "Failed to sign out. Please check your network connection and try again.";
+      const msg = err instanceof Error ? err.message : "Could not sign out. Check the internet and try again.";
       if (typeof window !== "undefined") {
-        alert(msg);
+        say(msg, "problem");
       }
     } finally {
       isLoggingOutRef.current = false;
@@ -191,6 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         currentUser,
         users,
         loading,
+        offline,
         setCurrentUser,
         logout,
         refreshUser,

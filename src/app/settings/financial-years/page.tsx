@@ -242,7 +242,7 @@ export default function FinancialYearsPage() {
       )}
 
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
-        <table className="w-full text-left text-xs">
+        <table className="cards w-full text-left text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Financial year</th>
@@ -268,12 +268,12 @@ export default function FinancialYearsPage() {
             ) : (
               years.map((fy) => (
                 <tr key={fy.id} className="hover:bg-slate-50">
-                  <td className="py-3 px-3 font-semibold text-slate-900 font-mono">{fy.label}</td>
-                  <td className="py-3 px-3 text-slate-700">{formatDate(fy.startDate)}</td>
-                  <td className="py-3 px-3 text-slate-700">{formatDate(fy.endDate)}</td>
-                  <td className="py-3 px-3 text-center font-mono">{fy.billCount ?? 0}</td>
+                  <td className="card-title py-3 px-3 font-semibold text-slate-900 font-mono">{fy.label}</td>
+                  <td data-label="From" className="py-3 px-3 text-slate-700">{formatDate(fy.startDate)}</td>
+                  <td data-label="To" className="py-3 px-3 text-slate-700">{formatDate(fy.endDate)}</td>
+                  <td data-label="Bills" className="py-3 px-3 text-center font-mono">{fy.billCount ?? 0}</td>
                   {canManage && (
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                    <td className="card-actions py-3 px-3 text-right whitespace-nowrap">
                       {(fy.billCount ?? 0) === 0 && years.length > 1 ? (
                         <button
                           onClick={() => remove(fy)}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync, requireAuthenticatedAsync, requireSuperAdminAsync } from "@/lib/auth/serverAuth";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 /**
  * GET: the companies (every signed-in person needs them to make bills and quotations).
@@ -27,7 +28,7 @@ export async function GET(req: Request) {
 }
 
 /** POST: add a company (Super Admin only). Change or delete a company at /api/companies/[id]. */
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await requireSuperAdminAsync(req);
   if (denied) return denied;
 
@@ -39,4 +40,4 @@ export async function POST(req: Request) {
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

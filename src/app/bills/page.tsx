@@ -3,11 +3,12 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
-import { Plus, Printer, Search, MessageCircle, ChevronRight, Download } from "lucide-react";
+import { Plus, Printer, Search, MessageCircle, Download } from "lucide-react";
 import { Bill } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { StatusPill } from "@/lib/statusLabels";
 import { INVOICE_STAGES, invoiceStage, invoiceStageInfo, type InvoiceStage } from "@/lib/books/invoiceStatus";
+import { formatDate } from "@/components/makebill/shared";
 
 const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
@@ -95,7 +96,7 @@ export default function BillsPage() {
           />
         </label>
 
-        <label className="flex items-center gap-2 text-sm text-slate-600">
+        <label className="flex items-center gap-2 text-sm text-slate-600 max-sm:w-full max-sm:justify-between [&>select]:max-sm:w-3/4">
           Goods
           <select
             value={goodsFilter}
@@ -110,7 +111,7 @@ export default function BillsPage() {
           </select>
         </label>
 
-        <label className="flex items-center gap-2 text-sm text-slate-600">
+        <label className="flex items-center gap-2 text-sm text-slate-600 max-sm:w-full max-sm:justify-between [&>select]:max-sm:w-3/4">
           Money
           <select
             value={stageFilter}
@@ -130,14 +131,13 @@ export default function BillsPage() {
       {/* Table */}
       <div className="bg-white rounded-xl overflow-hidden border border-slate-200">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="cards cards-tab w-full text-left text-sm">
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <th className="py-3 px-4 font-medium">Bill no.</th>
                 <th className="py-3 px-3 font-medium">Date</th>
                 <th className="py-3 px-3 font-medium">Customer</th>
                 <th className="py-3 px-3 font-medium text-right">Total</th>
-                <th className="py-3 px-3 font-medium text-right">Paid</th>
                 <th className="py-3 px-3 font-medium text-right">Balance to pay</th>
                 <th className="py-3 px-3 font-medium">Status</th>
                 <th className="py-3 px-4 font-medium text-right">
@@ -148,66 +148,70 @@ export default function BillsPage() {
             <tbody className="divide-y divide-slate-100 bg-white">
               {bills === null ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-base text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-base text-slate-500">
                     Loading…
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-base text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-base text-slate-500">
                     No bills found.
                   </td>
                 </tr>
               ) : (
                 filtered.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-3 px-4">
+                    <td data-label="Bill no." className="py-3 px-4">
                       <Link href={`/bills/${b.id}`} className="font-mono font-medium text-blue-800 hover:underline whitespace-nowrap">
                         {b.billNumber}
                       </Link>
                       {b.isOverdue && (
-                        <span className="ml-2 text-2xs px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-medium">
+                        <span className="ml-2 pill pill-red">
                           Late
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-slate-700 tabular-nums whitespace-nowrap">
-                      {b.billDate}
+                    <td data-label="Date" className="py-3 px-3 text-slate-700 tabular-nums">
+                      <span className="whitespace-nowrap">{formatDate(b.billDate)}</span>
                       {b.expectedReturnDate && (
-                        <div className="text-xs text-slate-500">Back by {b.expectedReturnDate}</div>
+                        <div className="text-xs text-slate-500">
+                          Back by <span className="whitespace-nowrap">{formatDate(b.expectedReturnDate)}</span>
+                        </div>
                       )}
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="card-title py-3 px-3">
                       <div className="text-slate-900">{b.customerName}</div>
                       {b.customerPhone && <div className="text-xs text-slate-500 tabular-nums">{b.customerPhone}</div>}
                     </td>
-                    <td className="py-3 px-3 text-right tabular-nums text-slate-900">{formatINR(b.grandTotal)}</td>
-                    <td className="py-3 px-3 text-right tabular-nums text-slate-700">
-                      {formatINR((b.amountPaid || 0) + (b.advancePaid || 0))}
+                    <td data-label="Total" className="card-side py-3 px-3 text-right tabular-nums text-slate-900">
+                      {formatINR(b.grandTotal)}
+                      {(b.amountPaid || 0) + (b.advancePaid || 0) > 0 && (
+                        <div className="text-xs text-slate-500">Paid {formatINR((b.amountPaid || 0) + (b.advancePaid || 0))}</div>
+                      )}
                     </td>
-                    <td
+                    <td data-label="Balance to pay"
                       className={`py-3 px-3 text-right tabular-nums font-medium ${
                         (b.balanceDue || 0) > 0 ? "text-rose-700" : "text-slate-500"
                       }`}
                     >
                       {formatINR(b.balanceDue)}
                     </td>
-                    <td className="py-3 px-3">
+                    <td data-label="Status" className="py-3 px-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <StatusPill status={b.status} />
                         {b.status !== "CANCELLED" &&
                           (() => {
                             const stage = invoiceStageInfo(invoiceStage(b, today));
                             return (
-                              <span title={stage.hint} className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full border text-xs font-medium ${stage.badge}`}>
+                              <span title={stage.hint} className={`pill ${stage.badge}`}>
                                 {stage.label}
                               </span>
                             );
                           })()}
                       </div>
                     </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center justify-end gap-2">
+                    <td className="card-actions py-3 px-4">
+                      <div className="flex items-center justify-end gap-1.5">
                         <a
                           href={`/api/documents/bill/${b.id}/pdf`}
                           target="_blank"
@@ -238,10 +242,9 @@ export default function BillsPage() {
                         </button>
                         <Link
                           href={`/bills/${b.id}`}
-                          className="inline-flex items-center gap-1 h-9 pl-3 pr-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-medium transition-colors"
+                          className="inline-flex items-center h-9 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-medium transition-colors"
                         >
                           Open
-                          <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
                         </Link>
                       </div>
                     </td>

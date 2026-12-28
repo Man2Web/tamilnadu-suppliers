@@ -7,6 +7,7 @@ import type { BalanceSheet } from "@/lib/books/reports";
 import { todayInIndia } from "@/lib/books/dashboard";
 import { OwnerOnly, fieldCls, secondaryBtn } from "@/components/books/ui";
 import { Card, CompanyPicker, MoneyRow, Notice, ReportsHub, dateLabel, money, useReport, useReportCompany } from "@/components/reports/ReportParts";
+import DownloadExcel from "@/components/ui/DownloadExcel";
 
 // ============================================================================
 // Balance sheet on one date: what the business has, what it owes, and the
@@ -38,7 +39,7 @@ function BalanceSheetScreen() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
-          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
+          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
           <label className="flex items-center gap-2 text-sm text-slate-600">
             On
             <input
@@ -46,13 +47,53 @@ function BalanceSheetScreen() {
               value={date}
               max={today}
               onChange={(e) => e.target.value && setDate(e.target.value > today ? today : e.target.value)}
-              className={`${fieldCls} w-auto h-10 text-sm`}
+              className={`${fieldCls} sm:w-auto! h-10 text-sm`}
             />
           </label>
           <button type="button" onClick={() => window.print()} className={secondaryBtn} disabled={!data}>
             <Printer className="w-4 h-4" strokeWidth={1.5} />
             Print
           </button>
+          <DownloadExcel
+            file={`Balance sheet ${dateLabel(date)}`}
+            disabled={!data}
+            className={secondaryBtn}
+            sheets={() => {
+              type Row = [string, number | null];
+              const h = have!;
+              const o = owe!;
+              const rows: Row[] = [
+                ["WHAT YOU HAVE", null],
+                ...h.accounts.map((a): Row => [a.name, a.balance]),
+                ["Money not in any account", h.notInAnyAccount],
+                ["Money to collect from customers", h.toCollect.total],
+                ["TDS held by customers", h.tdsToClaim.total],
+                ["Paid to vendors in advance", h.paidToVendorsAhead],
+                ["GST credit to use later", h.gstCredit],
+                ["Total you have", h.total],
+                ["WHAT YOU OWE", null],
+                ["Money owed to vendors", o.vendors.total],
+                ["Security deposits to give back", o.deposits.total],
+                ["Customers' extra paid", o.customerExtra.total],
+                ["Money taken on bills not sent yet", o.draftAdvances.total],
+                ["GST to pay to government", o.gstToPay],
+                ["Total you owe", o.total],
+                ["OWNER'S MONEY IN THE BUSINESS", data!.ownerMoney],
+              ];
+              return [
+                {
+                  name: "Balance sheet",
+                  about: ["All companies together", `On ${dateLabel(date)}`],
+                  noTotal: true,
+                  rows,
+                  columns: [
+                    { label: "", width: 44, value: (r: Row) => r[0] },
+                    { label: "Amount", type: "money", value: (r: Row) => r[1] },
+                  ],
+                },
+              ];
+            }}
+          />
         </div>
       </header>
 

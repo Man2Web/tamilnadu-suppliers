@@ -29,7 +29,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 
 export default function NewAccountPage() {
   const router = useRouter();
-  const { currentUser, isSuperAdmin, fetchWithAuth, refreshUsers } = useAuth();
+  const { currentUser, isSuperAdmin, fetchWithAuth, refreshUsers, loading: authLoading } = useAuth();
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -131,13 +131,15 @@ export default function NewAccountPage() {
   };
 
   // Only the Super Admin can create accounts (the server refuses everyone else)
+  // Wait until it is known who is signed in, so that nobody sees a false "only the owner" message
+  if (authLoading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
   if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-8">
           <h2 className="text-lg font-semibold text-amber-900">Only the owner can add users</h2>
           <p className="text-sm text-amber-700 mt-2">
-            New accounts are made by the Super Admin.
+            New accounts are made by the owner.
           </p>
           <Link
             href="/admin/users"
@@ -172,15 +174,6 @@ export default function NewAccountPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={saving}
-          className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-        >
-          <Save className="w-4 h-4" />
-          <span>{saving ? "Creating Account..." : "Save Account"}</span>
-        </button>
       </div>
 
       {error && (
@@ -200,7 +193,7 @@ export default function NewAccountPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Full Employee Name *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Name</label>
               <input
                 type="text"
                 required
@@ -223,7 +216,7 @@ export default function NewAccountPage() {
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Email (or leave blank and use Username)</label>
+              <label className="block text-slate-700 font-semibold mb-1">Email (not needed if there is a username)</label>
               <input
                 type="email"
                 value={email}
@@ -277,35 +270,35 @@ export default function NewAccountPage() {
                 </button>
               </div>
               <p className="text-xs text-slate-500">
-                Passwords are never stored in plaintext and cannot be viewed once created.
+                Write it down now. It cannot be seen again later, only changed.
               </p>
             </div>
 
             {/* Role & Status */}
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Account Role *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Job</label>
               <select
                 value={role}
                 onChange={(e) => handleRolePresetChange(e.target.value as UserRole)}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="BILLING">Billing Operator (Daily quotations, billing, and returns)</option>
-                <option value="ADMIN">Administrator (Inventory, customer management, billing, reports)</option>
+                <option value="BILLING">Billing (quotations, bills and returns)</option>
+                <option value="ADMIN">Admin (also stock, accounts and reports)</option>
                 {isSuperAdmin && (
-                  <option value="SUPER_ADMIN">Super Administrator (Full system privileges)</option>
+                  <option value="SUPER_ADMIN">Owner (can do everything)</option>
                 )}
               </select>
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Account Status *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Can sign in?</label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as "ACTIVE" | "INACTIVE")}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="ACTIVE">Active (can sign in now)</option>
-                <option value="INACTIVE">Switched off (cannot sign in)</option>
+                <option value="ACTIVE">Yes</option>
+                <option value="INACTIVE">No, switched off</option>
               </select>
             </div>
           </div>
@@ -346,7 +339,7 @@ export default function NewAccountPage() {
                   onClick={() => setSelectedPermissions([...SUPER_ADMIN_PERMISSIONS])}
                   className="px-2.5 py-1 text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 rounded-md hover:bg-purple-100"
                 >
-                  All (Super Admin)
+                  All (Owner)
                 </button>
               )}
             </div>
@@ -418,7 +411,7 @@ export default function NewAccountPage() {
             className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? "Creating Account..." : "Save Account"}</span>
+            <span>{saving ? "Saving…" : "Save user"}</span>
           </button>
         </div>
       </form>

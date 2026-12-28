@@ -238,7 +238,7 @@ export default function StockCountPage() {
 
       <div className="bg-white rounded-xl overflow-hidden border border-slate-200">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="cards w-full text-left text-sm">
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <th className="py-3 px-3 sm:px-4 font-medium">Item</th>
@@ -282,17 +282,17 @@ export default function StockCountPage() {
                         ) : null;
                   return (
                     <tr key={p.id} className={typeof c === "number" ? "bg-blue-50/40" : undefined}>
-                      <td className="py-2 px-3 sm:px-4">
+                      <td className="card-title py-2 px-3 sm:px-4">
                         <div className="font-medium text-slate-900 break-words">{p.name}</div>
                         {p.sizeSpec && <div className="text-xs text-slate-500">{p.sizeSpec}</div>}
                         {checkReturns && (
                           <div className="text-xs font-medium text-amber-800 mt-0.5">Have all returns been entered?</div>
                         )}
                       </td>
-                      <td className="py-2 px-3 text-slate-600 hidden sm:table-cell">{categoryOf(p)}</td>
-                      <td className="py-2 px-2 sm:px-3 text-right tabular-nums text-slate-900">{p.availableQuantity}</td>
-                      <td className="py-2 px-3 text-right tabular-nums text-slate-500 hidden sm:table-cell">{p.rentedQuantity || ""}</td>
-                      <td className="py-2 px-3 text-center">
+                      <td data-label="Category" className="py-2 px-3 text-slate-600 hidden sm:table-cell">{categoryOf(p)}</td>
+                      <td data-label="In godown" className="py-2 px-2 sm:px-3 text-right tabular-nums text-slate-900">{p.availableQuantity}</td>
+                      <td data-label="On rent" className="py-2 px-3 text-right tabular-nums text-slate-500 hidden sm:table-cell">{p.rentedQuantity || ""}</td>
+                      <td data-label="You counted" className="py-2 px-3 text-center">
                         <input
                           type="text"
                           inputMode="numeric"
@@ -315,7 +315,7 @@ export default function StockCountPage() {
                         {/* Phones have no Change column: the change shows under the box */}
                         <div className="sm:hidden text-sm tabular-nums font-medium">{changeText}</div>
                       </td>
-                      <td className="py-2 px-4 text-right tabular-nums font-medium hidden sm:table-cell">{changeText}</td>
+                      <td data-label="Change" className="py-2 px-4 text-right tabular-nums font-medium hidden sm:table-cell">{changeText}</td>
                     </tr>
                   );
                 })
@@ -325,7 +325,7 @@ export default function StockCountPage() {
         </div>
       </div>
 
-      <div className="sticky bottom-0 z-20 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm">
+      <div className="sticky bottom-[calc(var(--tab-bar)+0.5rem)] lg:bottom-4 z-20 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-slate-700">
             {summary.items === 0 && summary.bad === 0 ? (

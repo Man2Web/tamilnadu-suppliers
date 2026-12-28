@@ -1,5 +1,6 @@
 "use client";
 
+import { say } from "@/components/ui/Notice";
 import React, { useEffect, useMemo, useState, useRef, use } from "react";
 import NumberInput from "@/components/ui/NumberInput";
 import { cleanExtraCharges, extraChargesTotal, otherChargeLines, type ExtraCharge } from "@/lib/extraCharges";
@@ -49,6 +50,7 @@ import { isWaitingForOk, orderStatusLabel } from "@/lib/statusLabels";
 import { longestLineDays, quoteEndDate } from "@/lib/calculations/quoteDates";
 // No phone: the WhatsApp link opens without a number and WhatsApp asks whom to send to
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
+import { formatDate } from "@/components/makebill/shared";
 
 export interface FormLine {
   id: string;
@@ -700,7 +702,7 @@ export default function QuotationDetailPage({
       if (data.quotation) setQuotation(data.quotation);
       setHistoryRefreshKey((k) => k + 1);
     } catch (e) {
-      if (!quiet) alert(e instanceof Error ? e.message : "Could not change the status.");
+      if (!quiet) say(e instanceof Error ? e.message : "Could not change the status.", "problem");
     } finally {
       if (!quiet) setStatusSaving(false);
     }
@@ -725,10 +727,10 @@ export default function QuotationDetailPage({
         setShowConvertModal(false);
         router.push(`/bills/${data.bill.id}`);
       } else {
-        alert(data.error || "Could not make the bill entry.");
+        say(data.error || "Could not make the bill entry.", "problem");
       }
     } catch (e: any) {
-      alert(e.message);
+      say(e.message, "problem");
     } finally {
       setConverting(false);
     }
@@ -772,8 +774,9 @@ export default function QuotationDetailPage({
         <div className="flex items-center gap-3">
           <Link
             href="/quotations"
-            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
-            title="Back to Quotations"
+            className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition"
+            title="Back to quotations"
+            aria-label="Back to quotations"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
@@ -783,26 +786,26 @@ export default function QuotationDetailPage({
                 {quotation.quotationNumber}
               </h1>
               {(quotation.revisionNumber || 1) > 1 && (
-                <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                <span className="pill pill-orange">
                   Rev {quotation.revisionNumber}
                 </span>
               )}
               <span
-                className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
+                className={`pill ${
                   isConverted
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    ? "pill-green"
                     : quotation.status === "ACCEPTED"
-                    ? "bg-blue-50 text-blue-700 border-blue-200"
+                    ? "pill-blue"
                     : quotation.status === "REJECTED" || quotation.status === "CANCELLED"
-                    ? "bg-rose-50 text-rose-700 border-rose-200"
-                    : "bg-amber-50 text-amber-800 border-amber-200"
+                    ? "pill-red"
+                    : "pill-orange"
                 }`}
               >
                 {orderStatusLabel(isConverted ? "CONVERTED" : quotation.status)}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Issued by <strong className="text-slate-700">{comp.displayName || comp.name || "Tamilnadu Suppliers"}</strong> • {quotation.quotationDate}
+              Issued by <strong className="text-slate-700">{comp.displayName || comp.name || "Tamilnadu Suppliers"}</strong> • {formatDate(quotation.quotationDate)}
             </p>
           </div>
         </div>
@@ -841,7 +844,7 @@ export default function QuotationDetailPage({
             href={`/api/documents/quotation/${quotation.id}/pdf`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition"
+            className="inline-flex items-center gap-1.5 px-3 h-10 bg-white border border-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition"
           >
             <Download className="w-3.5 h-3.5 text-blue-600" />
             <span>Download PDF</span>
@@ -854,7 +857,7 @@ export default function QuotationDetailPage({
               await flushPendingSave();
               setShowWhatsApp(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-xs font-semibold border border-emerald-200 transition"
+            className="inline-flex items-center gap-1.5 px-3 h-10 bg-white border border-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition"
           >
             <Share2 className="w-3.5 h-3.5 text-emerald-600" />
             <span>WhatsApp</span>
@@ -864,9 +867,9 @@ export default function QuotationDetailPage({
           {quotation.revisionHistory && quotation.revisionHistory.length > 0 && (
             <button
               onClick={() => setShowHistoryModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-xs font-semibold border border-amber-200 transition"
+              className="inline-flex items-center gap-1.5 px-3 h-10 bg-white border border-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition"
             >
-              <History className="w-3.5 h-3.5 text-amber-600" />
+              <History className="w-3.5 h-3.5 text-slate-500" />
               <span>Revisions ({quotation.revisionHistory.length})</span>
             </button>
           )}
@@ -874,9 +877,9 @@ export default function QuotationDetailPage({
           {/* History: who did what on this quotation */}
           <a
             href="#document-activity-history-section"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-xs font-semibold border border-purple-200 transition"
+            className="inline-flex items-center gap-1.5 px-3 h-10 bg-white border border-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition"
           >
-            <History className="w-3.5 h-3.5 text-purple-600" />
+            <History className="w-3.5 h-3.5 text-slate-500" />
             <span>History</span>
           </a>
 
@@ -888,7 +891,7 @@ export default function QuotationDetailPage({
                   type="button"
                   onClick={() => changeStatus("REJECTED")}
                   disabled={statusSaving}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 rounded-lg text-xs font-semibold border border-rose-200 transition disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 h-10 bg-white hover:bg-rose-50 text-rose-700 rounded-lg text-xs font-semibold border border-rose-200 transition disabled:opacity-50"
                 >
                   Customer said no
                 </button>
@@ -897,7 +900,7 @@ export default function QuotationDetailPage({
                 type="button"
                 onClick={() => changeStatus("ACCEPTED")}
                 disabled={statusSaving}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold shadow-xs transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 h-10 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold shadow-xs transition disabled:opacity-50"
               >
                 {statusSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                 <span>{isRejected ? "Customer agreed now" : "Customer OK'd"}</span>
@@ -930,9 +933,10 @@ export default function QuotationDetailPage({
           </div>
           <button
             onClick={() => setAutoSaveError(null)}
-            className="text-rose-600 hover:text-rose-800 font-semibold ml-2"
+            className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                      aria-label="Close"
           >
-            ✕
+            <X className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -966,7 +970,7 @@ export default function QuotationDetailPage({
       {/* Where this quotation stands with the customer */}
       {waitingForOk && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-900">
-          Waiting for the customer&apos;s OK{quotation.sentAt ? ` (sent ${new Date(quotation.sentAt).toLocaleDateString("en-IN")})` : ""}. When the customer agrees, press{" "}
+          Waiting for the customer&apos;s OK{quotation.sentAt ? ` (sent ${formatDate(quotation.sentAt)})` : ""}. When the customer agrees, press{" "}
           <strong>Customer OK&apos;d</strong>. Then you can make the bill entry.
         </div>
       )}
@@ -974,7 +978,7 @@ export default function QuotationDetailPage({
         <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm text-blue-900 flex flex-wrap items-center justify-between gap-2">
           <span>
             Customer OK&apos;d
-            {quotation.acceptedAt ? ` on ${new Date(quotation.acceptedAt).toLocaleDateString("en-IN")}` : ""}
+            {quotation.acceptedAt ? ` on ${formatDate(quotation.acceptedAt)}` : ""}
             {quotation.acceptedBy ? ` (marked by ${quotation.acceptedBy})` : ""}. Press <strong>Make bill entry</strong> when ready. If the amount
             changes, the customer must OK it again.
           </span>
@@ -1015,7 +1019,7 @@ export default function QuotationDetailPage({
                   className="border border-slate-200 rounded px-2 py-0.5 text-xs text-slate-900 font-mono focus:ring-1 focus:ring-indigo-500"
                 />
               ) : (
-                <span className="font-mono font-semibold text-slate-800">{quotationDate}</span>
+                <span className="font-mono font-semibold text-slate-800">{formatDate(quotationDate)}</span>
               )}
             </div>
 
@@ -1029,15 +1033,15 @@ export default function QuotationDetailPage({
                   className="border border-slate-200 rounded px-2 py-0.5 text-xs text-slate-900 font-mono focus:ring-1 focus:ring-indigo-500"
                 />
               ) : (
-                <span className="font-mono font-semibold text-slate-800">{rentalStartDate}</span>
+                <span className="font-mono font-semibold text-slate-800">{formatDate(rentalStartDate)}</span>
               )}
             </div>
 
             <div className="flex items-center justify-between pt-1 border-t border-slate-100">
               <span className="text-slate-500 font-medium">Rent for:</span>
-              <span className="font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-xs">
-                {rentalDays} {rentalDays === 1 ? "Day" : "Days"}
-                {rentalEndDate && rentalEndDate !== rentalStartDate && <span className="font-mono">, till {rentalEndDate}</span>}
+              <span className="pill pill-blue">
+                {/* one text, so the pill puts no gap before the comma */}
+                {`${rentalDays} ${rentalDays === 1 ? "Day" : "Days"}${rentalEndDate && rentalEndDate !== rentalStartDate ? `, till ${formatDate(rentalEndDate)}` : ""}`}
               </span>
             </div>
             {canEdit && <div className="text-2xs text-slate-500 -mt-1">From the longest Days on the items below.</div>}
@@ -1107,7 +1111,7 @@ export default function QuotationDetailPage({
                     className="w-full mt-0.5 border border-slate-200 rounded px-2 py-1 text-slate-900 font-mono focus:ring-1 focus:ring-indigo-500"
                   />
                 ) : (
-                  <div className="font-mono font-semibold text-slate-800 mt-0.5">{deliveryDate || "—"}</div>
+                  <div className="font-mono font-semibold text-slate-800 mt-0.5">{formatDate(deliveryDate)}</div>
                 )}
               </div>
               <div>
@@ -1367,7 +1371,7 @@ export default function QuotationDetailPage({
                             </div>
                           ) : (
                             <div className="flex items-center gap-2 py-1">
-                              <span className="text-2xs font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded shrink-0">
+                              <span className="pill pill-orange shrink-0">
                                 Note
                               </span>
                               <span className="font-semibold text-slate-900 text-xs">
@@ -1945,9 +1949,10 @@ export default function QuotationDetailPage({
               </div>
               <button
                 onClick={() => setShowConvertModal(false)}
-                className="text-slate-500 hover:text-slate-600"
+                className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                              aria-label="Close"
               >
-                ✕
+                <X className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
 
@@ -2074,9 +2079,10 @@ export default function QuotationDetailPage({
               </div>
               <button
                 onClick={() => setShowHistoryModal(false)}
-                className="text-slate-500 hover:text-slate-600"
+                className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                              aria-label="Close"
               >
-                ✕
+                <X className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
 

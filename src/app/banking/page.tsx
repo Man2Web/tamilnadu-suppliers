@@ -169,7 +169,7 @@ function BankingScreen() {
             {data.recent.length === 0 ? (
               <p className="px-5 pb-8 text-base text-slate-500">Nothing yet</p>
             ) : (
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="cards w-full min-w-[720px] text-sm">
                 <thead>
                   <tr className="text-left text-slate-500 border-y border-slate-200">
                     <th className="py-3 px-4 font-medium">Date</th>
@@ -182,9 +182,9 @@ function BankingScreen() {
                 <tbody>
                   {data.recent.map((l) => (
                     <tr key={l.key} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-3 px-4 whitespace-nowrap text-slate-900">{dateLabel(l.date)}</td>
-                      <td className="py-3 px-4 text-slate-700">{l.accountName}</td>
-                      <td className="py-3 px-4 text-slate-900">
+                      <td data-label="Date" className="py-3 px-4 whitespace-nowrap text-slate-900">{dateLabel(l.date)}</td>
+                      <td data-label="Account" className="py-3 px-4 text-slate-700">{l.accountName}</td>
+                      <td className="card-title py-3 px-4 text-slate-900">
                         {l.href ? (
                           <Link href={l.href} className="hover:underline">
                             {l.details}
@@ -194,8 +194,8 @@ function BankingScreen() {
                         )}
                         {l.reference && <span className="block text-xs text-slate-500">{l.reference}</span>}
                       </td>
-                      <td className="py-3 px-4 text-right tabular-nums text-emerald-700">{l.moneyIn ? rupees(l.moneyIn) : ""}</td>
-                      <td className="py-3 px-4 text-right tabular-nums text-slate-900">{l.moneyOut ? rupees(l.moneyOut) : ""}</td>
+                      <td data-label="Money in" className="py-3 px-4 text-right tabular-nums text-emerald-700">{l.moneyIn ? rupees(l.moneyIn) : ""}</td>
+                      <td data-label="Money out" className="py-3 px-4 text-right tabular-nums text-slate-900">{l.moneyOut ? rupees(l.moneyOut) : ""}</td>
                     </tr>
                   ))}
                 </tbody>

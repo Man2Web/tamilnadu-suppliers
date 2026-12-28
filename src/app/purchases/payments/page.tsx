@@ -10,6 +10,8 @@ import { paidThroughLabel } from "@/lib/books/expenseCategories";
 import { vendorKey, type Payables } from "@/lib/books/payables";
 import type { PaidThrough, Purchase, Vendor, VendorPayment } from "@/lib/types/modules";
 import { Dialog, OwnerOnly, PaidThroughPicker, dateLabel, fieldCls, labelCls, primaryBtn, rupees, secondaryBtn, todayInIndia } from "@/components/books/ui";
+import DownloadExcel from "@/components/ui/DownloadExcel";
+import { usePeriod } from "@/components/books/Period";
 
 // ============================================================================
 // Payments made (Zoho Books style): money paid to vendors, and what we still
@@ -22,6 +24,8 @@ interface Data {
   payments: VendorPayment[];
   payables: Payables;
 }
+
+type Owing = Payables["vendors"][number];
 
 interface FormState {
   vendor: string; // vendor key
@@ -48,6 +52,7 @@ const blankForm = (): FormState => ({
 function PaymentsMadeScreen() {
   const router = useRouter();
   const params = useSearchParams();
+  const dates = usePeriod("all", ["all", "month", "last-month", "year", "last-year", "custom"]);
   const [data, setData] = useState<Data | null>(null);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -213,6 +218,7 @@ function PaymentsMadeScreen() {
   const owing = (data?.payables.vendors || []).filter((v) => Math.abs(v.balance) > 0.005 || v.purchaseCount > 0);
   const formVendorUnpaid = form?.vendor ? unpaidFor(form.vendor) : [];
   const formVendorOwed = form?.vendor ? balanceOf(form.vendor) : 0;
+  const paidShown = (data?.payments || []).filter((p) => dates.covers(p.paymentDate));
 
   return (
     <div className="max-w-[1440px] mx-auto flex flex-col gap-6">
@@ -259,7 +265,7 @@ function PaymentsMadeScreen() {
             {owing.length === 0 ? (
               <p className="px-5 pb-8 text-base text-slate-500">No purchases from vendors yet</p>
             ) : (
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="cards w-full min-w-[720px] text-sm">
                 <thead>
                   <tr className="text-left text-slate-500 border-y border-slate-200">
                     <th className="py-3 px-4 font-medium">Vendor</th>
@@ -273,16 +279,16 @@ function PaymentsMadeScreen() {
                 <tbody>
                   {owing.map((v) => (
                     <tr key={v.key} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-3 px-4 text-slate-900">
+                      <td className="card-title py-3 px-4 text-slate-900">
                         {v.name}
                         <span className="block text-xs text-slate-500">
                           {v.purchaseCount} {v.purchaseCount === 1 ? "purchase" : "purchases"}
                           {v.unpaidCount > 0 ? `, ${v.unpaidCount} not fully paid` : ""}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right tabular-nums text-slate-700">{rupees(v.purchased)}</td>
-                      <td className="py-3 px-4 text-right tabular-nums text-slate-700">{rupees(v.paid)}</td>
-                      <td className="py-3 px-4 text-right tabular-nums font-medium">
+                      <td data-label="Bought" className="py-3 px-4 text-right tabular-nums text-slate-700">{rupees(v.purchased)}</td>
+                      <td data-label="Paid" className="py-3 px-4 text-right tabular-nums text-slate-700">{rupees(v.paid)}</td>
+                      <td data-label="We owe" className="card-side py-3 px-4 text-right tabular-nums font-medium">
                         {v.balance > 0.005 ? (
                           <span className="text-rose-700">{rupees(v.balance)}</span>
                         ) : v.balance < -0.005 ? (
@@ -291,8 +297,8 @@ function PaymentsMadeScreen() {
                           <span className="text-emerald-700">Nothing</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-slate-700">{v.oldestUnpaidDate ? dateLabel(v.oldestUnpaidDate) : "—"}</td>
-                      <td className="py-3 px-4 text-right">
+                      <td data-label="Oldest unpaid" className="py-3 px-4 text-slate-700">{v.oldestUnpaidDate ? dateLabel(v.oldestUnpaidDate) : "—"}</td>
+                      <td className="card-actions py-3 px-4 text-right">
                         {v.balance > 0.005 && (
                           <button type="button" onClick={() => openFor({ vendor: v.key })} className={`${secondaryBtn} h-9`}>
                             Pay
@@ -307,11 +313,49 @@ function PaymentsMadeScreen() {
           </section>
 
           <section className="rounded-xl bg-white border border-slate-200 overflow-x-auto">
-            <h2 className="px-5 pt-5 pb-3 text-[15px] font-semibold text-slate-900">Payments made</h2>
-            {data.payments.length === 0 ? (
-              <p className="px-5 pb-8 text-base text-slate-500">No payments recorded yet</p>
+            <div className="px-5 pt-5 pb-3 flex flex-wrap items-center gap-3">
+              <h2 className="mr-auto text-[15px] font-semibold text-slate-900">
+                Payments made{paidShown.length > 0 && <span className="font-normal text-slate-500"> · {rupees(paidShown.reduce((s, p) => s + p.amount, 0))}</span>}
+              </h2>
+              {dates.picker}
+              <DownloadExcel
+                file={`Payments made ${dates.label}`}
+                disabled={!paidShown.length}
+                sheets={() => [
+                  {
+                    name: "Payments made",
+                    about: [dates.label],
+                    rows: paidShown,
+                    columns: [
+                      { label: "Payment no.", value: (p: VendorPayment) => p.paymentNumber },
+                      { label: "Date", type: "date", value: (p: VendorPayment) => p.paymentDate },
+                      { label: "Vendor", width: 28, value: (p: VendorPayment) => p.vendorName },
+                      { label: "For purchase", value: (p: VendorPayment) => purchaseNo(p.purchaseId) || "Oldest first" },
+                      { label: "Paid by", width: 14, value: (p: VendorPayment) => paidThroughLabel(p.paidThrough) },
+                      { label: "Reference", value: (p: VendorPayment) => p.reference },
+                      { label: "Amount", type: "money", value: (p: VendorPayment) => p.amount },
+                      { label: "Note", width: 30, value: (p: VendorPayment) => p.notes },
+                    ],
+                  },
+                  {
+                    name: "What we owe vendors",
+                    about: ["As of today"],
+                    rows: owing,
+                    columns: [
+                      { label: "Vendor", width: 28, value: (v: Owing) => v.name },
+                      { label: "Bought", type: "money", value: (v: Owing) => v.purchased },
+                      { label: "Paid", type: "money", value: (v: Owing) => v.paid },
+                      { label: "We owe", type: "money", value: (v: Owing) => v.balance },
+                      { label: "Oldest unpaid", type: "date", value: (v: Owing) => v.oldestUnpaidDate },
+                    ],
+                  },
+                ]}
+              />
+            </div>
+            {paidShown.length === 0 ? (
+              <p className="px-5 pb-8 text-base text-slate-500">{data.payments.length === 0 ? "No payments recorded yet" : "No payments in these dates"}</p>
             ) : (
-              <table className="w-full min-w-[820px] text-sm">
+              <table className="cards w-full min-w-[820px] text-sm">
                 <thead>
                   <tr className="text-left text-slate-500 border-y border-slate-200">
                     <th className="py-3 px-4 font-medium">Date</th>
@@ -324,14 +368,14 @@ function PaymentsMadeScreen() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.payments.map((p) => (
+                  {paidShown.map((p) => (
                     <tr key={p.id} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-3 px-4 whitespace-nowrap text-slate-900">
+                      <td data-label="Date" className="py-3 px-4 whitespace-nowrap text-slate-900">
                         {dateLabel(p.paymentDate)}
                         <span className="block text-xs text-slate-500">{p.paymentNumber}</span>
                       </td>
-                      <td className="py-3 px-4 text-slate-900">{p.vendorName}</td>
-                      <td className="py-3 px-4 text-slate-700">
+                      <td className="card-title py-3 px-4 text-slate-900">{p.vendorName}</td>
+                      <td data-label="For" className="py-3 px-4 text-slate-700">
                         {purchaseNo(p.purchaseId) ? (
                           <Link href={`/purchases?open=${p.purchaseId}`} className="text-blue-700 hover:underline">
                             {purchaseNo(p.purchaseId)}
@@ -341,10 +385,10 @@ function PaymentsMadeScreen() {
                         )}
                         {p.notes && <span className="block text-xs text-slate-500 truncate max-w-64">{p.notes}</span>}
                       </td>
-                      <td className="py-3 px-4 text-slate-700">{paidThroughLabel(p.paidThrough)}</td>
-                      <td className="py-3 px-4 text-slate-700">{p.reference || "—"}</td>
-                      <td className="py-3 px-4 text-right font-medium text-slate-900 tabular-nums">{rupees(p.amount)}</td>
-                      <td className="py-3 px-4 text-right">
+                      <td data-label="Paid by" className="py-3 px-4 text-slate-700">{paidThroughLabel(p.paidThrough)}</td>
+                      <td data-label="Ref. no." className="py-3 px-4 text-slate-700">{p.reference || "—"}</td>
+                      <td data-label="Amount" className="card-side py-3 px-4 text-right font-medium text-slate-900 tabular-nums">{rupees(p.amount)}</td>
+                      <td className="card-actions py-3 px-4 text-right">
                         <button
                           type="button"
                           onClick={() => remove(p)}

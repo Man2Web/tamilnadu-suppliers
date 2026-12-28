@@ -17,7 +17,7 @@ export default function BillSummary({ bill }: { bill: Bill }) {
             <h2 className="text-xl font-semibold font-mono text-slate-900 tabular-nums">{bill.billNumber}</h2>
             <StatusBadge status={bill.status} />
             {bill.isOverdue && !finished && (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-medium bg-rose-50 text-rose-700 border-rose-200">
+              <span className="pill pill-red">
                 Late{bill.overdueDays ? ` ${bill.overdueDays} day${bill.overdueDays === 1 ? "" : "s"}` : ""}
               </span>
             )}

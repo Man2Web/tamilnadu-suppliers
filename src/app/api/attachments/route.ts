@@ -5,6 +5,7 @@ import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import type { AttachmentEntityType } from "@/lib/types/modules";
 import { MAX_ATTACHMENT_BYTES } from "@/lib/types/modules";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 const ENTITY_TYPES: AttachmentEntityType[] = ["BILL", "PURCHASE", "EWAY_BILL"];
 
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
 }
 
 // POST multipart/form-data: file, entityType, entityId, entityLabel?, caption?
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   let form: FormData;
   try {
     form = await req.formData();
@@ -67,4 +68,4 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not upload the file.") }, { status: 400 });
   }
-}
+});

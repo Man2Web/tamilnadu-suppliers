@@ -162,26 +162,26 @@ export function DocumentActivityHistory({
     switch (role) {
       case "SUPER_ADMIN":
         return (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-semibold bg-purple-100 text-purple-800 border border-purple-200">
+          <span className="pill pill-purple">
             <Shield className="w-2.5 h-2.5" />
-            Super Admin
+            Owner
           </span>
         );
       case "ADMIN":
         return (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">
+          <span className="pill pill-blue">
             Admin
           </span>
         );
       case "BILLING":
         return (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+          <span className="pill pill-green">
             Billing
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-medium bg-slate-100 text-slate-600">
+          <span className="pill pill-gray">
             {role}
           </span>
         );
@@ -281,7 +281,7 @@ export function DocumentActivityHistory({
               <h3 className="text-base font-semibold text-slate-900">
                 Document Activity & Audit History
               </h3>
-              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800">
+              <span className="pill pill-purple">
                 {currentDisplayLogs.length} events
               </span>
             </div>

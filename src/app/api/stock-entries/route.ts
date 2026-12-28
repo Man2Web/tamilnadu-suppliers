@@ -3,6 +3,7 @@ import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/au
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.purchaseRead, ...ROUTE_PERMISSIONS.stockEntry]);
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
 }
 
 // POST { productId, entryType: STOCK_IN | STOCK_OUT | REPAIRED | FOUND | SCRAP_DAMAGED | WRITE_OFF_MISSING, quantity, notes }
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await checkAnyPermissionGuardAsync(req, [...ROUTE_PERMISSIONS.stockEntry]);
   if (denied) return denied;
   try {
@@ -27,4 +28,4 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err, "Could not save the stock entry.") }, { status: 400 });
   }
-}
+});

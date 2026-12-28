@@ -19,6 +19,7 @@ import {
   useReport,
   useReportCompany,
 } from "@/components/reports/ReportParts";
+import DownloadExcel from "@/components/ui/DownloadExcel";
 
 // ============================================================================
 // TDS report: tax that company customers cut from their payments, for one
@@ -46,8 +47,8 @@ function TdsScreen() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
-          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
-          <select aria-label="Financial year" value={fy} onChange={(e) => setFy(e.target.value as "current" | "previous")} className={`${fieldCls} w-auto h-10 text-sm`}>
+          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
+          <select aria-label="Financial year" value={fy} onChange={(e) => setFy(e.target.value as "current" | "previous")} className={`${fieldCls} sm:w-auto! h-10 text-sm`}>
             <option value="current">This financial year ({financialYearOf(today).label})</option>
             <option value="previous">Last financial year ({financialYearOf(today, "previous").label})</option>
           </select>
@@ -55,6 +56,36 @@ function TdsScreen() {
             <Printer className="w-4 h-4" strokeWidth={1.5} />
             Print
           </button>
+          <DownloadExcel
+            file={`TDS ${data?.period.label || ""}`}
+            disabled={!data?.rows.length}
+            className={secondaryBtn}
+            sheets={() => [
+              {
+                name: "Every TDS entry",
+                about: [data?.company?.name || "All companies", data?.period.label || ""],
+                rows: data!.rows,
+                columns: [
+                  { label: "Date", type: "date", value: (r: TdsReport["rows"][number]) => r.date },
+                  { label: "Customer", width: 30, value: (r: TdsReport["rows"][number]) => r.customerName },
+                  { label: "Bill no.", value: (r: TdsReport["rows"][number]) => r.billNumber },
+                  { label: "Company", width: 26, value: (r: TdsReport["rows"][number]) => r.companyName },
+                  { label: "Reference", value: (r: TdsReport["rows"][number]) => r.reference },
+                  { label: "TDS", type: "money", value: (r: TdsReport["rows"][number]) => r.amount },
+                ],
+              },
+              {
+                name: "Total per customer",
+                about: [data?.period.label || ""],
+                rows: data!.byCustomer,
+                columns: [
+                  { label: "Customer", width: 30, value: (c: TdsReport["byCustomer"][number]) => c.customerName },
+                  { label: "Entries", type: "number", total: true, value: (c: TdsReport["byCustomer"][number]) => c.count },
+                  { label: "TDS", type: "money", value: (c: TdsReport["byCustomer"][number]) => c.amount },
+                ],
+              },
+            ]}
+          />
         </div>
       </header>
 
@@ -81,7 +112,7 @@ function TdsScreen() {
 
           <Card title="Total per customer">
             <div className="overflow-x-auto mt-3">
-              <table className="w-full text-left text-sm min-w-[520px]">
+              <table className="cards w-full text-left text-sm min-w-[520px]">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-y border-slate-200">
                     <th className={thCls}>Customer</th>
@@ -99,9 +130,9 @@ function TdsScreen() {
                   ) : (
                     data.byCustomer.map((c) => (
                       <tr key={c.key}>
-                        <td className={`${tdCls} text-slate-900`}>{c.customerName}</td>
-                        <td className={`${tdCls} text-right tabular-nums`}>{c.count}</td>
-                        <td className={`${tdCls} text-right tabular-nums font-medium`}>{money(c.amount)}</td>
+                        <td className={`card-title ${tdCls} text-slate-900`}>{c.customerName}</td>
+                        <td data-label="Entries" className={`${tdCls} text-right tabular-nums`}>{c.count}</td>
+                        <td data-label="TDS" className={`card-side ${tdCls} text-right tabular-nums font-medium`}>{money(c.amount)}</td>
                       </tr>
                     ))
                   )}
@@ -109,9 +140,9 @@ function TdsScreen() {
                 {data.byCustomer.length > 0 && (
                   <tfoot className="border-t border-slate-200 bg-slate-50/60 font-medium">
                     <tr>
-                      <td className={tdCls}>Total</td>
-                      <td className={`${tdCls} text-right tabular-nums`}>{data.rows.length}</td>
-                      <td className={`${tdCls} text-right tabular-nums`}>{money(data.total)}</td>
+                      <td data-label="Customer" className={tdCls}>Total</td>
+                      <td data-label="Entries" className={`${tdCls} text-right tabular-nums`}>{data.rows.length}</td>
+                      <td data-label="TDS" className={`${tdCls} text-right tabular-nums`}>{money(data.total)}</td>
                     </tr>
                   </tfoot>
                 )}
@@ -121,7 +152,7 @@ function TdsScreen() {
 
           <Card title="Every TDS entry">
             <div className="overflow-x-auto mt-3">
-              <table className="w-full text-left text-sm min-w-[720px]">
+              <table className="cards w-full text-left text-sm min-w-[720px]">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-y border-slate-200">
                     <th className={thCls}>Date</th>
@@ -142,9 +173,9 @@ function TdsScreen() {
                   ) : (
                     data.rows.map((r) => (
                       <tr key={r.id}>
-                        <td className={`${tdCls} whitespace-nowrap text-slate-600`}>{dateLabel(r.date)}</td>
-                        <td className={`${tdCls} text-slate-900`}>{r.customerName}</td>
-                        <td className={`${tdCls} font-medium`}>
+                        <td data-label="Date" className={`${tdCls} whitespace-nowrap text-slate-600`}>{dateLabel(r.date)}</td>
+                        <td className={`card-title ${tdCls} text-slate-900`}>{r.customerName}</td>
+                        <td data-label="Bill no." className={`${tdCls} font-medium`}>
                           {r.billId ? (
                             <Link href={`/bills/${r.billId}`} className="text-blue-700 hover:underline">
                               {r.billNumber || "Open bill"}
@@ -153,9 +184,9 @@ function TdsScreen() {
                             "–"
                           )}
                         </td>
-                        {data.manyCompanies && <td className={`${tdCls} text-slate-700`}>{r.companyName}</td>}
-                        <td className={`${tdCls} text-slate-600`}>{r.reference}</td>
-                        <td className={`${tdCls} text-right tabular-nums font-medium`}>{money(r.amount)}</td>
+                        {data.manyCompanies && <td data-label="Company" className={`${tdCls} text-slate-700`}>{r.companyName}</td>}
+                        <td data-label="Reference" className={`${tdCls} text-slate-600`}>{r.reference}</td>
+                        <td data-label="TDS" className={`card-side ${tdCls} text-right tabular-nums font-medium`}>{money(r.amount)}</td>
                       </tr>
                     ))
                   )}

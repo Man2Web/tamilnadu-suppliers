@@ -28,7 +28,7 @@ export default function EditCompanyPage({
   const resolvedParams = use(params);
   const companyId = resolvedParams.id;
   const router = useRouter();
-  const { isSuperAdmin, fetchWithAuth } = useAuth();
+  const { isSuperAdmin, fetchWithAuth, loading: authLoading } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -120,7 +120,7 @@ export default function EditCompanyPage({
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8">
-          <h2 className="text-lg font-semibold text-rose-900">Company Not Found</h2>
+          <h2 className="text-lg font-semibold text-rose-900">Company not found</h2>
           <p className="text-sm text-rose-700 mt-2">{error || "Could not retrieve the requested company profile."}</p>
           <Link
             href="/companies"
@@ -133,6 +133,8 @@ export default function EditCompanyPage({
     );
   }
 
+  // Wait until it is known who is signed in, so that nobody sees a false "only the owner" message
+  if (authLoading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
   if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
@@ -174,15 +176,6 @@ export default function EditCompanyPage({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={saving}
-          className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-        >
-          <Save className="w-4 h-4" />
-          <span>{saving ? "Saving Changes..." : "Save Changes"}</span>
-        </button>
       </div>
 
       {error && (
@@ -204,12 +197,12 @@ export default function EditCompanyPage({
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
-            1. Legal Entity & GST Registration
+            1. Name and GST
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Company Legal Name *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Full name of the company</label>
               <input
                 type="text"
                 required
@@ -220,7 +213,7 @@ export default function EditCompanyPage({
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Display / Trade Name *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Name on the screen and bills</label>
               <input
                 type="text"
                 required
@@ -231,14 +224,14 @@ export default function EditCompanyPage({
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">GST Registration Status *</label>
+              <label className="block text-slate-700 font-semibold mb-1">GST</label>
               <select
                 value={!company.gstType || isGstRegistered(company.gstType) ? "GST_REGISTERED" : "NON_GST"}
                 onChange={(e) => handleChange("gstType", e.target.value as GstType)}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="GST_REGISTERED">GST Registered (Tax Invoices with CGST/SGST/IGST)</option>
-                <option value="NON_GST">Non-GST Entity (Bill of Supply / Delivery Challan)</option>
+                <option value="GST_REGISTERED">GST registered</option>
+                <option value="NON_GST">No GST</option>
               </select>
             </div>
 
@@ -283,7 +276,7 @@ export default function EditCompanyPage({
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Company Logo URL</label>
+              <label className="block text-slate-700 font-semibold mb-1">Logo web address</label>
               <input
                 type="text"
                 value={company.logoUrl || ""}
@@ -311,12 +304,12 @@ export default function EditCompanyPage({
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <Building2 className="w-4 h-4 text-blue-600" />
-            2. Contact & Registered Address
+            2. Phone and address
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Official Email Address</label>
+              <label className="block text-slate-700 font-semibold mb-1">Email</label>
               <input
                 type="email"
                 value={company.email || ""}
@@ -326,7 +319,7 @@ export default function EditCompanyPage({
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Contact Phone / Mobile</label>
+              <label className="block text-slate-700 font-semibold mb-1">Phone</label>
               <input
                 type="text"
                 value={company.phone || ""}
@@ -336,7 +329,7 @@ export default function EditCompanyPage({
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-slate-700 font-semibold mb-1">Complete Address</label>
+              <label className="block text-slate-700 font-semibold mb-1">Address</label>
               <textarea
                 rows={2}
                 value={company.address || ""}
@@ -382,7 +375,7 @@ export default function EditCompanyPage({
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <Landmark className="w-4 h-4 text-blue-600" />
-            3. Banking Details & Document Numbering
+            3. Bank and bill numbers
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -428,7 +421,7 @@ export default function EditCompanyPage({
 
             <div className="md:col-span-2 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Invoice Prefix</label>
+                <label className="block text-slate-700 font-semibold mb-1">Bill numbers start with</label>
                 <input
                   type="text"
                   value={company.invoicePrefix || "TNS-"}
@@ -438,7 +431,7 @@ export default function EditCompanyPage({
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Quotation Prefix</label>
+                <label className="block text-slate-700 font-semibold mb-1">Quotation numbers start with</label>
                 <input
                   type="text"
                   value={company.quotationPrefix || "TNQ-"}
@@ -448,7 +441,7 @@ export default function EditCompanyPage({
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Gate Pass Prefix</label>
+                <label className="block text-slate-700 font-semibold mb-1">Gate pass numbers start with</label>
                 <input
                   type="text"
                   value={company.gatePassPrefix || "TNGP-"}
@@ -496,12 +489,12 @@ export default function EditCompanyPage({
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <h2 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
             <FileText className="w-4 h-4 text-blue-600" />
-            4. Terms, Legal Declarations & Signatory
+            4. Terms and signature
           </h2>
 
           <div className="space-y-4 text-xs">
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Standard Terms & Conditions</label>
+              <label className="block text-slate-700 font-semibold mb-1">Terms printed on bills</label>
               <textarea
                 rows={3}
                 value={company.termsAndConditions || ""}
@@ -511,7 +504,7 @@ export default function EditCompanyPage({
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Authorized Signatory Title</label>
+              <label className="block text-slate-700 font-semibold mb-1">Words under the signature</label>
               <input
                 type="text"
                 value={company.authorizedSignatoryTitle || "Authorised Signatory"}
@@ -537,7 +530,7 @@ export default function EditCompanyPage({
             className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? "Saving Changes..." : "Save Changes"}</span>
+            <span>{saving ? "Saving…" : "Save changes"}</span>
           </button>
         </div>
       </form>

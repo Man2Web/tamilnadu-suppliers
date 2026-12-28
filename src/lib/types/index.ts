@@ -473,6 +473,8 @@ export interface Bill {
   incidents?: DamageMissingIncident[];
   amendments?: BillAmendment[];
   totalDispatched?: number;
+  /** Pieces on the bill that have not gone out yet, counted item by item (bills list only). */
+  piecesLeftToSend?: number;
   totalReturnedGood?: number;
   totalDamaged?: number;
   totalMissing?: number;

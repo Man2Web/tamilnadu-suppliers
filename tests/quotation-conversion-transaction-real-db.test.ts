@@ -18,6 +18,13 @@ const COMPANY_ID = `${FIXTURE_PREFIX}comp-1`;
 const CUSTOMER_ID = "0663cf3d-5500-4000-8000-000000000001";
 const USER_ID = "0663cf3d-5500-4000-8000-000000000002";
 
+// Bill numbers carry the financial year of the bill date: TNS-B54-2026-27/0001
+const billNo = (prefix: string, n: number) => {
+  const [y, m] = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).split("-").map(Number);
+  const from = m >= 4 ? y : y - 1;
+  return `${prefix}${from}-${String(from + 1).slice(2)}/${String(n).padStart(4, "0")}`;
+};
+
 describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode", { skip: !testDb.isConfigured ? testDb.skipReason : false }, () => {
   let appPool: Pool;
   let testStore: SupabaseStore;
@@ -241,7 +248,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     });
 
     assert.ok(bill.id, "Bill ID must be returned");
-    assert.equal(bill.billNumber, "TNS-B55-0200", "Must receive company next_invoice_no");
+    assert.equal(bill.billNumber, billNo("TNS-B55-", 1), "Must receive company next_invoice_no");
     assert.equal(bill.sourceQuotationId, quoteId, "Bill must link back to source quotation");
     assert.equal(bill.advancePaid, 1000, "Advance paid must match");
 
@@ -281,8 +288,8 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     assert.equal(Number(paymentRes.rows[0].amount), 1000);
 
     // Verify company next_invoice_no was incremented
-    const compRes = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
-    assert.equal(compRes.rows[0].next_invoice_no, 201, "next_invoice_no must increment by 1");
+    const compRes = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
+    assert.equal(compRes.rows[0].next_invoice_no, 2, "The next bill number must be 2");
 
     // Verify audit logs
     const auditRes = await appPool.query(
@@ -306,7 +313,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
       status: "ACCEPTED",
     });
 
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedSeq = compBefore.rows[0].next_invoice_no;
 
     // Inject invalid document lines violating bill_items_quantity_check (negative quantity on product)
@@ -354,7 +361,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     assert.equal(Number(billCheck.rows[0].cnt), 0, "No bill must exist for failed quotation");
 
     // Assert company next_invoice_no was rolled back
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, expectedSeq, "next_invoice_no must roll back to original value");
   });
 
@@ -369,7 +376,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
       status: "ACCEPTED",
     });
 
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedSeq = compBefore.rows[0].next_invoice_no;
 
     // Use a proxy store to inject failure at the updateQuotation step
@@ -403,7 +410,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     assert.equal(quoteCheck.rows[0].converted_bill_id, null);
 
     // Assert invoice sequence rolled back
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, expectedSeq, "Invoice sequence must be preserved");
   });
 
@@ -418,7 +425,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
       status: "ACCEPTED",
     });
 
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedSeq = compBefore.rows[0].next_invoice_no;
 
     // Use a proxy store to inject failure in recordAuditLog
@@ -452,7 +459,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     assert.equal(quoteCheck.rows[0].converted_bill_id, null);
 
     // Assert sequence rolled back
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, expectedSeq);
   });
 
@@ -519,7 +526,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
   it("6. rejects repeated conversion of an already-converted quotation without creating another bill", async () => {
     const quoteId = `${FIXTURE_PREFIX}quote-success-1`; // Already converted in Test 1
 
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const seqBefore = compBefore.rows[0].next_invoice_no;
 
     let threw = false;
@@ -539,7 +546,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     assert.equal(Number(billsCount.rows[0].cnt), 1, "Bill count must remain 1");
 
     // Verify sequence was not incremented
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, seqBefore, "Sequence must not change on duplicate conversion");
   });
 
@@ -547,7 +554,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
   // Test 7: Invoice numbering remains consistent after rollback
   // --------------------------------------------------------------------------
   it("7. maintains consistent invoice numbering without gaps after conversion rollback", async () => {
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const expectedNumber = compBefore.rows[0].next_invoice_no;
 
     // Trigger rollback via failing quotation conversion
@@ -569,7 +576,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     );
 
     // Verify sequence is still expectedNumber
-    const compMid = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compMid = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compMid.rows[0].next_invoice_no, expectedNumber, "Sequence must not increment on rollback");
 
     // Now convert a valid quotation and assert it receives expectedNumber without gap
@@ -581,11 +588,11 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     });
 
     const bill = await testStore.convertQuotationToBill(validQuoteId);
-    const expectedBillNumber = `TNS-B55-${String(expectedNumber).padStart(4, "0")}`;
+    const expectedBillNumber = billNo("TNS-B55-", expectedNumber);
     assert.equal(bill.billNumber, expectedBillNumber, "Bill must receive exact preserved sequence number");
 
     // Verify next sequence is expectedNumber + 1
-    const compFinal = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compFinal = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compFinal.rows[0].next_invoice_no, expectedNumber + 1);
   });
 
@@ -600,7 +607,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
       status: "CANCELLED",
     });
 
-    const compBefore = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compBefore = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     const seqBefore = compBefore.rows[0].next_invoice_no;
 
     let threw = false;
@@ -620,7 +627,7 @@ describe("Batch 5.5 — Atomic Quotation-to-Bill Conversion in PostgreSQL Mode",
     assert.equal(Number(billsCount.rows[0].cnt), 0, "No bill must be created");
 
     // Verify company sequence unchanged
-    const compAfter = await appPool.query(`SELECT next_invoice_no FROM public.companies WHERE id = $1`, [COMPANY_ID]);
+    const compAfter = await appPool.query(`SELECT COALESCE((SELECT next_no FROM public.document_sequences WHERE company_id = $1 AND doc_type = 'INVOICE' ORDER BY updated_at DESC LIMIT 1), 1) AS next_invoice_no`, [COMPANY_ID]);
     assert.equal(compAfter.rows[0].next_invoice_no, seqBefore);
   });
 });

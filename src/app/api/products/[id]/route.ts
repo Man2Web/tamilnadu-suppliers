@@ -4,6 +4,7 @@ import { checkPermissionGuardAsync, checkAnyPermissionGuardAsync, getActorFromRe
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { refuseStockChange } from "@/lib/inventory/productStock";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(
   req: Request,
@@ -23,7 +24,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
+export const PUT = withRequestKey(async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -42,16 +43,16 @@ export async function PUT(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});
 
-export async function PATCH(
+export const PATCH = withRequestKey(async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   return PUT(req, context);
-}
+});
 
-export async function DELETE(
+export const DELETE = withRequestKey(async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -67,4 +68,4 @@ export async function DELETE(
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

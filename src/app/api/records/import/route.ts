@@ -16,6 +16,7 @@ import {
   type ImportContext,
 } from "@/lib/excel/records-importer";
 import { executeImport } from "@/lib/excel/records-import-executor";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +72,7 @@ async function buildContext(defaultCompanyId?: string): Promise<ImportContext> {
   };
 }
 
-export async function POST(req: Request) {
+export const POST = withRequestKey(async function POST(req: Request) {
   const denied = await importGuard(req);
   if (denied) return denied;
 
@@ -116,4 +117,4 @@ export async function POST(req: Request) {
     console.error("POST /api/records/import failed:", error instanceof Error ? error.message : error);
     return NextResponse.json({ error: "The import failed unexpectedly. Nothing further was written." }, { status: 500 });
   }
-}
+});

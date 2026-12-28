@@ -35,10 +35,10 @@ const pct = (n: number) => `${Number(n.toFixed(2))}%`;
 function TaxCells({ a }: { a: GstAmounts }) {
   return (
     <>
-      <td className={`${tdCls} text-right tabular-nums`}>{money(a.taxable)}</td>
-      <td className={`${tdCls} text-right tabular-nums`}>{a.cgst ? money(a.cgst) : "–"}</td>
-      <td className={`${tdCls} text-right tabular-nums`}>{a.sgst ? money(a.sgst) : "–"}</td>
-      <td className={`${tdCls} text-right tabular-nums`}>{a.igst ? money(a.igst) : "–"}</td>
+      <td data-label="Value before GST" className={`${tdCls} text-right tabular-nums`}>{money(a.taxable)}</td>
+      <td data-label="CGST" className={`${tdCls} text-right tabular-nums`}>{a.cgst ? money(a.cgst) : "–"}</td>
+      <td data-label="SGST" className={`${tdCls} text-right tabular-nums`}>{a.sgst ? money(a.sgst) : "–"}</td>
+      <td data-label="IGST" className={`${tdCls} text-right tabular-nums`}>{a.igst ? money(a.igst) : "–"}</td>
     </>
   );
 }
@@ -80,7 +80,7 @@ function GstScreen() {
               value={month}
               max={thisMonth()}
               onChange={(e) => e.target.value && setMonth(e.target.value)}
-              className={`${fieldCls} w-auto h-10 text-sm`}
+              className={`${fieldCls} sm:w-auto! h-10 text-sm`}
             />
           </label>
           <CompanyPicker
@@ -88,7 +88,7 @@ function GstScreen() {
             value={data?.company?.id || ""}
             onChange={setCompanyId}
             allowAll={false}
-            className={`${fieldCls} w-auto h-10 text-sm`}
+            className={`${fieldCls} sm:w-auto! h-10 text-sm`}
           />
           <button type="button" onClick={() => window.print()} className={secondaryBtn} disabled={!data}>
             <Printer className="w-4 h-4" strokeWidth={1.5} />
@@ -181,7 +181,7 @@ function GstScreen() {
 
           <Card title="Sales with GSTIN (B2B)" meta="One line per bill where the customer gave a GSTIN">
             <div className="overflow-x-auto mt-3">
-              <table className="w-full text-left text-sm min-w-[1100px]">
+              <table className="cards cards-tab w-full text-left text-sm">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-y border-slate-200">
                     <th className={thCls}>Bill no.</th>
@@ -204,18 +204,18 @@ function GstScreen() {
                   ) : (
                     data.b2b.map((r) => (
                       <tr key={r.billId}>
-                        <td className={`${tdCls} font-medium`}>
+                        <td data-label="Bill no." className={`${tdCls} font-medium`}>
                           <Link href={`/bills/${r.billId}`} className="text-blue-700 hover:underline">
                             {r.billNumber}
                           </Link>
                         </td>
-                        <td className={`${tdCls} whitespace-nowrap text-slate-600`}>{dateLabel(r.billDate)}</td>
-                        <td className={`${tdCls} text-slate-900`}>{r.customerName}</td>
-                        <td className={`${tdCls} font-mono text-slate-700`}>{r.customerGstin}</td>
-                        <td className={`${tdCls} text-slate-700`}>{r.placeOfSupply}</td>
-                        <td className={`${tdCls} text-right tabular-nums`}>{pct(r.rate)}</td>
+                        <td data-label="Date" className={`${tdCls} whitespace-nowrap text-slate-600`}>{dateLabel(r.billDate)}</td>
+                        <td className={`card-title ${tdCls} text-slate-900`}>{r.customerName}</td>
+                        <td data-label="GSTIN" className={`${tdCls} font-mono text-slate-700`}>{r.customerGstin}</td>
+                        <td data-label="Place of supply" className={`${tdCls} text-slate-700`}>{r.placeOfSupply}</td>
+                        <td data-label="Rate" className={`${tdCls} text-right tabular-nums`}>{pct(r.rate)}</td>
                         <TaxCells a={r} />
-                        <td className={`${tdCls} text-right tabular-nums font-medium`}>
+                        <td className={`card-side ${tdCls} text-right tabular-nums font-medium`}>
                           {money(r.total)}
                           {r.damage > 0 && <span className="block text-xs font-normal text-slate-500">has {money(r.damage)} damage</span>}
                         </td>
@@ -230,7 +230,7 @@ function GstScreen() {
                         Total of {data.b2bTotals.billCount} {data.b2bTotals.billCount === 1 ? "bill" : "bills"}
                       </td>
                       <TaxCells a={data.b2bTotals} />
-                      <td className={`${tdCls} text-right tabular-nums`}>{money(data.b2bTotals.total)}</td>
+                      <td data-label="Bill total" className={`${tdCls} text-right tabular-nums`}>{money(data.b2bTotals.total)}</td>
                     </tr>
                   </tfoot>
                 )}
@@ -240,7 +240,7 @@ function GstScreen() {
 
           <Card title="Sales without GSTIN (B2C)" meta="Totals by the state of the place of supply and GST rate">
             <div className="overflow-x-auto mt-3">
-              <table className="w-full text-left text-sm min-w-[760px]">
+              <table className="cards w-full text-left text-sm min-w-[760px]">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-y border-slate-200">
                     <th className={thCls}>Place of supply</th>
@@ -259,9 +259,9 @@ function GstScreen() {
                   ) : (
                     data.b2c.map((r) => (
                       <tr key={`${r.placeOfSupply}-${r.rate}`}>
-                        <td className={`${tdCls} text-slate-900`}>{r.placeOfSupply}</td>
-                        <td className={`${tdCls} text-right tabular-nums`}>{pct(r.rate)}</td>
-                        <td className={`${tdCls} text-right tabular-nums`}>{r.billCount}</td>
+                        <td className={`card-title ${tdCls} text-slate-900`}>{r.placeOfSupply}</td>
+                        <td data-label="Rate" className={`${tdCls} text-right tabular-nums`}>{pct(r.rate)}</td>
+                        <td data-label="Bills" className={`${tdCls} text-right tabular-nums`}>{r.billCount}</td>
                         <TaxCells a={r} />
                       </tr>
                     ))
@@ -273,7 +273,7 @@ function GstScreen() {
                       <td colSpan={2} className={tdCls}>
                         Total
                       </td>
-                      <td className={`${tdCls} text-right tabular-nums`}>{data.b2cTotals.billCount}</td>
+                      <td data-label="Bills" className={`${tdCls} text-right tabular-nums`}>{data.b2cTotals.billCount}</td>
                       <TaxCells a={data.b2cTotals} />
                     </tr>
                   </tfoot>
@@ -284,7 +284,7 @@ function GstScreen() {
 
           <Card title="HSN/SAC summary" meta="All bills of the month, one line per GST rate">
             <div className="overflow-x-auto mt-3">
-              <table className="w-full text-left text-sm min-w-[760px]">
+              <table className="cards w-full text-left text-sm min-w-[760px]">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-y border-slate-200">
                     <th className={thCls}>SAC code</th>
@@ -304,11 +304,11 @@ function GstScreen() {
                   ) : (
                     data.hsn.map((r) => (
                       <tr key={r.rate}>
-                        <td className={`${tdCls} font-mono`}>{r.sacCode || <span className="font-sans text-amber-700">Add the SAC code in Companies</span>}</td>
-                        <td className={`${tdCls} text-right tabular-nums`}>{pct(r.rate)}</td>
-                        <td className={`${tdCls} text-right tabular-nums`}>{r.billCount}</td>
+                        <td className={`card-title ${tdCls} font-mono`}>{r.sacCode || <span className="font-sans text-amber-700">Add the SAC code in Companies</span>}</td>
+                        <td data-label="Rate" className={`${tdCls} text-right tabular-nums`}>{pct(r.rate)}</td>
+                        <td data-label="Bills" className={`${tdCls} text-right tabular-nums`}>{r.billCount}</td>
                         <TaxCells a={r} />
-                        <td className={`${tdCls} text-right tabular-nums font-medium`}>{money(r.tax)}</td>
+                        <td data-label="Total GST" className={`${tdCls} text-right tabular-nums font-medium`}>{money(r.tax)}</td>
                       </tr>
                     ))
                   )}
@@ -319,9 +319,9 @@ function GstScreen() {
                       <td colSpan={2} className={tdCls}>
                         Total
                       </td>
-                      <td className={`${tdCls} text-right tabular-nums`}>{data.hsnTotals.billCount}</td>
+                      <td data-label="Bills" className={`${tdCls} text-right tabular-nums`}>{data.hsnTotals.billCount}</td>
                       <TaxCells a={data.hsnTotals} />
-                      <td className={`${tdCls} text-right tabular-nums`}>{money(data.hsnTotals.tax)}</td>
+                      <td data-label="Total GST" className={`${tdCls} text-right tabular-nums`}>{money(data.hsnTotals.tax)}</td>
                     </tr>
                   </tfoot>
                 )}

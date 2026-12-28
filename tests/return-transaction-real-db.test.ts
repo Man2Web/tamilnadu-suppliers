@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Pool } from "pg";
 import { SupabaseStore } from "../src/lib/db/supabaseStore";
 import { closePostgresPool } from "../src/lib/db/postgresClient";
+import { putItemsOnBill } from "./helpers/billItems";
 import { getTestDbConfig } from "./helpers/testDbConfig";
 
 const testDb = getTestDbConfig();
@@ -15,6 +16,8 @@ const USER_ID = "0663cf3d-5700-4000-8000-000000000002";
 const PROD_1_ID = `${FIXTURE_PREFIX}prod-1`;
 const PROD_2_ID = `${FIXTURE_PREFIX}prod-2`;
 const PROD_CONCURRENT_ID = `${FIXTURE_PREFIX}prod-concurrent`;
+
+const TODAY = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !testDb.isConfigured ? testDb.skipReason : false }, () => {
   let appPool: Pool;
@@ -300,7 +303,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
       billId,
       {
         id: retId,
-        returnDate: "2026-11-05",
+        returnDate: TODAY,
         gatePassId: gpId,
         inspectedBy: "Quality Inspector Murugan",
         actor: { id: USER_ID, name: "Batch 5.7 Returns Officer", role: "SUPER_ADMIN" },
@@ -378,7 +381,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
       billId,
       {
         id: retId,
-        returnDate: "2026-11-06",
+        returnDate: TODAY,
         gatePassId: gpId,
         items: [{ productId: PROD_1_ID, quantityReturnedGood: 4 }],
       },
@@ -422,7 +425,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
       billId,
       {
         id: retId1,
-        returnDate: "2026-11-06",
+        returnDate: TODAY,
         gatePassId: gpId,
         items: [{ productId: PROD_1_ID, quantityReturnedGood: 4 }],
       },
@@ -435,7 +438,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
       billId,
       {
         id: retId2,
-        returnDate: "2026-11-07",
+        returnDate: TODAY,
         gatePassId: gpId,
         items: [
           {
@@ -500,7 +503,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
       });
     } catch (err: any) {
       threw = true;
-      assert.match(err.message, /Over-return rejected/i);
+      assert.match(err.message, /only \d+ still out, but \d+ were typed/i);
     }
     assert.equal(threw, true, "Must throw over-return rejection error");
 
@@ -537,7 +540,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
         gatePassId: gpId,
         items: [{ productId: PROD_2_ID, quantityReturnedGood: -3 }],
       }),
-      /Negative or invalid return quantities/i
+      /type whole numbers of pieces/i
     );
 
     // 2. Zero total quantity
@@ -546,7 +549,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
         gatePassId: gpId,
         items: [{ productId: PROD_2_ID, quantityReturnedGood: 0, quantityDamaged: 0, quantityMissing: 0 }],
       }),
-      /must be greater than zero/i
+      /type how many came back/i
     );
 
     // 3. Unknown item not in gate pass
@@ -555,7 +558,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
         gatePassId: gpId,
         items: [{ productId: PROD_CONCURRENT_ID, quantityReturnedGood: 1 }],
       }),
-      /does not match any dispatched gate pass line/i
+      /was not sent on this bill/i
     );
   });
 
@@ -583,7 +586,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
       () => testStore.recordBillReturn(undispatchedBillId, {
         items: [{ productId: PROD_1_ID, quantityReturnedGood: 1 }],
       }),
-      /No dispatch or gate pass found/i
+      /No goods have been sent on bill/i
     );
 
     const cancelledBillId = `${FIXTURE_PREFIX}bill-cancelled`;
@@ -606,7 +609,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
       () => testStore.recordBillReturn(cancelledBillId, {
         items: [{ productId: PROD_1_ID, quantityReturnedGood: 1 }],
       }),
-      /Cannot record return for a Cancelled bill/i
+      /is cancelled, so no goods can come back/i
     );
   });
 
@@ -914,7 +917,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
     assert.equal(fulfilled.length, 1, "Exactly one concurrent return must succeed");
     assert.equal(rejected.length, 1, "Second concurrent return must be rejected");
 
-    assert.match(rejected[0].reason.message, /Over-return rejected/i);
+    assert.match(rejected[0].reason.message, /all pieces sent are already back/i);
 
     // Database verification: exactly 5 units returned, 0 rented
     const pCheck = await appPool.query(`SELECT available_quantity, rented_quantity FROM public.products WHERE id = $1`, [PROD_CONCURRENT_ID]);
@@ -956,6 +959,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
       )`,
       [billDispatchId, COMPANY_ID, CUSTOMER_ID]
     );
+    await putItemsOnBill(appPool, billDispatchId, [{ productId: PROD_1_ID, quantity: 5 }]);
 
     const storeReturn = new SupabaseStore();
     const storeDispatch = new SupabaseStore();
@@ -1042,7 +1046,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
           ],
         });
       },
-      /Over-return rejected: requested return of 16 units.*exceeds outstanding dispatched quantity of 10/
+      /only 10 still out, but 16 were typed/
     );
 
     // Verify zero database writes occurred
@@ -1100,7 +1104,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
           ],
         });
       },
-      /Over-return rejected: requested return of 11 units.*exceeds outstanding dispatched quantity of 10/
+      /only 10 still out, but 11 were typed/
     );
 
     // Verify product stock and return tables untouched
@@ -1147,7 +1151,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
           items: [{ productId: PROD_1_ID, quantityReturnedGood: 3 }],
         });
       },
-      /Ambiguous return line for product.*multiple dispatched gate pass lines match/
+      /went out on more than one trip/
     );
 
     // 2. Non-existent gatePassItemId
@@ -1157,7 +1161,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
           items: [{ gatePassItemId: "unknown-gpi-id-999", quantityReturnedGood: 2 }],
         });
       },
-      /specifies unknown or invalid gate pass item ID/
+      /was not sent on this bill/i
     );
 
     // 3. Resolving ambiguity by providing specific gatePassItemId succeeds
@@ -1280,7 +1284,7 @@ describe("Batch 5.7 — Atomic Return Recording in PostgreSQL Mode", { skip: !te
           items: [{ productId: PROD_1_ID, quantityReturnedGood: 7 }],
         });
       },
-      /Over-return rejected: requested return of 7 units.*exceeds outstanding dispatched quantity of 6/
+      /only 6 still out, but 7 were typed/
     );
 
     // Batch 2 valid: Return exact remaining 6 units

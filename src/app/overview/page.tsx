@@ -176,7 +176,7 @@ function BarList({
 /** Bill / quotation number, set like a stamped docket number. */
 function DocNo({ children }: { children: React.ReactNode }) {
   return (
-    <span className="shrink-0 font-mono text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-1.5 py-0.5">
+    <span className="pill pill-gray shrink-0">
       {children}
     </span>
   );
@@ -330,6 +330,9 @@ export default function OverviewPage() {
     timeZone: "Asia/Kolkata",
   });
 
+  // Zeros would look like real figures: wait for the first answer
+  if (data === EMPTY && loading) return <p className="py-16 text-center text-base text-slate-500">Loading figures…</p>;
+
   return (
     <div className="max-w-[1600px] mx-auto space-y-6 pb-16">
       {/* Title */}
@@ -387,7 +390,7 @@ export default function OverviewPage() {
         <Card>
           <CardHeader title="Payments" meta={`Across ${plural(billed, "bill")}`} href="/bills/pending" linkLabel="Money to collect" />
           <div className="px-5 pb-5 space-y-5">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-wrap gap-x-6 gap-y-3">
               <div>
                 <div className="text-sm text-slate-600">Collected</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{rupees(pay.collected)}</div>

@@ -16,6 +16,7 @@ import {
   useReport,
   useReportCompany,
 } from "@/components/reports/ReportParts";
+import DownloadExcel from "@/components/ui/DownloadExcel";
 
 // ============================================================================
 // Profit and loss: money earned (before GST) minus money spent, for a
@@ -73,8 +74,8 @@ function ProfitLossScreen() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
-          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} w-auto h-10 text-sm`} />
-          <select aria-label="Period" value={choice} onChange={(e) => setChoice(e.target.value)} className={`${fieldCls} w-auto h-10 text-sm`}>
+          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
+          <select aria-label="Period" value={choice} onChange={(e) => setChoice(e.target.value)} className={`${fieldCls} sm:w-auto! h-10 text-sm`}>
             {options.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -85,6 +86,41 @@ function ProfitLossScreen() {
             <Printer className="w-4 h-4" strokeWidth={1.5} />
             Print
           </button>
+          <DownloadExcel
+            file={`Profit and loss ${data?.period.label || ""}`}
+            disabled={!data}
+            className={secondaryBtn}
+            sheets={() => {
+              const d = data!;
+              type Row = [string, number | null];
+              const rows: Row[] = [
+                ["MONEY EARNED (before GST)", null],
+                ["Rent and charges", d.income.rent],
+                ["Extra days rent and late fees", d.income.extraRent],
+                ["Damage and missing charges", d.income.damage],
+                ["Rounding off on bills", d.income.roundOff],
+                ["Total money earned", d.income.total],
+                ["MONEY SPENT", null],
+                ...d.spending.categories.map((c): Row => [c.label, c.amount]),
+                ["Stock and goods bought", d.spending.stock],
+                ["Total money spent", d.spending.total],
+                [loss ? "LOSS" : "PROFIT", d.profit],
+                ["GST on sales (goes to the government, not counted above)", d.gstOnSales],
+              ];
+              return [
+                {
+                  name: "Profit and loss",
+                  about: [d.company?.name || "All companies", d.period.label],
+                  noTotal: true,
+                  rows,
+                  columns: [
+                    { label: "", width: 56, value: (r: Row) => r[0] },
+                    { label: "Amount", type: "money", value: (r: Row) => r[1] },
+                  ],
+                },
+              ];
+            }}
+          />
         </div>
       </header>
 

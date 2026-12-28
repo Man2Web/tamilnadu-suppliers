@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { Pool } from "pg";
 import { closePostgresPool } from "../src/lib/db/postgresClient";
 import { SupabaseStore } from "../src/lib/db/supabaseStore";
+import { putItemsOnBill } from "./helpers/billItems";
 import { getTestDbConfig } from "./helpers/testDbConfig";
 
 const testDb = getTestDbConfig();
@@ -157,7 +158,7 @@ describe("Batch 5.6 — Atomic Dispatch Recording in PostgreSQL Mode", { skip: !
   });
 
   // Helper to seed a bill in test database
-  async function seedBill(params: { id: string; billNumber: string; status?: string }) {
+  async function seedBill(params: { id: string; billNumber: string; status?: string; items?: Array<{ productId: string; quantity: number }> }) {
     const bStatus = params.status || "ISSUED";
     await appPool.query(
       `INSERT INTO public.bills (
@@ -180,6 +181,7 @@ describe("Batch 5.6 — Atomic Dispatch Recording in PostgreSQL Mode", { skip: !
         bStatus,
       ]
     );
+    await putItemsOnBill(appPool, params.id, params.items || [{ productId: PROD_1_ID, quantity: 5 }, { productId: PROD_2_ID, quantity: 2 }]);
   }
 
   // --------------------------------------------------------------------------
@@ -213,11 +215,6 @@ describe("Batch 5.6 — Atomic Dispatch Recording in PostgreSQL Mode", { skip: !
           itemName: "Batch 5.6 Concrete Mixer Machine",
           quantityDispatched: 2,
         },
-        {
-          id: `${FIXTURE_PREFIX}gp1:note-1`,
-          itemName: "Safety helmets and harnesses enclosed",
-          quantityDispatched: 1,
-        },
       ],
     });
 
@@ -239,7 +236,7 @@ describe("Batch 5.6 — Atomic Dispatch Recording in PostgreSQL Mode", { skip: !
       `SELECT product_id, item_name, quantity_dispatched FROM public.gate_pass_items WHERE gate_pass_id = $1 ORDER BY item_name`,
       [gatePass.id]
     );
-    assert.equal(itemsRes.rows.length, 3, "Must insert all 3 items");
+    assert.equal(itemsRes.rows.length, 2, "Must insert both items");
 
     // Verify stock deductions in PostgreSQL
     const prod1Res = await appPool.query(`SELECT available_quantity, rented_quantity FROM public.products WHERE id = $1`, [PROD_1_ID]);
@@ -580,7 +577,7 @@ describe("Batch 5.6 — Atomic Dispatch Recording in PostgreSQL Mode", { skip: !
         customerId: CUSTOMER_ID,
         customerName: "Batch 5.6 Customer Pvt Ltd",
         billId,
-        items: [{ productId: PROD_1_ID, quantityDispatched: 2 }],
+        items: [{ productId: PROD_1_ID, quantityDispatched: 5 }], // all 5 on the bill
       }),
       store2.createGatePass({
         id: `${FIXTURE_PREFIX}gp-dup-2`,
@@ -588,7 +585,7 @@ describe("Batch 5.6 — Atomic Dispatch Recording in PostgreSQL Mode", { skip: !
         customerId: CUSTOMER_ID,
         customerName: "Batch 5.6 Customer Pvt Ltd",
         billId,
-        items: [{ productId: PROD_1_ID, quantityDispatched: 2 }],
+        items: [{ productId: PROD_1_ID, quantityDispatched: 5 }],
       }),
     ]);
 
@@ -600,7 +597,7 @@ describe("Batch 5.6 — Atomic Dispatch Recording in PostgreSQL Mode", { skip: !
 
     assert.match(
       rejected[0].reason.message,
-      /already been dispatched.*Duplicate dispatch rejected/i,
+      /already been sent/i,
       "Must reject with duplicate dispatch message"
     );
 
@@ -681,7 +678,7 @@ describe("Batch 5.6 — Atomic Dispatch Recording in PostgreSQL Mode", { skip: !
       });
     } catch (err: any) {
       threw = true;
-      assert.match(err.message, /cancelled and cannot be dispatched/i);
+      assert.match(err.message, /is cancelled, so no goods can go out on it/i);
     }
     assert.equal(threw, true, "Must throw on cancelled bill");
 

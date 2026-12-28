@@ -3,6 +3,7 @@ import { getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { attachmentPermissions } from "@/lib/auth/attachmentPermissions";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -33,7 +34,7 @@ export async function GET(req: Request, { params }: Ctx) {
   }
 }
 
-export async function DELETE(req: Request, { params }: Ctx) {
+export const DELETE = withRequestKey(async function DELETE(req: Request, { params }: Ctx) {
   const actor = await getActorFromRequestAsync(req);
   if (!actor.isAuthenticated) return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
   try {
@@ -48,4 +49,4 @@ export async function DELETE(req: Request, { params }: Ctx) {
   } catch (err) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });
   }
-}
+});

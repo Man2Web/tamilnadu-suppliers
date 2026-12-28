@@ -3,6 +3,7 @@ import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { withRequestKey } from "@/lib/idempotency/server";
 
 export async function GET(
   req: Request,
@@ -20,7 +21,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
+export const PUT = withRequestKey(async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -36,11 +37,11 @@ export async function PUT(
     console.error(`[API /api/bills/id PUT] Error saving bill changes:`, err);
     return NextResponse.json({ error: friendlyApiError(err, "Failed to update bill") }, { status: 400 });
   }
-}
+});
 
-export async function PATCH(
+export const PATCH = withRequestKey(async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   return PUT(req, context);
-}
+});

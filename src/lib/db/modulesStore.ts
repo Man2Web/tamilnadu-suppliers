@@ -746,6 +746,8 @@ export const modulesStore = {
         }
       }
 
+      // One at a time, so two purchases saved at the same moment never take the same number
+      if (typeof exec.lockName === "function") await exec.lockName("purchases:number");
       const { data: numbers, error: numError } = await exec.from("purchases").select("purchase_number");
       if (numError) fail("numbering the purchase", numError);
       const used = new Set((numbers || []).map((r: any) => r.purchase_number));
@@ -965,17 +967,21 @@ export const modulesStore = {
 
   /** Only purchases that are not in stock can be deleted (their photos go with them). */
   async deletePurchase(id: string): Promise<void> {
-    const purchase = await this.getPurchase(id);
-    if (!purchase) throw new Error("Purchase not found.");
-    if (purchase.addedToStock) {
-      throw new Error('This purchase is added to stock. Press "Undo add to stock" first, then delete it.');
-    }
-    const { data: paid, error: paidError } = await db().from("vendor_payments").select("id").eq("purchase_id", id).limit(1);
-    if (paidError) fail("checking payments for this purchase", paidError);
-    if ((paid || []).length > 0) {
-      throw new Error("Money was paid against this purchase. Delete its payments in Payments made first.");
-    }
     await inTransaction(async (exec) => {
+      // Locked while it is checked: it may be added to stock or paid at the same moment
+      let query = exec.from("purchases").select("id, added_to_stock").eq("id", id);
+      if (typeof query.forUpdate === "function") query = query.forUpdate();
+      const { data: purchase, error: findError } = await query.maybeSingle();
+      if (findError) fail("finding the purchase", findError);
+      if (!purchase) throw new Error("Purchase not found.");
+      if (purchase.added_to_stock) {
+        throw new Error('This purchase is added to stock. Press "Undo add to stock" first, then delete it.');
+      }
+      const { data: paid, error: paidError } = await exec.from("vendor_payments").select("id").eq("purchase_id", id).limit(1);
+      if (paidError) fail("checking payments for this purchase", paidError);
+      if ((paid || []).length > 0) {
+        throw new Error("Money was paid against this purchase. Delete its payments in Payments made first.");
+      }
       const { error: attError } = await exec.from("attachments").delete().eq("entity_type", "PURCHASE").eq("entity_id", id);
       if (attError) fail("deleting the purchase photos", attError);
       const { error } = await exec.from("purchases").delete().eq("id", id);

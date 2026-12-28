@@ -6,6 +6,7 @@ import { FileText, Loader2, Printer, Receipt, Search, Truck } from "lucide-react
 import type { GatePass } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { billStatusLabel, orderStatusLabel } from "@/lib/statusLabels";
+import { formatDate } from "@/components/makebill/shared";
 
 type Kind = "BILL" | "QUOTATION" | "GATE_PASS";
 
@@ -46,12 +47,12 @@ const SHOW_LIMIT = 50;
 const GATE_PASS_LABEL: Record<string, string> = { DISPATCHED: "Sent out", RETURNED: "Returned" };
 
 function statusClass(status: string) {
-  if (["CANCELLED", "REJECTED", "EXPIRED"].includes(status)) return "bg-rose-50 text-rose-700 border-rose-200";
-  if (["CLOSED", "SETTLED", "PAID", "CONVERTED", "ACCEPTED", "RETURNED"].includes(status)) return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (["CANCELLED", "REJECTED", "EXPIRED"].includes(status)) return "pill-red";
+  if (["CLOSED", "SETTLED", "PAID", "CONVERTED", "ACCEPTED", "RETURNED"].includes(status)) return "pill-green";
   if (["OUT_ON_RENT", "PARTIALLY_RETURNED", "DISPATCHED", "PENDING_SETTLEMENT", "RETURN_INSPECTION"].includes(status))
-    return "bg-amber-50 text-amber-700 border-amber-200";
-  if (["ISSUED", "ACTIVE", "SENT"].includes(status)) return "bg-blue-50 text-blue-700 border-blue-200";
-  return "bg-slate-100 text-slate-700 border-slate-200";
+    return "pill-orange";
+  if (["ISSUED", "ACTIVE", "SENT"].includes(status)) return "pill-blue";
+  return "pill-gray";
 }
 
 const label = (s: string, kind: Kind) =>
@@ -179,7 +180,7 @@ export default function ReprintPage() {
       </div>
 
       <div className="bg-white border border-slate-200 p-3 rounded-xl flex flex-col md:flex-row md:items-center gap-3 shadow-xs">
-        <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs font-semibold shrink-0" role="tablist">
+        <div className="inline-flex flex-wrap max-w-full gap-0.5 p-0.5 rounded-xl bg-[var(--fill)] text-sm shrink-0" role="tablist">
           {KINDS.map((k) => {
             const Icon = k.icon;
             const active = k.key === kind;
@@ -190,7 +191,7 @@ export default function ReprintPage() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => chooseKind(k.key)}
-                className={`flex items-center gap-1.5 px-3 py-2 ${active ? "bg-indigo-600 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+                className={`flex items-center gap-1.5 px-3 h-9 rounded-[1rem] ${active ? "bg-white text-slate-900 font-semibold shadow-[0_2px_6px_rgb(0_0_0/0.1),0_0_0_0.5px_rgb(0_0_0/0.05)]" : "text-slate-700 hover:text-slate-900"}`}
               >
                 <Icon className="w-3.5 h-3.5" /> {k.label}
               </button>
@@ -219,7 +220,7 @@ export default function ReprintPage() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="cards w-full text-xs text-left">
                 <thead className="bg-slate-50 text-2xs text-slate-500 border-b border-slate-200">
                   <tr>
                     <th className="py-2.5 px-3">Number</th>
@@ -242,7 +243,7 @@ export default function ReprintPage() {
                     const href = openHref(r);
                     return (
                       <tr key={r.id} className="hover:bg-slate-50/60">
-                        <td className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                        <td data-label="Number" className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
                           {href ? (
                             <Link href={href} className="text-indigo-700 hover:underline">
                               {r.number}
@@ -251,19 +252,19 @@ export default function ReprintPage() {
                             r.number
                           )}
                         </td>
-                        <td className="py-2 px-3">
+                        <td className="card-title py-2 px-3">
                           <div className="font-semibold text-slate-800">{r.customer}</div>
                           {r.phone && <div className="text-2xs text-slate-500 font-mono">{r.phone}</div>}
                           {r.vehicleDriver && <div className="text-2xs text-slate-500">{r.vehicleDriver}</div>}
                         </td>
-                        <td className="py-2 px-3 font-mono whitespace-nowrap">{r.date || "—"}</td>
-                        <td className="py-2 px-3 text-right font-mono whitespace-nowrap">{r.amount !== null ? formatINR(r.amount) : r.amountNote}</td>
-                        <td className="py-2 px-3">
-                          <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium border whitespace-nowrap ${statusClass(r.status)}`}>
+                        <td data-label="Date" className="py-2 px-3 whitespace-nowrap">{formatDate(r.date)}</td>
+                        <td data-label={kind === "GATE_PASS" ? "Goods" : "Amount"} className="py-2 px-3 text-right font-mono whitespace-nowrap">{r.amount !== null ? formatINR(r.amount) : r.amountNote}</td>
+                        <td data-label="Status" className="py-2 px-3">
+                          <span className={`pill ${statusClass(r.status)}`}>
                             {label(r.status, kind)}
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-right">
+                        <td className="card-actions py-2 px-3 text-right">
                           <a
                             href={printHref(r)}
                             target="_blank"

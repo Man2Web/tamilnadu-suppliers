@@ -29,9 +29,10 @@ import {
 import { User } from "@/lib/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { permissionLabel } from "@/lib/types/permissions";
+import { formatDate, formatDateTime } from "@/components/makebill/shared";
 
 export default function AccountManagementPage() {
-  const { currentUser, isSuperAdmin, users, refreshUsers, fetchWithAuth } = useAuth();
+  const { currentUser, isSuperAdmin, users, refreshUsers, fetchWithAuth, loading: authLoading } = useAuth();
 
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -106,7 +107,7 @@ export default function AccountManagementPage() {
 
   const handleDeleteUser = async (user: User) => {
     if (user.role === "SUPER_ADMIN") {
-      showAlert("Super Admin accounts cannot be deleted.", "error");
+      showAlert("Owner accounts cannot be deleted.", "error");
       return;
     }
 
@@ -188,6 +189,8 @@ export default function AccountManagementPage() {
   }, [users, tabFilter, employeeAccounts, superAdminAccounts, searchTerm]);
 
   // Permission Guard: Only Super Admin can access
+  // Wait until it is known who is signed in, so that nobody sees a false "only the owner" message
+  if (authLoading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
   if (!isSuperAdmin) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4">
@@ -197,7 +200,7 @@ export default function AccountManagementPage() {
           </div>
           <h2 className="text-xl font-semibold text-amber-900">Only the owner can see this page</h2>
           <p className="text-sm text-amber-800 max-w-lg mx-auto">
-            Users (accounts and what each person can do) are looked after by the Super Admin.
+            Users (accounts and what each person can do) are looked after by the owner.
           </p>
         </div>
       </div>
@@ -207,6 +210,9 @@ export default function AccountManagementPage() {
   const activeCount = users.filter((u) => u.status === "ACTIVE").length;
   const adminCount = users.filter((u) => u.role === "ADMIN" || u.role === "SUPER_ADMIN").length;
   const billingCount = users.filter((u) => u.role === "BILLING").length;
+
+  // No "(0)" while the list is still coming
+  const countOf = (n: number) => (users.length > 0 ? ` (${n})` : "");
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
@@ -237,9 +243,7 @@ export default function AccountManagementPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-purple-100 text-purple-700 rounded-lg">
-              <UserCog className="w-6 h-6" />
-            </div>
+            <UserCog className="w-6 h-6 text-blue-600 shrink-0" />
             <div>
               <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight">
                 Users
@@ -291,7 +295,7 @@ export default function AccountManagementPage() {
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
           <div className="text-xs font-semibold text-slate-500">Admin Accounts</div>
           <div className="text-2xl font-semibold text-blue-600 mt-1">{adminCount}</div>
-          <div className="text-xs text-slate-500 mt-0.5">Super Admin & Admin</div>
+          <div className="text-xs text-slate-500 mt-0.5">Owners and admins</div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
@@ -311,12 +315,9 @@ export default function AccountManagementPage() {
                 {tabFilter === "EMPLOYEES"
                   ? "Staff accounts"
                   : tabFilter === "SUPER_ADMIN"
-                  ? "Super Admin accounts"
+                  ? "Owner accounts"
                   : "All accounts"}
               </h3>
-              <span className="text-xs font-semibold px-2.5 py-0.5 bg-slate-100 text-slate-700 rounded-full border border-slate-200">
-                {filteredUsers.length} {filteredUsers.length === 1 ? "Record" : "Records"}
-              </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {tabFilter === "EMPLOYEES"
@@ -339,7 +340,7 @@ export default function AccountManagementPage() {
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                Employees ({employeeAccounts.length})
+                Staff{countOf(employeeAccounts.length)}
               </button>
               <button
                 type="button"
@@ -350,7 +351,7 @@ export default function AccountManagementPage() {
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                All Accounts ({users.length})
+                Everyone{countOf(users.length)}
               </button>
               <button
                 type="button"
@@ -361,7 +362,7 @@ export default function AccountManagementPage() {
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                Super Admin ({superAdminAccounts.length})
+                Owners{countOf(superAdminAccounts.length)}
               </button>
             </div>
 
@@ -370,7 +371,7 @@ export default function AccountManagementPage() {
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Search name, email, username..."
+                placeholder="Name, username or email"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-7 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:bg-white transition"
@@ -379,9 +380,10 @@ export default function AccountManagementPage() {
                 <button
                   type="button"
                   onClick={() => setSearchTerm("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600 text-xs font-semibold"
+                  className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                                  aria-label="Close"
                 >
-                  ✕
+                  <X className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -389,24 +391,22 @@ export default function AccountManagementPage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="cards cards-tab w-full text-left text-xs">
             <thead className="bg-slate-50/80 text-slate-600 border-b border-slate-200 font-semibold text-2xs">
               <tr>
                 <th className="px-5 py-3">Name</th>
-                <th className="px-4 py-3">Username</th>
-                <th className="px-4 py-3">Email</th>
+                <th className="px-4 py-3">Signs in with</th>
                 <th className="px-4 py-3">Role</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Can do</th>
                 <th className="px-4 py-3">Added on</th>
-                <th className="px-4 py-3">Last changed</th>
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {isRefreshing && users.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center">
+                  <td colSpan={7} className="py-12 text-center">
                     <div className="flex flex-col items-center justify-center space-y-2">
                       <RotateCw className="w-6 h-6 text-blue-600 animate-spin" />
                       <span className="text-xs text-slate-500 font-medium">Loading user accounts...</span>
@@ -415,7 +415,7 @@ export default function AccountManagementPage() {
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center">
+                  <td colSpan={7} className="py-12 text-center">
                     <div className="flex flex-col items-center justify-center space-y-3">
                       <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center text-slate-500">
                         <UserCog className="w-6 h-6" />
@@ -443,14 +443,13 @@ export default function AccountManagementPage() {
                   const isSuperAdminUser = user.role === "SUPER_ADMIN";
                   const isExpanded = !!expandedUserPerms[user.id];
                   const permCount = (user.permissions || []).length;
-                  const createdDateStr = user.createdAt ? new Date(user.createdAt).toLocaleDateString() : "—";
-                  const updatedDateStr = user.updatedAt ? new Date(user.updatedAt).toLocaleDateString() : "—";
+                  const createdDateStr = user.createdAt ? formatDate(user.createdAt) : "—";
                   const avatarText = (user.name || user.username || user.email || "US").slice(0, 2).toUpperCase();
 
                   return (
                     <tr key={user.id} className="hover:bg-slate-50/60 transition">
                       {/* Name */}
-                      <td className="px-5 py-4">
+                      <td className="card-title px-5 py-4">
                         <div className="flex items-center gap-2.5">
                           <div
                             className={`w-8 h-8 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${
@@ -467,47 +466,26 @@ export default function AccountManagementPage() {
                         </div>
                       </td>
 
-                    {/* Username */}
-                    <td className="px-4 py-4 font-mono text-slate-600">
-                      {user.username || "—"}
-                    </td>
-
-                    {/* Email */}
-                    <td className="px-4 py-4 font-mono text-slate-600">
-                      {user.email}
+                    {/* Username or email: either one works on the sign-in page */}
+                    <td data-label="Signs in with" className="px-4 py-4 text-slate-700">
+                      {user.username && <div className="font-medium text-slate-900">{user.username}</div>}
+                      <div className="break-all text-slate-600">{user.email}</div>
                     </td>
 
                     {/* Role badge */}
-                    <td className="px-4 py-4">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold ${
-                          isSuperAdminUser
-                            ? "bg-purple-50 text-purple-700 border border-purple-200"
-                            : user.role === "ADMIN"
-                            ? "bg-blue-50 text-blue-700 border border-blue-200"
-                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                        }`}
-                      >
-                        {isSuperAdminUser ? "Super Admin" : user.role === "ADMIN" ? "Admin" : "Billing"}
+                    <td data-label="Role" className="px-4 py-4">
+                      <span className={`pill ${isSuperAdminUser ? "pill-purple" : user.role === "ADMIN" ? "pill-blue" : "pill-gray"}`}>
+                        {isSuperAdminUser ? "Owner" : user.role === "ADMIN" ? "Admin" : "Billing"}
                       </span>
                     </td>
 
                     {/* Status (switched on / off with the one switch button under Actions) */}
-                    <td className="px-4 py-4">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
-                          user.status === "ACTIVE"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
-                        }`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${user.status === "ACTIVE" ? "bg-emerald-500" : "bg-rose-500"}`} />
-                        <span>{user.status === "ACTIVE" ? "Active" : "Switched off"}</span>
-                      </span>
+                    <td data-label="Status" className="card-side px-4 py-4">
+                      <span className={`pill ${user.status === "ACTIVE" ? "pill-green" : "pill-red"}`}>{user.status === "ACTIVE" ? "Active" : "Switched off"}</span>
                     </td>
 
                     {/* Permissions summary */}
-                    <td className="px-4 py-4 max-w-xs">
+                    <td data-label="Can do" className="px-4 py-4 max-w-xs">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-slate-800 text-xs">
@@ -546,17 +524,12 @@ export default function AccountManagementPage() {
                     </td>
 
                     {/* Created Date */}
-                    <td className="px-4 py-4 text-slate-500 text-xs whitespace-nowrap">
+                    <td data-label="Added on" className="px-4 py-4 text-slate-500 text-xs whitespace-nowrap">
                       {createdDateStr}
                     </td>
 
-                    {/* Last Updated Date */}
-                    <td className="px-4 py-4 text-slate-500 text-xs whitespace-nowrap">
-                      {updatedDateStr}
-                    </td>
-
                     {/* Actions */}
-                    <td className="px-5 py-4 text-right">
+                    <td className="card-actions px-5 py-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         {/* View Details */}
                         <button
@@ -666,7 +639,7 @@ export default function AccountManagementPage() {
                 <div>
                   <span className="text-slate-500 font-semibold block text-2xs">Role</span>
                   <span className="font-semibold text-blue-700">
-                    {viewDetailsUser.role === "SUPER_ADMIN" ? "Super Admin" : viewDetailsUser.role === "ADMIN" ? "Admin" : "Billing"}
+                    {viewDetailsUser.role === "SUPER_ADMIN" ? "Owner" : viewDetailsUser.role === "ADMIN" ? "Admin" : "Billing"}
                   </span>
                 </div>
                 <div>
@@ -677,11 +650,11 @@ export default function AccountManagementPage() {
                 </div>
                 <div>
                   <span className="text-slate-500 font-semibold block text-2xs">Added on</span>
-                  <span className="text-slate-700">{viewDetailsUser.createdAt ? new Date(viewDetailsUser.createdAt).toLocaleString() : "—"}</span>
+                  <span className="text-slate-700">{viewDetailsUser.createdAt ? formatDateTime(viewDetailsUser.createdAt) : "—"}</span>
                 </div>
                 <div>
                   <span className="text-slate-500 font-semibold block text-2xs">Last changed</span>
-                  <span className="text-slate-700">{viewDetailsUser.updatedAt ? new Date(viewDetailsUser.updatedAt).toLocaleString() : "—"}</span>
+                  <span className="text-slate-700">{viewDetailsUser.updatedAt ? formatDateTime(viewDetailsUser.updatedAt) : "—"}</span>
                 </div>
               </div>
 
@@ -691,7 +664,7 @@ export default function AccountManagementPage() {
                 </span>
                 <div className="flex flex-wrap gap-1 max-h-36 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-lg">
                   {viewDetailsUser.role === "SUPER_ADMIN" ? (
-                    <span className="text-xs text-purple-700 font-semibold">Everything (Super Admin)</span>
+                    <span className="text-xs text-purple-700 font-semibold">Everything (Owner)</span>
                   ) : (
                     (viewDetailsUser.permissions || []).map((p) => (
                       <span key={p} className="px-2 py-0.5 rounded bg-white text-slate-800 text-2xs border border-slate-200">

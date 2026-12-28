@@ -8,32 +8,12 @@ import type { Bill, Payment } from "@/lib/types";
 import { formatINR } from "@/lib/calculations/financial";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { formatDate } from "@/components/makebill/shared";
+import { PAID_BY as METHOD_LABEL, PAYMENT_FOR as TYPE_LABEL } from "@/lib/books/paymentLabels";
 
 // ============================================================================
 // Payments: find the bill, then take the money on the bill page (Payments → Take payment).
 // The bill page has the one payment form. This page only finds the bill and lists recent payments.
 // ============================================================================
-
-const TYPE_LABEL: Record<string, string> = {
-  RENTAL_PAYMENT: "Rent",
-  ADVANCE: "Advance",
-  SECURITY_DEPOSIT: "Security deposit",
-  DEPOSIT_REFUND: "Deposit given back",
-  DAMAGE_SETTLEMENT: "Damage charges",
-  REFUND: "Money given back",
-  TDS: "TDS held by customer",
-};
-
-// The four ways money is taken. Older records may show another word.
-const METHOD_LABEL: Record<string, string> = {
-  CASH: "Cash",
-  UPI: "UPI",
-  BANK_TRANSFER: "Bank transfer",
-  CHEQUE: "Cheque",
-  CARD: "Card",
-  ONLINE: "Online",
-  OTHER: "Other",
-};
 
 function FindBillForPayment() {
   const params = useSearchParams();
@@ -45,6 +25,7 @@ function FindBillForPayment() {
 
   const [bills, setBills] = useState<Bill[] | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [paymentsLoaded, setPaymentsLoaded] = useState(false);
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -65,7 +46,8 @@ function FindBillForPayment() {
     fetchWithAuth("/api/finance/payments")
       .then((r) => r.json())
       .then((d) => Array.isArray(d) && setPayments(d))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setPaymentsLoaded(true));
 
   useEffect(() => {
     if (authLoading || !allowed) return;
@@ -207,9 +189,16 @@ function FindBillForPayment() {
 
       {/* Recent payments */}
       <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <h2 className="px-5 pt-4 pb-3 text-lg font-semibold text-slate-900">Recent payments</h2>
+        <div className="px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-slate-900">Recent payments</h2>
+          {canTakeBack && (
+            <Link href="/finance/received" className="text-sm text-blue-700 hover:underline">
+              See all payments
+            </Link>
+          )}
+        </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="cards w-full text-left text-sm">
             <thead>
               <tr className="bg-slate-50 text-slate-600 border-y border-slate-200 [&_th]:font-medium">
                 <th className="py-3 px-5">Receipt no.</th>
@@ -228,7 +217,7 @@ function FindBillForPayment() {
               {payments.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-base text-slate-500">
-                    No payments yet.
+                    {paymentsLoaded ? "No payments yet." : "Loading payments…"}
                   </td>
                 </tr>
               ) : (
@@ -236,13 +225,13 @@ function FindBillForPayment() {
                   const strike = p.isReversed ? "line-through text-slate-400" : "";
                   return (
                     <tr key={p.id} className={p.isReversed ? "bg-slate-50/60" : "hover:bg-slate-50"}>
-                      <td className="py-3 px-5 font-mono text-slate-700">
+                      <td data-label="Receipt no." className="py-3 px-5 font-mono text-slate-700">
                         <div className={strike}>{p.paymentNumber || "—"}</div>
                         {p.referenceNumber && <div className="text-xs text-slate-500">Ref: {p.referenceNumber}</div>}
                       </td>
-                      <td className={`py-3 px-3 tabular-nums text-slate-700 ${strike}`}>{p.paymentDate ? formatDate(p.paymentDate) : "—"}</td>
-                      <td className={`py-3 px-3 text-slate-900 ${strike}`}>{p.customerName}</td>
-                      <td className="py-3 px-3">
+                      <td data-label="Date" className={`py-3 px-3 tabular-nums text-slate-700 ${strike}`}>{p.paymentDate ? formatDate(p.paymentDate) : "—"}</td>
+                      <td className={`card-title py-3 px-3 text-slate-900 ${strike}`}>{p.customerName}</td>
+                      <td data-label="Bill no." className="py-3 px-3">
                         {p.billId ? (
                           <Link href={`/bills/${p.billId}#payments`} className="font-mono text-blue-800 hover:underline">
                             {billNumberOf.get(p.billId) || "Open bill"}
@@ -251,15 +240,15 @@ function FindBillForPayment() {
                           "—"
                         )}
                       </td>
-                      <td className={`py-3 px-3 text-slate-700 ${strike}`}>{TYPE_LABEL[p.paymentType] || p.paymentType}</td>
-                      <td className={`py-3 px-3 text-slate-700 ${strike}`}>{METHOD_LABEL[p.paymentMethod] || p.paymentMethod}</td>
-                      <td className={`py-3 px-3 text-right tabular-nums ${p.isReversed ? "line-through text-slate-400" : "text-slate-900"}`}>
+                      <td data-label="For" className={`py-3 px-3 text-slate-700 ${strike}`}>{TYPE_LABEL[p.paymentType] || p.paymentType}</td>
+                      <td data-label="Paid by" className={`py-3 px-3 text-slate-700 ${strike}`}>{METHOD_LABEL[p.paymentMethod] || p.paymentMethod}</td>
+                      <td data-label="Amount" className={`card-side py-3 px-3 text-right tabular-nums ${p.isReversed ? "line-through text-slate-400" : "text-slate-900"}`}>
                         {formatINR(p.amount)}
                       </td>
-                      <td className="py-3 px-5 text-right whitespace-nowrap">
+                      <td className="card-actions py-3 px-5 text-right whitespace-nowrap">
                         {p.isReversed ? (
                           <span
-                            className="text-xs bg-slate-100 text-slate-700 border border-slate-300 px-2 py-0.5 rounded"
+                            className="pill pill-gray"
                             title={p.reversalReason ? `Why: ${p.reversalReason}` : undefined}
                           >
                             Taken back

@@ -295,7 +295,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
       </div>
 
       <div className="bg-white rounded-xl overflow-x-auto border border-slate-200 shadow-sm">
-        <table className="w-full text-left text-xs">
+        <table className="cards w-full text-left text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-xs">
               <th className="py-3 px-3">Vendor</th>
@@ -324,13 +324,13 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
                 const check = v.gstin ? checkGstin(v.gstin) : null;
                 return (
                   <tr key={v.id} className={v.isActive ? "hover:bg-slate-50" : "bg-slate-50/60 text-slate-500"}>
-                    <td className="py-3 px-3">
+                    <td className="card-title py-3 px-3">
                       <div className="font-semibold text-slate-900">{v.name}</div>
                       {!v.isActive && (
-                        <span className="text-2xs px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-600 border border-slate-200">Inactive</span>
+                        <span className="pill pill-gray">Inactive</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-slate-700">
+                    <td data-label="Contact" className="py-3 px-3 text-slate-700">
                       {v.contactPerson && <div>{v.contactPerson}</div>}
                       {v.mobile && (
                         <a href={`tel:${v.mobile}`} className="text-blue-600 hover:underline">
@@ -340,7 +340,7 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
                       {v.email && <div className="text-slate-500">{v.email}</div>}
                       {!v.contactPerson && !v.mobile && !v.email && "—"}
                     </td>
-                    <td className="py-3 px-3">
+                    <td data-label="GSTIN" className="py-3 px-3">
                       {v.gstin ? (
                         <span className="font-mono flex items-center gap-1">
                           {v.gstin}
@@ -350,9 +350,9 @@ function VendorsScreen({ initialQuery }: { initialQuery: string }) {
                         <span className="text-slate-500">—</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-slate-700">{v.supplies || "—"}</td>
-                    <td className="py-3 px-3 text-slate-600 max-w-xs">{v.address || "—"}</td>
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                    <td data-label="Supplies" className="py-3 px-3 text-slate-700">{v.supplies || "—"}</td>
+                    <td data-label="Address" className="py-3 px-3 text-slate-600 max-w-xs">{v.address || "—"}</td>
+                    <td className="card-actions py-3 px-3 text-right whitespace-nowrap">
                       <Link href={`/purchases?q=${encodeURIComponent(v.name)}`} className="text-blue-600 hover:underline font-semibold mr-3">
                         Purchases
                       </Link>
