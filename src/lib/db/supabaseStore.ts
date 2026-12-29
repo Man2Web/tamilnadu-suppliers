@@ -3,7 +3,7 @@
 // Supabase PostgreSQL is the SINGLE SOURCE OF TRUTH for all application data
 // ============================================================================
 
-import { cleanFootNotes, footNotesForBill, footNotesOf } from "../footNotes";
+import { cleanFootText, footNotesForBill, footNotesOf, footTermsOf } from "../footNotes";
 import { cleanExtraCharges, extraChargesTotal } from "../extraCharges";
 import { allocateRecordedReturns, applyRecordedReturnsToLines, chargesFromIncidents, type ReturnCounts } from "../billReturns";
 import bcrypt from "bcryptjs";
@@ -1812,7 +1812,8 @@ export class SupabaseStore {
       customerPhone: data.customerPhone,
       customerAddress: data.customerAddress || "",
       customerGstin: data.customerGstin || null,
-      footNotes: data.footNotes === undefined || data.footNotes === null ? null : cleanFootNotes(data.footNotes),
+      footNotes: data.footNotes === undefined || data.footNotes === null ? null : cleanFootText(data.footNotes, "notes"),
+      footTerms: data.footTerms === undefined || data.footTerms === null ? null : cleanFootText(data.footTerms, "terms"),
       shipToName: String(data.shipToName || "").trim().slice(0, 120) || null,
       shipToAddress: String(data.shipToAddress || "").trim().slice(0, 500) || null,
       quotationDate: data.quotationDate || indiaToday(),
@@ -2050,7 +2051,8 @@ export class SupabaseStore {
       const same = String(updates.quotationNumber).trim() === existing.quotationNumber;
       updates = { ...updates, quotationNumber: same ? existing.quotationNumber : await this.numberTypedByHand("quotations", id, String(updates.quotationNumber)) };
     }
-    if (updates.footNotes !== undefined && updates.footNotes !== null) updates = { ...updates, footNotes: cleanFootNotes(updates.footNotes) };
+    if (updates.footNotes !== undefined && updates.footNotes !== null) updates = { ...updates, footNotes: cleanFootText(updates.footNotes, "notes") };
+    if (updates.footTerms !== undefined && updates.footTerms !== null) updates = { ...updates, footTerms: cleanFootText(updates.footTerms, "terms") };
     if (updates.shipToName !== undefined) updates = { ...updates, shipToName: String(updates.shipToName || "").trim().slice(0, 120) || null };
     if (updates.shipToAddress !== undefined) updates = { ...updates, shipToAddress: String(updates.shipToAddress || "").trim().slice(0, 500) || null };
 
@@ -2939,7 +2941,8 @@ export class SupabaseStore {
       customerPhone: String(data.customerPhone || "").trim(), // the column needs a value; empty when no phone
       customerAddress: data.customerAddress || "",
       customerGstin: data.customerGstin || null,
-      footNotes: data.footNotes === undefined || data.footNotes === null ? null : cleanFootNotes(data.footNotes),
+      footNotes: data.footNotes === undefined || data.footNotes === null ? null : cleanFootText(data.footNotes, "notes"),
+      footTerms: data.footTerms === undefined || data.footTerms === null ? null : cleanFootText(data.footTerms, "terms"),
       shipToName: String(data.shipToName || "").trim().slice(0, 120) || null,
       shipToAddress: String(data.shipToAddress || "").trim().slice(0, 500) || null,
       billDate: data.billDate || indiaToday(),
@@ -4700,8 +4703,10 @@ export class SupabaseStore {
     const handNumber =
       !newCompany && input.billNumber !== undefined && input.billNumber.trim() !== bill.billNumber ? await this.numberTypedByHand("bills", billId, input.billNumber) : null;
     // Notes at the bottom of the page
-    const footNotes = input.footNotes !== undefined && input.footNotes !== footNotesOf(bill, "bill") ? cleanFootNotes(input.footNotes) : undefined;
+    const footNotes = input.footNotes !== undefined && input.footNotes !== footNotesOf(bill) ? cleanFootText(input.footNotes, "notes") : undefined;
     if (footNotes !== undefined) changes.push(footNotes ? `notes at the bottom: "${footNotes.replace(/\n/g, " / ").slice(0, 120)}"` : "notes at the bottom removed");
+    const footTerms = input.footTerms !== undefined && input.footTerms !== footTermsOf(bill, "bill") ? cleanFootText(input.footTerms, "terms") : undefined;
+    if (footTerms !== undefined) changes.push(footTerms ? `terms and conditions: "${footTerms.replace(/\n/g, " / ").slice(0, 120)}"` : "terms and conditions removed");
     if (handNumber) await this.noEwayBillYet(billId, "the bill number");
     if (handNumber) changes.unshift(`bill number ${bill.billNumber} → ${handNumber}`);
     // Nothing is different (also the second of two identical saves): nothing is written, no stock moves
@@ -4859,6 +4864,7 @@ export class SupabaseStore {
         : {}),
       ...(handNumber ? { billNumber: handNumber } : {}),
       ...(footNotes !== undefined ? { footNotes } : {}),
+      ...(footTerms !== undefined ? { footTerms } : {}),
     }, actor);
     if (handNumber) {
       const { error: qErr } = await this.supabase.from("quotations").update({ converted_bill_number: handNumber }).eq("converted_bill_id", billId);

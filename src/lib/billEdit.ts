@@ -225,4 +225,6 @@ export type ChangeBillInput = {
   billNumber?: string;
   /** Notes at the bottom of the bill; left out = they stay. */
   footNotes?: string;
+  /** Terms and Conditions of this bill; left out = they stay. */
+  footTerms?: string;
 };

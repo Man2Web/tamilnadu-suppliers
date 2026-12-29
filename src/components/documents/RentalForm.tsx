@@ -32,7 +32,7 @@ import {
   sentPiecesToTakeOff,
 } from "@/lib/billEdit";
 import { enterMovesToNextField, focusAndSelect } from "@/lib/utils/formKeys";
-import { FOOT_MAX_LETTERS, FOOT_MAX_LINES, footNotesOf } from "@/lib/footNotes";
+import { FOOT_MAX_LETTERS, FOOT_MAX_LINES, footNotesOf, footTermsOf } from "@/lib/footNotes";
 import { loadList } from "@/lib/utils/loadList";
 import { phoneDigits } from "@/lib/utils/phone";
 import { useLatest } from "@/lib/utils/useLatest";
@@ -86,6 +86,8 @@ type FormState = {
   number: string;
   /** Notes at the bottom of the page, one on each line */
   foot: string;
+  /** Terms and Conditions typed here; null = not touched, the usual ones are shown */
+  terms: string | null;
   hall: string;
   eventName: string;
   /** The Date: first day of the rental */
@@ -150,7 +152,7 @@ const linesOf = (doc: Bill | Quotation): SavedLine[] => {
 function newState(companyId: string, kind: "bill" | "quotation"): FormState {
   const today = todayInIndia();
   return {
-    companyId, customerId: "", customerName: "", customerPhone: "", customerAddress: "", customerGstin: "", shipToName: "", shipToAddress: "", sameShip: true, number: "", foot: footNotesOf(null, kind),
+    companyId, customerId: "", customerName: "", customerPhone: "", customerAddress: "", customerGstin: "", shipToName: "", shipToAddress: "", sameShip: true, number: "", foot: "", terms: null,
     hall: "", eventName: "", date: today, deliveryDate: "", deliveryTime: "", docDate: today, gstState: "", gstTouched: false, rows: [blankRow(FIRST_LINE)],
     transport: "", loading: "", labour: "", discount: "", others: [], advance: "", deposit: "", extraDays: "",
   };
@@ -176,7 +178,8 @@ function savedState(doc: Bill | Quotation, isBill: boolean, lines: SavedLine[]):
     shipToAddress: doc.shipToAddress || "",
     sameShip: !doc.shipToName && !doc.shipToAddress,
     number: (isBill ? bill.billNumber : quote.quotationNumber) || "",
-    foot: footNotesOf(doc, isBill ? "bill" : "quotation"),
+    foot: footNotesOf(doc),
+    terms: null,
     hall,
     eventName: doc.eventName || "",
     date,
@@ -557,6 +560,8 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
       gone = true;
     };
   }, [isNew, kind, f.companyId, f.docDate]);
+  /** What is printed as Terms and Conditions until somebody types their own here */
+  const usualTerms = footTermsOf(isNew || companyChanged ? { footTerms: doc?.footTerms, companySnapshot: chosen } : doc, kind);
   const taxType = (isNew || companyChanged ? chosen?.gstType : doc?.taxType) || "NON_GST";
   const isGst = isGstRegistered(taxType);
   const homeState = (isNew || companyChanged ? chosen?.state : (doc?.companySnapshot as { state?: string } | null)?.state) || (isNew ? "" : "Tamil Nadu");
@@ -632,9 +637,9 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
     if (!f.sameShip && !f.shipToName.trim() && !f.shipToAddress.trim()) return fail("Type the Shipped to name or address, or tick Same as Billed to.", "form-ship-name");
     if (!isRealDate(f.date) && (isNew || f.date !== atStart.date)) return fail("Choose the date.", "form-date");
     if (!isRealDate(f.docDate)) return fail(`Choose the ${word} date.`);
-    if (f.foot.trim().length > FOOT_MAX_LETTERS || f.foot.split("\n").filter((l) => l.trim()).length > FOOT_MAX_LINES) {
-      return fail(`The notes at the bottom are too long for the page: ${FOOT_MAX_LINES} lines at most.`, "form-foot");
-    }
+    const tooLong = (t: string) => t.trim().length > FOOT_MAX_LETTERS || t.split("\n").filter((l) => l.trim()).length > FOOT_MAX_LINES;
+    if (tooLong(f.foot)) return fail(`The notes are too long for the page: ${FOOT_MAX_LINES} lines at most.`, "form-foot");
+    if (f.terms !== null && f.terms.trim() !== usualTerms && tooLong(f.terms)) return fail(`The terms and conditions are too long for the page: ${FOOT_MAX_LINES} lines at most.`, "form-terms");
     if (doc && !f.number.trim()) return fail(`Type the ${word} number.`, "form-number");
     if (bill && f.docDate !== atStart.docDate && isRealDate(atStart.docDate)) {
       const year = billYearOf(atStart.docDate);
@@ -722,8 +727,11 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
   };
   const deliveryDate = f.deliveryDate || (isNew || doc?.deliveryDate ? f.date : "");
 
-  /** The notes at the bottom, when they were changed */
-  const footBody = f.foot.trim() !== atStart.foot.trim() ? { footNotes: f.foot.trim() } : {};
+  /** The notes and terms at the bottom, when they were changed */
+  const footBody = {
+    ...(f.foot.trim() !== atStart.foot.trim() ? { footNotes: f.foot.trim() } : {}),
+    ...(f.terms !== null && f.terms.trim() !== usualTerms ? { footTerms: f.terms.trim() } : {}),
+  };
   /** A new one: a number typed over the one shown */
   const handNumber = isNew && f.number.trim() && f.number.trim() !== nextNumber ? { handNumber: f.number.trim() } : {};
 
@@ -1284,17 +1292,22 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
                 <MoneyRow id="form-deposit" label="Deposit, given back later" value={f.deposit} onChange={(v) => set({ deposit: v })} />
               </div>
             )}
-            <div className="max-w-xl">
-              <label htmlFor="form-foot" className="block text-base text-slate-700 mb-1">Notes at the bottom of the {word}</label>
-              <textarea
-                id="form-foot"
-                rows={Math.min(8, Math.max(3, f.foot.split("\n").length + 1))}
-                value={f.foot}
-                onChange={(e) => set({ foot: e.target.value })}
-                placeholder="e.g. Goods must be returned the next morning"
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
-              />
-            </div>
+            {([
+              ["form-foot", "Notes", f.foot, (v: string) => set({ foot: v }), "Printed at the bottom, only if you type something"],
+              ["form-terms", "Terms and conditions", f.terms ?? usualTerms, (v: string) => set({ terms: v }), "Nothing is printed"],
+            ] as const).map(([id, label, value, onType, hint]) => (
+              <div key={id} className="max-w-xl">
+                <label htmlFor={id} className="block text-base text-slate-700 mb-1">{label}</label>
+                <textarea
+                  id={id}
+                  rows={Math.min(8, Math.max(2, value.split("\n").length))}
+                  value={value}
+                  onChange={(e) => onType(e.target.value)}
+                  placeholder={hint}
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+                />
+              </div>
+            ))}
           </div>
         </section>
 

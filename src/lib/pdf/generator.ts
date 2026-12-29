@@ -9,7 +9,7 @@ import autoTable, { type CellHookData, type RowInput } from "jspdf-autotable";
 import type { Bill, Company, DocumentLine, GatePass, Quotation } from "../types";
 import { numberToIndianWords, isGstRegistered, additionsGst, billTaxRatePercent } from "../calculations/financial";
 import { otherChargeLines } from "../extraCharges";
-import { footNotesOf } from "../footNotes";
+import { footBlocks } from "../footNotes";
 import type { Paper } from "./paper";
 import { quoteDateSummary } from "../calculations/quoteDates";
 
@@ -196,9 +196,9 @@ function printLines(d: PrintDoc): { lines: PrintLine[]; fromDocumentLines: boole
   return { lines, fromDocumentLines: true };
 }
 
-/** Notes at the foot of the page: what staff typed, or the usual line (src/lib/footNotes.ts). */
+/** The foot of the page: Notes, Bank Details, Terms and Conditions (src/lib/footNotes.ts). */
 const footerNotes = (d: Bill | Quotation, kind: "bill" | "quotation"): NoteText[] =>
-  footNotesOf(d, kind).split("\n").map(pdfText).filter(Boolean).map((text) => ({ text }));
+  footBlocks(d, kind).flatMap((b) => [{ text: `${b.title} :`, bold: true, title: true }, ...b.lines.map(pdfText).filter(Boolean).map((text) => ({ text }))]);
 
 // ---------------------------------------------------------------------------
 // Totals
@@ -237,19 +237,12 @@ function roundOffRow(total: number, lines: PrintLine[], rows: SummaryRow[]): Sum
 function companyDetails(comp: Partial<Company> | null | undefined) {
   const field = (v: unknown) => String(v ?? "").trim();
   const c = comp || {};
-  const bankNameLine = [field(c.bankName), field(c.bankBranch)].filter(Boolean).join(", ");
   return {
     name: (field(c.name) || field(c.displayName)).toUpperCase(),
     address: field(c.address),
     phone: field(c.phone),
     gstin: field(c.gstin),
     signatoryTitle: field(c.authorizedSignatoryTitle) || "Authorised Signatory",
-    /** Bank lines that have a value; empty when the company has no bank details */
-    bankLines: [
-      field(c.bankAccountNo) ? `A/c. No.    : ${field(c.bankAccountNo)}` : "",
-      bankNameLine ? `Bank Name: ${bankNameLine}` : "",
-      field(c.bankIfsc) ? `IFSC Code  : ${field(c.bankIfsc)}` : "",
-    ].filter(Boolean),
   };
 }
 
@@ -298,6 +291,8 @@ interface NoteText {
   text: string;
   bold?: boolean;
   bullet?: boolean;
+  /** A heading: a little space above it */
+  title?: boolean;
 }
 
 interface PrintSpec {
@@ -323,7 +318,7 @@ interface PrintSpec {
   interState: boolean;
   /** A line under the amount in words (quotation: advance and deposit) */
   wordsExtra?: string;
-  /** Under "Note :" in the foot box */
+  /** The foot box, on the left */
   notes: NoteText[];
 }
 
@@ -446,7 +441,8 @@ interface PageLayout {
   footTop: number;
   /** Line between the notes and the signature; on half paper the notes get more room */
   footSplit: number;
-  noteRows: { text: string; bold?: boolean; x: number }[];
+  noteRows: { text: string; bold?: boolean; x: number; y: number }[];
+  footText: number;
 }
 
 /** Heights of the parts repeated on every page (they are the same on each page). */
@@ -484,22 +480,30 @@ function pageLayout(doc: jsPDF, s: PrintSpec, paper: Paper): PageLayout {
   const partyBottom = metaBottom + 6.4 + rows * 3.6 + 1.2;
 
   // Foot box: notes, terms and bank details on the left
-  doc.setFontSize(7.5);
+  // Half paper: a little smaller and tighter, so a usual bill stays on one page
+  const footText = small ? 7 : 7.5;
+  const footLine = small ? 2.8 : 3.2;
+  doc.setFontSize(footText);
   const footSplit = MARGIN + content * (small ? 0.6 : 0.5);
   const noteWidth = footSplit - MARGIN - 6;
   const noteRows: PageLayout["noteRows"] = [];
+  let noteY = small ? 3.6 : 4;
   for (const n of s.notes) {
     const prefix = n.bullet ? "• " : "";
     const indent = n.bullet ? doc.getTextWidth(prefix) : 0;
     const parts = doc.splitTextToSize(n.text, noteWidth - indent) as string[];
-    parts.forEach((p, i) => noteRows.push({ text: i === 0 ? `${prefix}${p}` : p, bold: n.bold, x: i === 0 ? 0 : indent }));
+    parts.forEach((p, i) => {
+      // A little space above each heading
+      noteY += noteRows.length === 0 ? 0 : n.title ? footLine + (small ? 0.9 : 1.4) : footLine;
+      noteRows.push({ text: i === 0 ? `${prefix}${p}` : p, bold: n.bold, x: (n.title ? 0 : 1) + (i === 0 ? 0 : indent), y: noteY });
+    });
   }
   const maxRows = 30;
   if (noteRows.length > maxRows) {
     noteRows.length = maxRows;
     noteRows[maxRows - 1] = { ...noteRows[maxRows - 1], text: `${noteRows[maxRows - 1].text} …` };
   }
-  const footHeight = Math.max(small ? 24 : 30, 8 + noteRows.length * 3.2 + 3);
+  const footHeight = Math.max(small ? 24 : 30, (noteRows[noteRows.length - 1]?.y || 0) + (small ? 2.2 : 3.4));
   const footTop = height - MARGIN - footHeight;
   return {
     margin: MARGIN,
@@ -523,6 +527,7 @@ function pageLayout(doc: jsPDF, s: PrintSpec, paper: Paper): PageLayout {
     footTop,
     footSplit,
     noteRows,
+    footText,
   };
 }
 
@@ -595,17 +600,15 @@ function drawFrame(doc: jsPDF, s: PrintSpec, L: PageLayout) {
   doc.line(mid, L.metaBottom, mid, L.partyBottom);
   doc.line(left, L.partyBottom, right, L.partyBottom);
 
-  // Foot box: Note on the left, "for company" and the signatory on the right
+  // Foot box: notes, bank details and terms on the left, "for company" and the signatory on the right
   const split = L.footSplit;
   doc.line(left, L.footTop, right, L.footTop);
   doc.line(split, L.footTop, split, L.height - MARGIN);
-  doc.setFontSize(7);
-  doc.text("Note :", left + 2, L.footTop + 4);
-  doc.setFontSize(7.5);
-  L.noteRows.forEach((r, i) => {
+  doc.setFontSize(L.footText);
+  for (const r of L.noteRows) {
     doc.setFont("helvetica", r.bold ? "bold" : "normal");
-    doc.text(r.text, left + 3 + r.x, L.footTop + 8 + i * 3.2);
-  });
+    doc.text(r.text, left + 2 + r.x, L.footTop + r.y);
+  }
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   for (let size = 9; size > 6 && doc.getTextWidth(`for ${s.company.name}`) > right - split - 6; ) doc.setFontSize((size -= 0.5));
@@ -1086,9 +1089,6 @@ export function generateBillPDF(bill: Bill, paper: Paper = "a4"): jsPDF {
     "";
 
   const notes = footerNotes(bill, "bill");
-  if (company.bankLines.length > 0) {
-    notes.push({ text: "Bank Details:", bold: true }, ...company.bankLines.map((text) => ({ text })));
-  }
 
   return drawDocument({
     title: isGst ? "Tax Invoice" : "Bill",

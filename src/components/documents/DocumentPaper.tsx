@@ -1,4 +1,4 @@
-import { footNotesOf } from "@/lib/footNotes";
+import { footBlocks } from "@/lib/footNotes";
 import React from "react";
 import { additionsGst, billTaxRatePercent, formatINR, isGstRegistered } from "@/lib/calculations/financial";
 import { billDatesNow } from "@/lib/billEdit";
@@ -87,7 +87,7 @@ export default function DocumentPaper({ kind, doc }: { kind: "bill" | "quotation
     { label: "Missing items", amount: isBill ? Number(bill.approvedMissingCharges) || 0 : 0 },
   ].filter((r) => Math.abs(r.amount) > 0.004);
   const total = Number(doc.grandTotal) || 0;
-  const foot = footNotesOf(doc, isBill ? "bill" : "quotation");
+  const foot = footBlocks(doc, isBill ? "bill" : "quotation");
   // Old bills can carry a rupee rounding, or a total saved before a rule changed: shown, so the rows add up
   const gap = round2(total - itemsTotal - rows.reduce((s, r) => s + r.amount, 0));
   if (Math.abs(gap) > 0.004) rows.push({ label: Math.abs(gap) < 1 ? "Round off" : "Other changes", amount: gap });
@@ -231,10 +231,14 @@ export default function DocumentPaper({ kind, doc }: { kind: "bill" | "quotation
           </div>
         )}
       </dl>
-      {foot && (
-        <div className="mt-5 pt-3 border-t border-slate-200 text-sm text-slate-700">
-          <p className="text-slate-500">Note</p>
-          <p className="whitespace-pre-line [overflow-wrap:anywhere]">{foot}</p>
+      {foot.length > 0 && (
+        <div className="mt-5 pt-3 border-t border-slate-200 space-y-3 text-sm text-slate-700">
+          {foot.map((b) => (
+            <section key={b.title} aria-label={b.title}>
+              <h3 className="font-semibold text-slate-900">{b.title}</h3>
+              <p className="whitespace-pre-line [overflow-wrap:anywhere]">{b.lines.join("\n")}</p>
+            </section>
+          ))}
         </div>
       )}
     </article>

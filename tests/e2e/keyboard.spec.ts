@@ -179,13 +179,18 @@ for (const kind of ["quotation", "bill"] as const) {
     await addItem(page, "Red Carpet", "5", "100");
     await expect(page.getByText(/labou?r/i)).toHaveCount(0);
     const foot = page.locator("#form-foot");
-    await expect(foot).toHaveValue(kind === "bill" ? "Subject to Vellore Jurisdiction." : /valid for 7 days/);
+    await expect(foot).toHaveValue("");
+    const terms = page.locator("#form-terms");
+    await expect(terms).toHaveValue(kind === "bill" ? /Vellore Jurisdiction/ : /valid for 7 days/);
     await foot.fill("Return the goods next morning\nBroken items are charged");
     await page.getByRole("button", { name: `Save ${kind}` }).click();
     const id = await saved(page, kind);
     const doc = await api(page, `/api/${kind}s/${id}`);
     expect([doc.billNumber || doc.quotationNumber, doc.footNotes]).toEqual([typed, "Return the goods next morning\nBroken items are charged"]);
+    expect(doc.footTerms).toBeNull();
     await expect(page.getByRole("article").getByText("Return the goods next morning")).toBeVisible();
+    const parts = async () => (await page.getByRole("article").getByRole("heading", { level: 3 }).allTextContents()).filter((t) => /^(Notes|Bank Details|Terms and Conditions)$/.test(t));
+    expect((await parts()).filter((t) => t !== "Bank Details")).toEqual(["Notes", "Terms and Conditions"]);
     // The number shown before was only looked at: it is still free
     // (unless a test running at the same time made a record with it)
     const now = (await api(page, `/api/company/next-number?kind=${kind}&companyId=${doc.companyId}&date=${day()}`)).number;
@@ -196,6 +201,17 @@ for (const kind of ["quotation", "bill"] as const) {
     await page.getByRole("button", { name: "Save changes" }).click();
     await saved(page, kind);
     expect((await api(page, `/api/${kind}s/${id}`)).footNotes).toBe("Only this note");
+    // Notes emptied: the heading goes too. Terms typed for this one only
+    await page.goto(`/${kind}s/${id}/edit`);
+    await loaded(page);
+    await foot.fill("");
+    await terms.fill("Pay before the function");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await saved(page, kind);
+    const last = await api(page, `/api/${kind}s/${id}`);
+    expect([last.footNotes, last.footTerms]).toEqual(["", "Pay before the function"]);
+    await expect(page.getByRole("article").getByText("Pay before the function")).toBeVisible();
+    expect((await parts()).filter((t) => t !== "Bank Details")).toEqual(["Terms and Conditions"]);
   });
 }
 

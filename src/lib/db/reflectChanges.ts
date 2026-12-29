@@ -21,8 +21,8 @@ export const REFLECT_FAILED_MESSAGE = "The change could not be put on the old bi
 /**
  * Company details that are only shown or printed. These follow on every old bill, quotation and delivery challan of the
  * company. Left out on purpose: gstin, gstType, pan, state, stateCode, placeOfSupply (tax), the number prefixes
- * and counters (bill numbers never change), termsAndConditions (the terms agreed when the bill was made; a bill
- * also keeps its own copy), notes, isActive and dates.
+ * and counters (bill numbers never change), notes, isActive and dates. The terms follow too, but a bill whose terms
+ * were typed on the bill itself (footTerms) keeps those.
  */
 export const COMPANY_DISPLAY_FIELDS = [
   "name",
@@ -37,6 +37,7 @@ export const COMPANY_DISPLAY_FIELDS = [
   "authorizedSignatoryTitle",
   "logoUrl",
   "sacCode",
+  "termsAndConditions",
 ] as const;
 
 export type CompanyDisplayField = (typeof COMPANY_DISPLAY_FIELDS)[number];
