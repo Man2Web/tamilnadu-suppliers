@@ -1,4 +1,5 @@
 // Change the company a bill is billed by. Throwaway copy tns_items only.
+import { randomUUID } from "crypto";
 import store from "@/lib/db/store";
 import { checkGstin } from "@/lib/utils/gstin";
 // A made-up Karnataka GSTIN with a correct check digit
@@ -65,6 +66,20 @@ const db = (store as any).supabase;
     // Same company sent: nothing changes
     await store.changeBillItems(id, { lines, companyId: gstCo.id }, actor);
     check("same company: number kept", (await store.getBill(id))!.billNumber === t1.billNumber);
+
+    // An e-way bill at the government carries the company and the number: refused with the way out, and possible after it is deleted here
+    const ewb = randomUUID();
+    const { error: ewErr } = await db.from("eway_bills").insert({ id: ewb, eway_bill_number: "9" + String(Date.now()).slice(-11), bill_id: id, bill_number: t1.billNumber, eway_date: today });
+    check("test e-way bill saved", !ewErr, JSON.stringify(ewErr));
+    const wayOut = /E-way bill \d+ was made .* cancel it on the government e-way bill website\. Then delete it here in Bills > E-way bills/;
+    const other = t1.companyId === plain.id ? gstCo.id : plain.id;
+    const r1 = await err(() => store.changeBillItems(id, { lines, companyId: other }, actor));
+    const r2 = await err(() => store.changeBillItems(id, { lines, billNumber: "HAND-1" }, actor));
+    check("e-way bill: company and number refused, with what to do", wayOut.test(r1) && wayOut.test(r2), `${r1} | ${r2}`);
+    await db.from("eway_bills").delete().eq("id", ewb);
+    const h1 = await store.changeBillItems(id, { lines, billNumber: "HAND-1" }, actor);
+    check("e-way bill deleted: the number can be changed", h1.billNumber === "HAND-1", h1.billNumber);
+    await store.changeBillItems(id, { lines, billNumber: t1.billNumber }, actor);
 
     // Finished bill: staff refused, owner allowed, stays finished when still fully paid (non-GST -> lower total -> extra to give back)
     const { data: h } = await db.from("audit_logs").select("details").eq("entity_id", id).eq("action", "BILL_ITEMS_CHANGED");

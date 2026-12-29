@@ -80,6 +80,7 @@ export const POST = withRequestKey(async function POST(req: Request, { params }:
           customerGstin: str(p.customerGstin),
           shipToName: str(p.shipToName),
           shipToAddress: str(p.shipToAddress),
+          ...(typeof p.customerId === "string" && p.customerId ? { customerId: p.customerId } : {}),
         }
       : undefined;
     const e = body?.event && typeof body.event === "object" ? body.event : null;
@@ -89,7 +90,7 @@ export const POST = withRequestKey(async function POST(req: Request, { params }:
       : undefined;
     const bill = await store.changeBillItems(
       id,
-      { lines, fullList: body?.fullList === true, dates, putSentBack: body?.putSentBack === true, charges, companyId, supplyState, parties, event, allowFinished },
+      { lines, fullList: body?.fullList === true, dates, billNumber: typeof body?.billNumber === "string" ? body.billNumber : undefined, putSentBack: body?.putSentBack === true, charges, companyId, supplyState, parties, event, allowFinished },
       actor
     );
     return NextResponse.json({ success: true, bill });

@@ -4,7 +4,7 @@ import { friendlyApiError } from "@/lib/db/friendlyError";
 import { GATE_PASS_PRINT_PERMISSIONS, gatePassPdfResponse } from "@/lib/pdf/gatePassResponse";
 import { documentDenied, documentErrorResponse } from "@/lib/pdf/pdfResponse";
 
-/** Gate pass(es) of a bill for staff: items and quantities only, no rates. One page per trip, oldest first. */
+/** Delivery challan(es) of a bill for staff: items and quantities only, no rates. One page per trip, oldest first. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await checkAnyPermissionGuardAsync(req, GATE_PASS_PRINT_PERMISSIONS);
   if (denied) return documentDenied(req, denied);
@@ -16,7 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       .filter((g) => (g.items || []).length > 0)
       .sort((a, b) => String(a.dispatchDate || a.createdAt).localeCompare(String(b.dispatchDate || b.createdAt)));
     if (gatePasses.length === 0) {
-      return documentErrorResponse(req, 404, "Goods for this bill have not been sent yet, so there is no gate pass.");
+      return documentErrorResponse(req, 404, "Goods for this bill have not been sent yet, so there is no delivery challan.");
     }
     return await gatePassPdfResponse(req, gatePasses, bill);
   } catch (err) {

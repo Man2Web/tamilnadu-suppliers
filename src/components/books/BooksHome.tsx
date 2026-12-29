@@ -6,6 +6,7 @@ import { ArrowRight, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { BooksDashboard, FinancialYearChoice } from "@/lib/books/dashboard";
 import { notInAnyAccountWords } from "@/lib/books/banking";
+import { useCompany } from "@/components/company/CompanyContext";
 
 // ============================================================================
 // Owner's Home (Zoho Books style). Billing staff see the simple step tiles
@@ -196,6 +197,7 @@ export default function BooksHome() {
 }
 
 function DashboardBody({ data }: { data: BooksDashboard }) {
+  const shared = useCompany().companies.length > 1 ? " · all companies" : "";
   const { receivables, thisMonth, depositsHeld, months, yearTotals, payables, spending } = data;
   const maxSpend = Math.max(1, ...spending.map((x) => x.amount));
   const ageTotal = receivables.buckets.reduce((s, b) => s + b.amount, 0);
@@ -244,7 +246,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
         <Card className="pb-5">
           <CardHead
             title="Money we owe vendors"
-            meta={payables.vendorCount === 0 ? "Nothing to pay" : `To ${payables.vendorCount} ${payables.vendorCount === 1 ? "vendor" : "vendors"}`}
+            meta={payables.vendorCount === 0 ? "Nothing to pay" : `To ${payables.vendorCount} ${payables.vendorCount === 1 ? "vendor" : "vendors"}${shared}`}
             href="/purchases/payments"
             linkLabel="Open"
           />
@@ -264,7 +266,7 @@ function DashboardBody({ data }: { data: BooksDashboard }) {
         </Card>
 
         <Card className="pb-5">
-          <CardHead title="Cash and bank" meta="Money in hand and in the bank today" href="/banking" linkLabel="Open" />
+          <CardHead title="Cash and bank" meta={`Money in hand and in the bank today${shared}`} href="/banking" linkLabel="Open" />
           <div className="px-5 mt-4">
             <p className={`text-3xl font-semibold tabular-nums ${data.cashAndBank.total < 0 ? "text-rose-700" : "text-slate-900"}`}>
               {rupees(data.cashAndBank.total)}

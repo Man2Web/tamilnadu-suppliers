@@ -1,9 +1,10 @@
 "use client";
 
 import React, { use, useCallback, useEffect, useRef, useState } from "react";
+import { OtherCompany, useOtherCompany } from "@/components/company/OtherCompany";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Pencil, Printer, Share2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import NumberInput from "@/components/ui/NumberInput";
 import { say } from "@/components/ui/Notice";
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
@@ -29,6 +30,7 @@ export default function QuotationPage({ params }: { params: Promise<{ id: string
   const router = useRouter();
   const { fetchWithAuth, isSuperAdmin, hasPermission } = useAuth();
   const [quotation, setQuotation] = useState<Quotation | null>(null);
+  const otherCompany = useOtherCompany(quotation);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,6 +82,8 @@ export default function QuotationPage({ params }: { params: Promise<{ id: string
       </p>
     );
   }
+
+  if (otherCompany) return <OtherCompany company={otherCompany} word="quotation" />;
 
   const billMade = quotation.status === "CONVERTED" || Boolean(quotation.convertedBillId);
   const cancelled = quotation.status === "CANCELLED";
@@ -140,6 +144,21 @@ export default function QuotationPage({ params }: { params: Promise<{ id: string
         text: quotation.sentAt ? `Sent on ${formatDate(quotation.sentAt)}. When the customer agrees, press Customer OK'd.` : "Send it on WhatsApp or print it. When the customer agrees, press Customer OK'd.",
       };
 
+  const deleteQuotation = async () => {
+    if (!window.confirm(`Delete quotation ${quotation.quotationNumber} of ${quotation.customerName}? It moves to the cancelled quotations.`)) return;
+    setBusy(true);
+    try {
+      const res = await fetchWithAuth(`/api/quotations/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "CANCELLED" }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not delete the quotation. Please try again.");
+      say(`Quotation ${quotation.quotationNumber} deleted.`);
+      router.push("/quotations");
+    } catch (e) {
+      say((e as Error).message, "problem");
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="max-w-[1600px] mx-auto space-y-4 pb-16">
       <header>
@@ -174,6 +193,11 @@ export default function QuotationPage({ params }: { params: Promise<{ id: string
             <Link href={`/quotations/${id}/edit`} className={toolBtn}>
               <Pencil className="w-4 h-4" aria-hidden="true" /> Edit quotation
             </Link>
+          )}
+          {canEdit && (
+            <button type="button" disabled={busy} onClick={deleteQuotation} className={`${toolBtn} order-last !text-rose-700`}>
+              <Trash2 className="w-4 h-4" aria-hidden="true" /> Delete
+            </button>
           )}
           <button type="button" onClick={() => setShowWhatsApp(true)} className={toolBtn}>
             <Share2 className="w-4 h-4 text-emerald-600" aria-hidden="true" /> Send on WhatsApp

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import { recordCompanyId, mainCompany } from "@/lib/books/companies";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { findCustomerByPhone, phoneDigits } from "@/lib/utils/phone";
@@ -57,9 +58,11 @@ export const PUT = withRequestKey(async function PUT(
     if ("error" in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
     const fields = checked.fields;
 
-    // One phone, one customer: changing the phone to one saved for someone else is refused (an empty phone is fine)
+    // One phone, one customer in a company: changing the phone to one saved for someone else is refused (an empty phone is fine)
     if (typeof fields.mobile === "string" && phoneDigits(fields.mobile) && phoneDigits(fields.mobile) !== phoneDigits(saved.mobile)) {
-      const owner = findCustomerByPhone(await store.getCustomers(), fields.mobile, id);
+      const mainId = mainCompany(await store.getCompanies())?.id;
+      const sameCompany = (await store.getCustomers()).filter((c) => recordCompanyId(c.companyId, mainId) === recordCompanyId(saved.companyId, mainId));
+      const owner = findCustomerByPhone(sameCompany, fields.mobile, id);
       if (owner) {
         return NextResponse.json({ error: `This phone number is already saved for ${owner.name}.` }, { status: 400 });
       }

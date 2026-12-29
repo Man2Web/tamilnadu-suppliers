@@ -227,7 +227,7 @@ const OLD_PERMISSION_LABELS: Record<string, string> = {
   "quotations:convert": "Make bills from quotations",
   "quotations:share": "Share quotations",
   "bills:finalize": "Close Rental Bills",
-  "dispatch:manage": "Send goods (gate pass)",
+  "dispatch:manage": "Send goods (delivery challan)",
   "returns:record": "Process Returns",
   "stock:adjust": "Change stock",
   "reports:view": "View reports",

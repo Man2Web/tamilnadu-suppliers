@@ -11,7 +11,8 @@ import { requireOwnerOrAdmin } from "@/lib/books/guard";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { todayInIndia } from "@/lib/books/dashboard";
 import { buildBalanceSheet, isDateKey } from "@/lib/books/reports";
-import { companyLabel, pickReportCompany } from "@/lib/books/companies";
+import { companyLabel } from "@/lib/books/companies";
+import { reportCompany } from "@/lib/company/current";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
     if (asked && !isDateKey(asked)) return NextResponse.json({ error: "Choose a date." }, { status: 400 });
     if (asked && asked > today) return NextResponse.json({ error: "Choose today or an earlier date." }, { status: 400 });
     const asOn = asked || today;
-    const picked = pickReportCompany(await store.getCompanies(), req.nextUrl.searchParams.get("companyId"));
+    const picked = await reportCompany(req);
     if (picked.error) return NextResponse.json({ error: picked.error }, { status: 400 });
     const [bills, customer, expenses, payables, banking] = await Promise.all([
       store.getBills(),

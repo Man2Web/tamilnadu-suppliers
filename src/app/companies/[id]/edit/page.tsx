@@ -441,7 +441,7 @@ export default function EditCompanyPage({
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Gate pass numbers start with</label>
+                <label className="block text-slate-700 font-semibold mb-1">Delivery challan numbers start with</label>
                 <input
                   type="text"
                   value={company.gatePassPrefix || "TNGP-"}

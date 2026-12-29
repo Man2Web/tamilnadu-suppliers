@@ -19,7 +19,7 @@ const CONSTRAINT_MESSAGES: Array<[RegExp, string]> = [
   [/payments_amount_check|amount.*check/, "Payment amount must be greater than 0."],
   [/bill_number_key|bills_bill_number/, "A bill with this number already exists."],
   [/quotation_number_key|quotations_quotation_number/, "A quotation with this number already exists."],
-  [/gate_pass_number_key/, "A gate pass with this number already exists."],
+  [/gate_pass_number_key/, "A delivery challan with this number already exists."],
   [/payment_number_key/, "A payment with this receipt number already exists."],
   [/users_email_key|users_username/, "An account with this email or username already exists."],
   [/companies_.*(prefix|name)/, "A company with this name or prefix already exists."],

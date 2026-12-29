@@ -107,6 +107,7 @@ import { categoryOrDefault, cleanText, MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_ME
 import { checkGstin, GST_STATE_CODES } from "@/lib/utils/gstin";
 import { sacCodeProblem } from "@/lib/books/sacCode";
 import { phoneDigits, findCustomerByPhone } from "@/lib/utils/phone";
+import { mainCompany } from "@/lib/books/companies";
 import {
   REFLECT_FAILED_MESSAGE,
   COMPANY_DISPLAY_FIELDS,
@@ -152,7 +153,7 @@ export function renameItemOnLines(lines: unknown, productId: string, newName: st
   return changed ? out : null;
 }
 
-/** Count for messages: 1 bill, 2 bills, 2 gate passes. */
+/** Count for messages: 1 bill, 2 bills, 2 delivery challans. */
 function countOf(n: number, word: string, plural = `${word}s`): string {
   return `${n} ${n === 1 ? word : plural}`;
 }
@@ -328,7 +329,7 @@ export class SupabaseStore {
   }
 
   /**
-   * A new company needs its own invoice, quotation and gate pass prefixes: blank prefixes, a prefix used twice,
+   * A new company needs its own invoice, quotation and delivery challan prefixes: blank prefixes, a prefix used twice,
    * or a prefix another company already uses would give two companies the same bill numbers.
    */
   private async checkNewCompanyPrefixes(
@@ -346,10 +347,10 @@ export class SupabaseStore {
     };
     const values = Object.values(prefixes);
     if (values.some((p) => !p)) {
-      throw new Error("Please fill in all three number prefixes (invoice, quotation and gate pass).");
+      throw new Error("Please fill in all three number prefixes (invoice, quotation and delivery challan).");
     }
     if (new Set(values.map((p) => p.toUpperCase())).size < values.length) {
-      throw new Error("The invoice, quotation and gate pass prefixes must all be different.");
+      throw new Error("The invoice, quotation and delivery challan prefixes must all be different.");
     }
 
     const { data: rows, error } = await this.supabase
@@ -399,7 +400,7 @@ export class SupabaseStore {
 
   /**
    * Changes a company. A changed name, address, phone, email, bank details, signatory, logo or SAC code also
-   * goes on every old bill, quotation and gate pass of the company (same transaction: all or nothing). The
+   * goes on every old bill, quotation and delivery challan of the company (same transaction: all or nothing). The
    * GSTIN, GST type and state on old bills stay as they were, and bill numbers never change (a new prefix is
    * only for new bills).
    */
@@ -432,7 +433,7 @@ export class SupabaseStore {
       const what = [...new Set(fields.map((f) => words[f] || f))].join(", ");
       const where =
         changed.gatePasses > 0
-          ? `${countOf(changed.bills, "bill")}, ${countOf(changed.quotations, "quotation")} and ${countOf(changed.gatePasses, "gate pass", "gate passes")}`
+          ? `${countOf(changed.bills, "bill")}, ${countOf(changed.quotations, "quotation")} and ${countOf(changed.gatePasses, "delivery challan", "delivery challans")}`
           : `${countOf(changed.bills, "bill")} and ${countOf(changed.quotations, "quotation")}`;
       const label = `Company details changed (${what}); updated on ${where} (GSTIN on old bills kept)`;
       const pick = (c: Company) => Object.fromEntries(fields.map((f) => [f, (c as any)[f] ?? null]));
@@ -458,7 +459,7 @@ export class SupabaseStore {
 
   /**
    * Puts a company's shown / printed details (name, address, phone, email, bank details, signatory, logo, SAC
-   * code) on the company copy of every bill, quotation and gate pass of the company, whatever their status.
+   * code) on the company copy of every bill, quotation and delivery challan of the company, whatever their status.
    * GSTIN, GST type, state, state code, place of supply, PAN, the number prefixes and the terms stay as they
    * were on each document. Call it inside the company change's transaction.
    */
@@ -470,7 +471,7 @@ export class SupabaseStore {
     };
     const bills = await this.patchJsonRows("bills", "company_snapshot", full, filter);
     const quotations = await this.patchJsonRows("quotations", "company_snapshot", full, filter);
-    // A gate pass keeps a short copy (name, phone, address): only those details change
+    // A delivery challan keeps a short copy (name, phone, address): only those details change
     const gatePasses = await this.patchJsonRows(
       "gate_passes",
       "company_snapshot",
@@ -525,10 +526,10 @@ export class SupabaseStore {
       throw new Error("Forbidden: Only Super Administrator can delete issuing companies.");
     }
 
-    // The database removes a company's bills, quotations, payments, gate passes and returns together with it
+    // The database removes a company's bills, quotations, payments, delivery challans and returns together with it
     // (ON DELETE CASCADE), so a company that has any of them must never be deleted.
     if (await this.companyHasRecords(id)) {
-      throw new Error("This company has bills, quotations or payments, so it cannot be deleted. Switch it off instead.");
+      throw new Error("This company has customers, bills or payments, so it cannot be deleted. Switch it off instead.");
     }
 
     const { error } = await this.supabase.from("companies").delete().eq("id", id);
@@ -536,9 +537,9 @@ export class SupabaseStore {
     return { success: true, message: "Company deleted successfully." };
   }
 
-  /** True when any bill, quotation, payment, gate pass or return belongs to the company. */
+  /** True when any bill, quotation, payment, delivery challan or return belongs to the company. */
   private async companyHasRecords(companyId: string): Promise<boolean> {
-    for (const table of ["bills", "quotations", "payments", "gate_passes", "returns", "expenses", "purchases"]) {
+    for (const table of ["bills", "quotations", "customers", "payments", "gate_passes", "returns", "expenses", "purchases"]) {
       const { data, error } = await this.supabase.from(table).select("id").eq("company_id", companyId).limit(1);
       if (error) throw new Error(friendlyDbError("checking the company's records", error));
       if (Array.isArray(data) && data.length > 0) return true;
@@ -1054,7 +1055,7 @@ export class SupabaseStore {
       const checked = await tx.checkProductDetails(details, live);
       const saved = await tx.updateProduct(live.id, checked);
 
-      // A new name or size goes on every quotation, bill and gate pass of this item too (same transaction: all or
+      // A new name or size goes on every quotation, bill and delivery challan of this item too (same transaction: all or
       // nothing). A size goes only on lines that still show the old size; rates and quantities never change.
       const renamed = checked.name !== undefined && saved.name !== live.name;
       const resized = checked.sizeSpec !== undefined && String(saved.sizeSpec ?? "") !== String(live.sizeSpec ?? "");
@@ -1077,7 +1078,7 @@ export class SupabaseStore {
         const changed = { quotations: quotationIds.size, bills: billIds.size, gatePasses: gatePassIds.size };
         const where =
           changed.gatePasses > 0
-            ? `${countOf(changed.quotations, "quotation")}, ${countOf(changed.bills, "bill")} and ${countOf(changed.gatePasses, "gate pass", "gate passes")}`
+            ? `${countOf(changed.quotations, "quotation")}, ${countOf(changed.bills, "bill")} and ${countOf(changed.gatePasses, "delivery challan", "delivery challans")}`
             : `${countOf(changed.quotations, "quotation")} and ${countOf(changed.bills, "bill")}`;
         const sizeText = (s: unknown) => String(s ?? "").trim() || "no size";
         const sizeNote = `${renamed ? "size" : "Size"} changed: ${sizeText(live.sizeSpec)} → ${sizeText(saved.sizeSpec)}`;
@@ -1108,11 +1109,11 @@ export class SupabaseStore {
 
   /**
    * After an item is renamed in Products: puts the new name on every line of that item on quotations, bills
-   * (their lines and damage / missing entries), gate passes and returns, whatever their status, and on the
+   * (their lines and damage / missing entries), delivery challans and returns, whatever their status, and on the
    * item's special customer rates, stock history rows and purchase lines that still show the old name (a
    * name typed differently on a purchase is kept). Note lines, other items, sizes, rates and quantities are
    * never touched. Call it inside the rename's transaction so either everything changes or nothing does.
-   * Returns how many quotations, bills and gate passes changed.
+   * Returns how many quotations, bills and delivery challans changed.
    */
   async putNewItemNameOnRecords(
     productId: string,
@@ -1124,7 +1125,7 @@ export class SupabaseStore {
     const billIds = into?.billIds ?? new Set<string>();
     const gatePassIds = into?.gatePassIds ?? new Set<string>();
 
-    // 1. Item rows of quotations, bills, gate passes and returns (one row per item line)
+    // 1. Item rows of quotations, bills, delivery challans and returns (one row per item line)
     const itemTables: { table: string; parent: string; ids?: Set<string> }[] = [
       { table: "quotation_items", parent: "quotation_id", ids: quotationIds },
       { table: "bill_items", parent: "bill_id", ids: billIds },
@@ -1211,7 +1212,7 @@ export class SupabaseStore {
 
   /**
    * After an item's size is changed in Products: puts the new size on the lines of that item on quotations,
-   * bills and gate passes (any status) that still show the old size. A size typed differently on a line, note
+   * bills and delivery challans (any status) that still show the old size. A size typed differently on a line, note
    * lines, other items, rates, quantities and amounts are never touched. Call it inside the change's
    * transaction. Adds the changed documents' ids to `into` and returns how many changed.
    */
@@ -1226,7 +1227,7 @@ export class SupabaseStore {
     const gatePassIds = into?.gatePassIds ?? new Set<string>();
     const size = String(newSize ?? "").trim() || null;
 
-    // 1. Item rows of quotations, bills and gate passes (returns keep no size)
+    // 1. Item rows of quotations, bills and delivery challans (returns keep no size)
     const itemTables: { table: string; parent: string; ids: Set<string> }[] = [
       { table: "quotation_items", parent: "quotation_id", ids: quotationIds },
       { table: "bill_items", parent: "bill_id", ids: billIds },
@@ -1341,19 +1342,35 @@ export class SupabaseStore {
     return data ? mapCustomerFromRow(data) : undefined;
   }
 
+  /** The company of records saved without one: the first switched-on company, oldest first. */
+  private async mainCompanyId(): Promise<string | null> {
+    return mainCompany(await this.getCompanies())?.id || null;
+  }
+
+  /** The customers of one company, to find a phone or a name in. */
+  private async customersOfCompany(companyId: string | null | undefined): Promise<Array<{ id: string; name: string; mobile: string; created_at?: string | null }>> {
+    const { data, error } = await this.supabase.from("customers").select("id, name, mobile, company_id, created_at");
+    if (error) throw new Error(friendlyDbError("finding the customer", error));
+    const rows = (data || []) as Array<{ id: string; name: string; mobile: string; company_id?: string | null; created_at?: string | null }>;
+    if (!companyId) return rows;
+    // A customer saved without a company belongs to the main one
+    const mainId = rows.some((r) => !r.company_id) ? await this.mainCompanyId() : null;
+    return rows.filter((r) => (r.company_id || mainId) === companyId);
+  }
+
   async createCustomer(data: any): Promise<Customer> {
     if (this.executorOverride) return this.executeCreateCustomer(data);
     return this.withTransaction((txStore) => txStore.executeCreateCustomer(data));
   }
 
   async executeCreateCustomer(data: any): Promise<Customer> {
-    // One phone, one customer: a phone already saved for someone else is refused (same name with another phone is fine)
+    const companyId = data.companyId || (await this.mainCompanyId());
+    // One phone, one customer in a company: a phone already saved for someone else is refused (same name with another
+    // phone is fine, and so is the same phone in another company)
     const mobileToSave = data.mobile || data.phone || "";
     if (phoneDigits(mobileToSave)) {
       await this.lockName("customers:phone"); // two people adding the same customer at the same moment
-      const { data: saved, error: findErr } = await this.supabase.from("customers").select("id, name, mobile, created_at");
-      if (findErr) throw new Error(friendlyDbError("checking the phone number", findErr));
-      const owner = findCustomerByPhone((saved || []) as Array<{ id: string; name: string; mobile: string }>, mobileToSave);
+      const owner = findCustomerByPhone(await this.customersOfCompany(companyId), mobileToSave);
       if (owner) throw new Error(`This phone number is already saved for ${owner.name}.`);
     }
 
@@ -1361,6 +1378,7 @@ export class SupabaseStore {
     const newCustomer: Customer = {
       ...data,
       id,
+      companyId,
       mobile: data.mobile || data.phone || "",
       billingAddress: data.billingAddress || data.address || "",
       state: data.state || "Tamil Nadu",
@@ -1383,7 +1401,7 @@ export class SupabaseStore {
 
   /**
    * Changes a customer. A changed name, phone or address also goes on the customer's old bills and quotations
-   * (and the name on their payments, gate passes and special rates), but only where the copy there still shows
+   * (and the name on their payments, delivery challans and special rates), but only where the copy there still shows
    * the old value: a bill whose "Billed to" was changed on purpose keeps its own. The GST no. on old bills never
    * changes, "Shipped to" is never touched, and a phone or address that is cleared is not wiped off old bills.
    * Same transaction as the change: all or nothing.
@@ -1431,7 +1449,7 @@ export class SupabaseStore {
         countOf(changed.bills, "bill"),
         countOf(changed.quotations, "quotation"),
         changed.payments > 0 ? countOf(changed.payments, "payment") : "",
-        changed.gatePasses > 0 ? countOf(changed.gatePasses, "gate pass", "gate passes") : "",
+        changed.gatePasses > 0 ? countOf(changed.gatePasses, "delivery challan", "delivery challans") : "",
         changed.rates > 0 ? countOf(changed.rates, "special rate") : "",
       ]);
       const label = `Customer details changed (${what}); updated on ${where} (GST no. on old bills kept)`;
@@ -1477,7 +1495,7 @@ export class SupabaseStore {
 
   /**
    * After a customer's name, phone or address changed: puts the new value on the customer's bills and quotations
-   * (any status) where the copy still shows the old value, and the new name on their payments, gate passes and
+   * (any status) where the copy still shows the old value, and the new name on their payments, delivery challans and
    * special rates where it still shows the old name. GST no., "Shipped to", delivery addresses, money and
    * numbers are never touched. Call it inside the customer change's transaction.
    */
@@ -1543,36 +1561,38 @@ export class SupabaseStore {
     const digits = phoneDigits(phone);
 
     // 1. The customer picked on the screen, while the phone typed is still theirs (or one of them has no phone)
+    let picked: Customer | undefined;
     if (data.customerId) {
-      const { data: picked, error: pickErr } = await this.supabase
-        .from("customers")
-        .select("id, mobile")
-        .eq("id", data.customerId)
-        .maybeSingle();
-      if (pickErr) throw new Error(friendlyDbError("finding the customer", pickErr));
+      picked = await this.getCustomer(data.customerId);
       const pickedDigits = phoneDigits(picked?.mobile);
-      if (picked?.id && (!digits || !pickedDigits || pickedDigits === digits)) return picked.id;
+      const theirs = picked && (!digits || !pickedDigits || pickedDigits === digits);
+      if (picked && theirs) {
+        const same = !data.companyId || (picked.companyId || (await this.mainCompanyId())) === data.companyId;
+        if (same) return picked.id;
+      } else picked = undefined;
     }
 
-    // 2. The customer already saved with this phone number
-    if (digits) {
-      const { data: saved, error: findErr } = await this.supabase
-        .from("customers")
-        .select("id, mobile, created_at");
-      if (findErr) throw new Error(friendlyDbError("finding the customer", findErr));
-      const owner = findCustomerByPhone(saved || [], phone);
+    // 2. The customer this company already has with this phone number (or, without a phone, the one with the same name)
+    if (digits || picked) {
+      const own = await this.customersOfCompany(data.companyId);
+      const owner = digits
+        ? findCustomerByPhone(own, phone)
+        : own.find((c) => !phoneDigits(c.mobile) && c.name.trim().toLowerCase() === (name || picked!.name).trim().toLowerCase());
       if (owner) return owner.id;
     }
 
     // 3. A new customer
     const newCustId = crypto.randomUUID();
+    // A customer of another company is written down again for this one, with the same details
     const newCustRow = mapCustomerToRow({
       id: newCustId,
-      name: name || "Direct Customer",
-      mobile: phone,
-      billingAddress: data.customerAddress || "Tamil Nadu",
-      gstin: data.customerGstin || null,
-      state: "Tamil Nadu",
+      companyId: data.companyId || (await this.mainCompanyId()),
+      name: name || picked?.name || "Direct Customer",
+      mobile: phone || picked?.mobile || "",
+      billingAddress: data.customerAddress || picked?.billingAddress || "Tamil Nadu",
+      gstin: data.customerGstin || picked?.gstin || null,
+      state: picked?.state || "Tamil Nadu",
+      ...(picked ? { contactPerson: picked.contactPerson, whatsapp: picked.whatsapp, email: picked.email, postalCode: picked.postalCode } : {}),
       isActive: true,
       branches: [],
       createdAt: new Date().toISOString(),
@@ -1785,6 +1805,8 @@ export class SupabaseStore {
       customerPhone: data.customerPhone,
       customerAddress: data.customerAddress || "",
       customerGstin: data.customerGstin || null,
+      shipToName: String(data.shipToName || "").trim().slice(0, 120) || null,
+      shipToAddress: String(data.shipToAddress || "").trim().slice(0, 500) || null,
       quotationDate: data.quotationDate || indiaToday(),
       supplyDate: data.supplyDate || rentalStartDate,
       placeOfSupply: data.placeOfSupply || company.placeOfSupply,
@@ -1834,7 +1856,7 @@ export class SupabaseStore {
         unitPrice: it.unitPrice,
         amount: it.amount,
         notes: it.notes,
-        // Hall / room typed for this item (kept with the line so it reaches the bill, PDF and gate pass)
+        // Hall / room typed for this item (kept with the line so it reaches the bill, PDF and delivery challan)
         deliveryLocation: (inputLines[lineIdx] as any)?.deliveryLocation || null,
       })),
       items: flatItems,
@@ -2012,11 +2034,16 @@ export class SupabaseStore {
       updates.customerId === undefined &&
       phoneDigits(updates.customerPhone) !== phoneDigits(existing.customerPhone)
     ) {
-      const { data: saved, error: findErr } = await this.supabase.from("customers").select("id, mobile, created_at");
-      if (findErr) throw new Error(friendlyDbError("finding the customer", findErr));
-      const owner = findCustomerByPhone(saved || [], updates.customerPhone);
+      const owner = findCustomerByPhone(await this.customersOfCompany(existing.companyId), updates.customerPhone);
       if (owner) updates = { ...updates, customerId: owner.id };
     }
+
+    if (updates.quotationNumber !== undefined) {
+      const same = String(updates.quotationNumber).trim() === existing.quotationNumber;
+      updates = { ...updates, quotationNumber: same ? existing.quotationNumber : await this.numberTypedByHand("quotations", id, String(updates.quotationNumber)) };
+    }
+    if (updates.shipToName !== undefined) updates = { ...updates, shipToName: String(updates.shipToName || "").trim().slice(0, 120) || null };
+    if (updates.shipToAddress !== undefined) updates = { ...updates, shipToAddress: String(updates.shipToAddress || "").trim().slice(0, 500) || null };
 
     const lines = updates.documentLines || updates.items;
     if (Array.isArray(lines)) {
@@ -2326,17 +2353,17 @@ export class SupabaseStore {
 
     const billIds = billRows.map((r: any) => r.id).filter(Boolean);
 
-    // Batched query 1: Fetch gate passes for all loaded bills
+    // Batched query 1: Fetch delivery challans for all loaded bills
     const { data: allGps, error: gpErr } = await this.supabase
       .from("gate_passes")
       .select("id, bill_id, status")
       .in("bill_id", billIds);
-    if (gpErr) throw new Error(friendlyDbError("fetching gate passes for bills", gpErr));
+    if (gpErr) throw new Error(friendlyDbError("fetching delivery challans for bills", gpErr));
 
     const gps = allGps || [];
     const gpIds = gps.map((gp: any) => gp.id).filter(Boolean);
 
-    // Map billId -> list of gate passes
+    // Map billId -> list of delivery challans
     const billGpsMap = new Map<string, any[]>();
     for (const gp of gps) {
       if (gp.bill_id) {
@@ -2346,14 +2373,14 @@ export class SupabaseStore {
       }
     }
 
-    // Batched query 2: Fetch gate pass items for all loaded gate passes
+    // Batched query 2: Fetch delivery challan items for all loaded delivery challans
     const gpItemsByGpId = new Map<string, any[]>();
     if (gpIds.length > 0) {
       const { data: allGpi, error: gpiErr } = await this.supabase
         .from("gate_pass_items")
         .select("id, gate_pass_id, product_id, quantity_dispatched, quantity_returned, quantity_damaged, quantity_missing")
         .in("gate_pass_id", gpIds);
-      if (gpiErr) throw new Error(friendlyDbError("fetching gate pass items for bills", gpiErr));
+      if (gpiErr) throw new Error(friendlyDbError("fetching delivery challan items for bills", gpiErr));
 
       for (const gpi of allGpi || []) {
         if (gpi.gate_pass_id) {
@@ -2398,7 +2425,7 @@ export class SupabaseStore {
       bill.piecesLeftToSend = orderedOf.size ? Array.from(orderedOf).reduce((n, [p, qty]) => n + Math.max(0, qty - (sentOf.get(p) || 0)), 0) : undefined;
 
       if (hasGps) {
-        // Goods went out on gate passes, so those hold the real return counts
+        // Goods went out on delivery challans, so those hold the real return counts
         bill.totalReturnedGood = returnedFromGps;
         bill.totalDamaged = damagedFromGps;
         bill.totalMissing = missingFromGps;
@@ -2467,7 +2494,7 @@ export class SupabaseStore {
     if (error) throw new Error(friendlyDbError("fetching bill", error));
     if (!data) return undefined;
 
-    // Fetch bill items, branches, payments, and gate passes.
+    // Fetch bill items, branches, payments, and delivery challans.
     // In transaction mode (single PoolClient), execute sequentially to avoid socket pipeline warnings;
     // in Supabase mode, execute in parallel to minimize network latency.
     let items: any[] = [];
@@ -2503,7 +2530,7 @@ export class SupabaseStore {
     let totalReturnedFromGps = 0;
     let totalDamagedFromGps = 0;
     let totalMissingFromGps = 0;
-    // Returned / damaged / missing pieces per item, as recorded on the gate passes
+    // Returned / damaged / missing pieces per item, as recorded on the delivery challans
     const recordedByProduct = new Map<string, ReturnCounts>();
     if (gpIds.length > 0) {
       const { data: allGpi } = await this.supabase
@@ -2577,7 +2604,7 @@ export class SupabaseStore {
     const notYetSent = !isDispatched && ["", "ACTIVE", "ISSUED", "DRAFT"].includes(String(bill.status || "").toUpperCase());
 
     if (isDispatched) {
-      // The gate passes hold the real return counts and the damage/missing records hold the charge decisions.
+      // The delivery challans hold the real return counts and the damage/missing records hold the charge decisions.
       // Older copies saved inside the bill lines (for example by an autosave before a return) are replaced,
       // so the bill page, Make Bill, the printed bill and Finish all see the same figures.
       bill.totalReturnedGood = totalReturnedGood;
@@ -2622,7 +2649,7 @@ export class SupabaseStore {
       bill.approvedMissingCharges = charges.missing;
     }
 
-    // Older bills returned without gate passes: their returns live only in the bill lines
+    // Older bills returned without delivery challans: their returns live only in the bill lines
     if (!isDispatched && !notYetSent && bill.documentLines && Array.isArray(bill.documentLines) && bill.documentLines.length > 0) {
       let docGood = 0;
       let docDamaged = 0;
@@ -2964,7 +2991,7 @@ export class SupabaseStore {
         unitPrice: it.unitPrice,
         amount: it.amount,
         notes: it.notes,
-        // Hall / room typed for this item (kept with the line so it reaches the bill, PDF and gate pass)
+        // Hall / room typed for this item (kept with the line so it reaches the bill, PDF and delivery challan)
         deliveryLocation: (inputLines[lineIdx] as any)?.deliveryLocation || null,
       })),
       items: flatItems,
@@ -3217,6 +3244,8 @@ export class SupabaseStore {
       customerPhone: quote.customerPhone,
       customerAddress: quote.customerAddress,
       customerGstin: quote.customerGstin,
+      shipToName: quote.shipToName,
+      shipToAddress: quote.shipToAddress,
       rentalStartDate: quote.rentalStartDate,
       rentalEndDate: quote.rentalEndDate,
       rentalDays: quote.rentalDays,
@@ -3351,7 +3380,7 @@ export class SupabaseStore {
     if (payload.notes !== undefined) updates.notes = payload.notes;
     // The return date is set when returned goods are saved, not by this autosave (it used to save today's date
     // before the goods had even left, and that date was then used for the real return)
-    // The bill page's "Place of Supply" box: keep both columns in step (printed header + gate pass / alerts).
+    // The bill page's "Place of Supply" box: keep both columns in step (printed header + delivery challan / alerts).
     if (payload.deliveryLocation) {
       updates.placeOfSupply = payload.deliveryLocation;
       updates.deliveryLocation = payload.deliveryLocation;
@@ -3403,8 +3432,8 @@ export class SupabaseStore {
         if (pl.entryType !== "note" && !usedPrev.has(pl)) rawLines.push({ ...pl });
       }
 
-      // Once goods have left on a gate pass, physical return quantities are owned by the formal return recording
-      // (gate pass items). This workspace save then only applies decisions, charges and notes, using the recorded
+      // Once goods have left on a delivery challan, physical return quantities are owned by the formal return recording
+      // (delivery challan items). This workspace save then only applies decisions, charges and notes, using the recorded
       // quantities, and never moves stock.
       const { data: billGatePasses } = await this.supabase.from("gate_passes").select("id").eq("bill_id", billId);
       const dispatchedBill = Boolean(billGatePasses && billGatePasses.length > 0);
@@ -3501,7 +3530,7 @@ export class SupabaseStore {
         });
       }
 
-      // The bill's counts are the gate passes' own: an item taken off the bill can still have damaged pieces there
+      // The bill's counts are the delivery challans' own: an item taken off the bill can still have damaged pieces there
       if (dispatchedBill) {
         totalGood = gatePassCounts.good;
         totalDamaged = gatePassCounts.damaged;
@@ -3604,7 +3633,7 @@ export class SupabaseStore {
 
     const updated = await this.updateBill(billId, updates, actorId);
     // The saved row only knows ISSUED/PAID; the rental stage (goods out, part
-    // back...) is worked out from gate passes. Keep it, or the page would go
+    // back...) is worked out from delivery challans. Keep it, or the page would go
     // back to "Send goods" after any autosave.
     if (!updates.status && bill.status) updated.status = bill.status;
     if (updates.documentLines) updated.documentLines = updates.documentLines;
@@ -3681,7 +3710,7 @@ export class SupabaseStore {
     const hasGoodsLines = (bill.branches || []).some((b) =>
       (b.items || []).some((it) => (it.entryType || "product") !== "note" && it.productId && Number(it.quantity || 0) > 0)
     );
-    // (an old bill from Import old records never has gate passes: its goods came back long ago)
+    // (an old bill from Import old records never has delivery challans: its goods came back long ago)
     if (hasGoodsLines && (billGatePasses || []).length === 0 && !isImportedBill(bill)) {
       throw new Error(
         "The goods on this bill were never sent. Press \"Send goods\" first (that takes them out of stock), or cancel the bill if the order is off."
@@ -3821,7 +3850,8 @@ export class SupabaseStore {
           converted_at: null,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", bill.sourceQuotationId);
+        .eq("id", bill.sourceQuotationId)
+        .neq("status", "CANCELLED");
       if (quoteError) {
         console.error("[cancelBill] Could not reopen source quotation:", quoteError);
         if (this.executorOverride) throw new Error(friendlyDbError("opening the quotation again", quoteError));
@@ -3866,10 +3896,16 @@ export class SupabaseStore {
     const bill = await this.getBill(billId, { forUpdate: Boolean(this.executorOverride) });
     if (!bill) throw new Error("Bill not found.");
     if (bill.status === "CANCELLED") throw new Error("This bill is already deleted.");
-    if (!["CLOSED", "SETTLED", "PAID"].includes(String(bill.status))) {
-      throw new Error("Only a finished bill can be deleted. For an open bill, use Cancel bill.");
-    }
     const resolvedActor = this.resolveActor(actor);
+
+    // Pieces of this bill that are still out go back to stock (goods that came back are in stock already)
+    const passes = await this.getGatePassesByBillId(billId);
+    const stillOut = [...sentCountsByProduct(passes)]
+      .map(([productId, counts]) => ({ productId, name: counts.name, ...sentPiecesToTakeOff(counts, 0) }))
+      .filter((t) => t.toStock > 0)
+      .map((t) => ({ ...t, alreadyBack: 0 }));
+    const stockWords: string[] = [];
+    if (stillOut.length > 0) await this.takeSentPiecesOff(bill, passes, stillOut, stockWords);
 
     // Take back every payment on the bill (no "opened again": the bill is being deleted)
     const live = (await this.getPayments(billId)).filter((p) => !p.isReversed);
@@ -3912,7 +3948,8 @@ export class SupabaseStore {
           converted_at: null,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", bill.sourceQuotationId);
+        .eq("id", bill.sourceQuotationId)
+        .neq("status", "CANCELLED");
       if (quoteError) {
         console.error("[deleteFinishedBill] Could not reopen source quotation:", quoteError);
         if (this.executorOverride) throw new Error(friendlyDbError("opening the quotation again", quoteError));
@@ -3930,13 +3967,13 @@ export class SupabaseStore {
       entityNumber: bill.billNumber,
       customerName: bill.customerName,
       action: "BILL_DELETED",
-      actionLabel: "Finished bill deleted",
+      actionLabel: "Bill deleted",
       actor: resolvedActor,
       details: {
         summary:
           `Bill #${bill.billNumber} (${formatINR(bill.grandTotal)}) deleted by ${resolvedActor.name} (${resolvedActor.role}).` +
           (live.length > 0 ? ` ${live.length} payment entr${live.length === 1 ? "y" : "ies"} taken back (${formatINR(moneyIn)} received).` : "") +
-          " Stock not changed.",
+          (stillOut.length > 0 ? ` ${stillOut.reduce((s, t) => s + t.toStock, 0)} pieces that were out are back in stock.` : " Stock not changed."),
         reason: why,
         grandTotal: bill.grandTotal,
         paymentsTakenBack: live.map((p) => p.paymentNumber),
@@ -4206,10 +4243,10 @@ export class SupabaseStore {
 
     const updatedBill = await this.updateBill(billId, bill, actor);
 
-    // The gate passes carry the return date too (printed for the staff collecting the goods)
+    // The delivery challans carry the return date too (printed for the staff collecting the goods)
     if (newTo) {
       const { error: gpErr } = await this.supabase.from("gate_passes").update({ expected_return_date: newTo }).eq("bill_id", billId);
-      if (gpErr) throw new Error(friendlyDbError("updating the return date on the gate pass", gpErr));
+      if (gpErr) throw new Error(friendlyDbError("updating the return date on the delivery challan", gpErr));
     }
 
     await this.recordAuditLog({
@@ -4247,8 +4284,8 @@ export class SupabaseStore {
    * a lost reply) changes nothing the second time: every line has an id, a new line brings its own.
    * With `fullList` the list holds the note lines too and its order is saved; without it, note lines and order stay.
    *
-   * Fewer pieces on the bill than were sent: the pieces come off the gate passes too, and pieces still out go back to
-   * stock. That needs `putSentBack` (the person said yes to it). Damaged and missing pieces stay on the gate pass.
+   * Fewer pieces on the bill than were sent: the pieces come off the delivery challans too, and pieces still out go back to
+   * stock. That needs `putSentBack` (the person said yes to it). Damaged and missing pieces stay on the delivery challan.
    */
   async changeBillItems(billId: string, input: ChangeBillInput, actorId?: any): Promise<Bill> {
     // Everything of one press on Save changes is saved, or nothing
@@ -4267,7 +4304,7 @@ export class SupabaseStore {
     // A finished bill can be edited by the owner or admin only. It stays finished while it is still fully paid.
     const wasFinished = ["CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
     if (wasFinished && !input?.allowFinished) throw new Error("Only the owner or admin can edit a finished bill.");
-    // An old bill from Import old records has no gate passes, so editing it never moves stock
+    // An old bill from Import old records has no delivery challans, so editing it never moves stock
     if (isImportedBill(bill) && !input?.allowFinished) throw new Error("Only the owner or admin can edit an old bill.");
 
     const sent = Array.isArray(input?.lines) ? input.lines : null;
@@ -4518,8 +4555,8 @@ export class SupabaseStore {
       discount: round2(Number(bill.discountAmount || 0)),
       names: cleanExtraCharges(bill.extraCharges).map((c) => `${c.label} ${c.amount}`).join("|"),
     };
-    const transport = ch && ch.transportCharges !== undefined ? money(ch.transportCharges, "Transport") : oldCharges.transport;
-    const loading = ch && ch.loadingCharges !== undefined ? money(ch.loadingCharges, "Loading") : oldCharges.loading;
+    const transport = ch && ch.transportCharges !== undefined ? money(ch.transportCharges, "To and Fro") : oldCharges.transport;
+    const loading = ch && ch.loadingCharges !== undefined ? money(ch.loadingCharges, "Loading and Unloading") : oldCharges.loading;
     const labor = ch && ch.laborCharges !== undefined ? money(ch.laborCharges, "Labour") : oldCharges.labor;
     let extraCharges = cleanExtraCharges(bill.extraCharges);
     let other = oldCharges.other;
@@ -4545,8 +4582,7 @@ export class SupabaseStore {
       newCompany = (await this.getCompany(String(input.companyId))) || null;
       if (!newCompany) throw new Error("That company was not found. Choose it again.");
       if (newCompany.isActive === false) throw new Error(`${newCompany.name} is switched off. Choose another company.`);
-      const { data: eway } = await this.supabase.from("eway_bills").select("id").eq("bill_id", billId).limit(1);
-      if ((eway || []).length > 0) throw new Error("An e-way bill was made for this bill, so the company cannot be changed.");
+      await this.noEwayBillYet(billId, "the company");
     }
     const taxType = (newCompany ? newCompany.gstType : bill.taxType) as any;
     // State of the place of supply: same state as the company = CGST + SGST, another state = IGST
@@ -4638,8 +4674,8 @@ export class SupabaseStore {
     const moneyChange = (label: string, from: number, to: number) => {
       if (Math.abs(from - to) > 0.004) changes.push(`${label} ${formatINR(from)} → ${formatINR(to)}`);
     };
-    moneyChange("Transport", oldCharges.transport, transport);
-    moneyChange("Loading", oldCharges.loading, loading);
+    moneyChange("To and Fro", oldCharges.transport, transport);
+    moneyChange("Loading and Unloading", oldCharges.loading, loading);
     moneyChange("Labour", oldCharges.labor, labor);
     if (Math.abs(oldCharges.other - other) > 0.004) changes.push(`Other charges ${formatINR(oldCharges.other)} → ${formatINR(other)}`);
     else if (oldCharges.names !== extraCharges.map((c) => `${c.label} ${c.amount}`).join("|")) changes.push("other charge names changed");
@@ -4647,6 +4683,11 @@ export class SupabaseStore {
     if (placeSent && (newPlace !== (bill.supplyState || null) || isInterState !== wasInterState)) {
       changes.push(`state for GST ${bill.supplyState || "not set"} → ${newPlace} (${isInterState ? "IGST" : "CGST + SGST"})`);
     }
+    // A bill number typed by hand (a bill that goes to another company gets that company's next number)
+    const handNumber =
+      !newCompany && input.billNumber !== undefined && input.billNumber.trim() !== bill.billNumber ? await this.numberTypedByHand("bills", billId, input.billNumber) : null;
+    if (handNumber) await this.noEwayBillYet(billId, "the bill number");
+    if (handNumber) changes.unshift(`bill number ${bill.billNumber} → ${handNumber}`);
     // Nothing is different (also the second of two identical saves): nothing is written, no stock moves
     if (changes.length === 0 && !newCompany && takeOff.length === 0) return bill;
 
@@ -4658,7 +4699,7 @@ export class SupabaseStore {
       bill.taxType = taxType;
     }
 
-    // Sent pieces that left the bill come off the gate passes and go back to stock
+    // Sent pieces that left the bill come off the delivery challans and go back to stock
     const passesLeft = takeOff.length > 0 ? await this.takeSentPiecesOff(bill, gatePasses, takeOff, changes) : gatePasses;
     if (takeOff.length > 0) {
       const left = sentCountsByProduct(passesLeft);
@@ -4800,19 +4841,41 @@ export class SupabaseStore {
       ...(newCompany && newNumber
         ? { companyId: newCompany.id, companySnapshot: newCompany, taxType: newCompany.gstType as any, billNumber: newNumber }
         : {}),
+      ...(handNumber ? { billNumber: handNumber } : {}),
     }, actor);
+    if (handNumber) {
+      const { error: qErr } = await this.supabase.from("quotations").update({ converted_bill_number: handNumber }).eq("converted_bill_id", billId);
+      if (qErr) throw new Error(friendlyDbError("updating the quotation", qErr));
+      bill.billNumber = handNumber;
+    }
 
     // Records that belong to the bill follow its new company (and its new number)
     if (newCompany && newNumber) {
-      const moveTo = { company_id: newCompany.id };
+      // Every company has its own customers: the bill goes to that company's record of the same customer
+      const customerId = bill.customerId
+        ? await this.ensureCustomerId({
+            customerId: bill.customerId,
+            customerName: bill.customerName,
+            customerPhone: bill.customerPhone,
+            customerAddress: bill.customerAddress,
+            customerGstin: bill.customerGstin,
+            companyId: newCompany.id,
+          })
+        : null;
+      if (customerId && customerId !== bill.customerId) {
+        const { error: custErr } = await this.supabase.from("bills").update({ customer_id: customerId }).eq("id", billId);
+        if (custErr) throw new Error(friendlyDbError("moving the customer to the new company", custErr));
+        bill.customerId = customerId;
+      }
+      const moveTo = { company_id: newCompany.id, ...(customerId ? { customer_id: customerId } : {}) };
       const { error: payErr } = await this.supabase.from("payments").update(moveTo).eq("bill_id", billId);
       if (payErr) throw new Error(friendlyDbError("moving the payments to the new company", payErr));
       if (gpIds.length > 0) {
         const { error: gpErr } = await this.supabase
           .from("gate_passes")
-          .update({ company_id: newCompany.id, company_snapshot: newCompany })
+          .update({ ...moveTo, company_snapshot: newCompany })
           .eq("bill_id", billId);
-        if (gpErr) throw new Error(friendlyDbError("moving the gate passes to the new company", gpErr));
+        if (gpErr) throw new Error(friendlyDbError("moving the delivery challans to the new company", gpErr));
         const { error: retErr } = await this.supabase.from("returns").update(moveTo).in("gate_pass_id", gpIds);
         if (retErr) throw new Error(friendlyDbError("moving the returns to the new company", retErr));
       }
@@ -4824,10 +4887,10 @@ export class SupabaseStore {
       bill.billNumber = newNumber;
     }
 
-    // The gate passes carry the return date too (printed for the staff collecting the goods)
+    // The delivery challans carry the return date too (printed for the staff collecting the goods)
     if (dates.changed && dates.to !== datesBefore.to && passesLeft.length > 0) {
       const { error } = await this.supabase.from("gate_passes").update({ expected_return_date: dates.to }).eq("bill_id", billId);
-      if (error) throw new Error(friendlyDbError("updating the return date on the gate pass", error));
+      if (error) throw new Error(friendlyDbError("updating the return date on the delivery challan", error));
     }
     await this.putNewSizesOnGatePasses(passesLeft, prevLines, productLines);
     await this.saveBillItemRows(billId, nextLines);
@@ -4875,10 +4938,10 @@ export class SupabaseStore {
   }
 
   /**
-   * Takes pieces off the bill's gate passes because they were taken off the bill (Edit bill). Pieces still out go back to
+   * Takes pieces off the bill's delivery challans because they were taken off the bill (Edit bill). Pieces still out go back to
    * stock (on rent −, in godown +, with a stock history row); pieces that already came back only leave the papers, stock has
-   * them. Newest gate pass first. A gate pass line with nothing left is removed, and so is a gate pass with no lines left.
-   * Adds what was done to `changes` and returns the gate passes as they are afterwards.
+   * them. Newest delivery challan first. A delivery challan line with nothing left is removed, and so is a delivery challan with no lines left.
+   * Adds what was done to `changes` and returns the delivery challans as they are afterwards.
    */
   private async takeSentPiecesOff(
     bill: Bill,
@@ -4926,7 +4989,7 @@ export class SupabaseStore {
                 .update({ quantity_dispatched: it.quantityDispatched, quantity_returned: Number(it.quantityReturned || 0) })
                 .eq("id", it.id)
             : await this.supabase.from("gate_pass_items").delete().eq("id", it.id);
-        if (error) throw new Error(friendlyDbError("changing the gate pass", error));
+        if (error) throw new Error(friendlyDbError("changing the delivery challan", error));
       }
 
       const name = lines[0]?.it.itemName || "this item";
@@ -4958,8 +5021,8 @@ export class SupabaseStore {
       }
       for (const gp of passes) {
         const n = offPass.get(gp.id);
-        if (n?.stock) changes.push(`${n.stock} ${name} taken off gate pass ${gp.gatePassNumber} and put back in stock`);
-        if (n?.back) changes.push(`${n.back} ${name} taken off gate pass ${gp.gatePassNumber} (already back in the godown)`);
+        if (n?.stock) changes.push(`${n.stock} ${name} taken off delivery challan ${gp.gatePassNumber} and put back in stock`);
+        if (n?.back) changes.push(`${n.back} ${name} taken off delivery challan ${gp.gatePassNumber} (already back in the godown)`);
       }
     }
 
@@ -4972,9 +5035,9 @@ export class SupabaseStore {
       }
       if (gp.items.length === 0) {
         const { error } = await this.supabase.from("gate_passes").delete().eq("id", gp.id);
-        if (error) throw new Error(friendlyDbError("removing the empty gate pass", error));
+        if (error) throw new Error(friendlyDbError("removing the empty delivery challan", error));
         const who = [gp.vehicleNumber, gp.driverName].filter(Boolean).join(", ");
-        changes.push(`gate pass ${gp.gatePassNumber}${who ? ` (${who})` : ""} removed, nothing is left on it`);
+        changes.push(`delivery challan ${gp.gatePassNumber}${who ? ` (${who})` : ""} removed, nothing is left on it`);
         continue;
       }
       const accounted = (it: GatePassItem) => Number(it.quantityReturned || 0) + Number(it.quantityDamaged || 0) + Number(it.quantityMissing || 0);
@@ -4984,13 +5047,13 @@ export class SupabaseStore {
         ? "PARTIALLY_RETURNED"
         : "DISPATCHED";
       const { error } = await this.supabase.from("gate_passes").update({ status }).eq("id", gp.id);
-      if (error) throw new Error(friendlyDbError("changing the gate pass", error));
+      if (error) throw new Error(friendlyDbError("changing the delivery challan", error));
       left.push({ ...gp, status: status as GatePass["status"] });
     }
     return left;
   }
 
-  /** The "goods coming back" rows of one gate pass line lose the same pieces, latest first, so both papers still agree. */
+  /** The "goods coming back" rows of one delivery challan line lose the same pieces, latest first, so both papers still agree. */
   private async takeOffReturnRows(gatePassId: string, item: GatePassItem, pieces: number): Promise<void> {
     const { data: returns, error } = await this.supabase.from("returns").select("id, created_at").eq("gate_pass_id", gatePassId);
     if (error) throw new Error(friendlyDbError("reading the returned goods", error));
@@ -5017,7 +5080,7 @@ export class SupabaseStore {
     }
   }
 
-  /** A size corrected on the bill shows on its gate passes too, when no line of that item still has the old size. */
+  /** A size corrected on the bill shows on its delivery challans too, when no line of that item still has the old size. */
   private async putNewSizesOnGatePasses(gatePasses: GatePass[], before: any[], after: any[]): Promise<void> {
     const nextById = new Map(after.map((l) => [String(l.id), l]));
     for (const l of before) {
@@ -5027,7 +5090,7 @@ export class SupabaseStore {
       for (const it of gatePasses.flatMap((gp) => gp.items || [])) {
         if (it.productId !== l.productId || !sameSize(it.sizeSpec, l.sizeSpec)) continue;
         const { error } = await this.supabase.from("gate_pass_items").update({ size_spec: now.sizeSpec || null }).eq("id", it.id);
-        if (error) throw new Error(friendlyDbError("changing the size on the gate pass", error));
+        if (error) throw new Error(friendlyDbError("changing the size on the delivery challan", error));
       }
     }
   }
@@ -5200,7 +5263,7 @@ export class SupabaseStore {
       throw new Error("Type how many pieces came back first.");
     }
 
-    // 3. Locate existing gate pass(es) for this bill
+    // 3. Locate existing delivery challan(es) for this bill
     let allBillGpsQuery = this.supabase
       .from("gate_passes")
       .select("*")
@@ -5210,7 +5273,7 @@ export class SupabaseStore {
       allBillGpsQuery = (allBillGpsQuery as any).forUpdate();
     }
     const { data: gps, error: gpErr } = await allBillGpsQuery;
-    if (gpErr) throw new Error(friendlyDbError("fetching gate passes", gpErr));
+    if (gpErr) throw new Error(friendlyDbError("fetching delivery challans", gpErr));
 
     let allBillGps = gps || [];
     if (allBillGps.length === 0) {
@@ -5234,11 +5297,11 @@ export class SupabaseStore {
     if (data.gatePassId) {
       const found = allBillGps.find((gp: any) => gp.id === data.gatePassId);
       if (!found) {
-        throw new Error(`That gate pass is not on bill ${bill.billNumber}. Open the bill again and retry.`);
+        throw new Error(`That delivery challan is not on bill ${bill.billNumber}. Open the bill again and retry.`);
       }
     }
 
-    // 4. Lock gate pass items across all gate passes for this bill
+    // 4. Lock delivery challan items across all delivery challans for this bill
     const allBillGpIds = allBillGps.map((gp: any) => gp.id);
     let gpItemsQuery = this.supabase
       .from("gate_pass_items")
@@ -5248,7 +5311,7 @@ export class SupabaseStore {
       gpItemsQuery = (gpItemsQuery as any).forUpdate();
     }
     const { data: fetchedGpItems, error: gpItemsErr } = await gpItemsQuery;
-    if (gpItemsErr) throw new Error(friendlyDbError("fetching gate pass items", gpItemsErr));
+    if (gpItemsErr) throw new Error(friendlyDbError("fetching delivery challan items", gpItemsErr));
     const allBillGpItems = fetchedGpItems || [];
 
     // Filter candidate items if specific gatePassId was requested
@@ -5323,7 +5386,7 @@ export class SupabaseStore {
       }
 
       resolvedLines.push({
-        // The item is the one that went out on that gate pass line, whatever the request says
+        // The item is the one that went out on that delivery challan line, whatever the request says
         it: { ...it, productId: matchingGp.product_id || null, itemName: it.itemName || matchingGp.item_name },
         matchingGpItem: matchingGp,
         good,
@@ -5337,7 +5400,7 @@ export class SupabaseStore {
       throw new Error("Type how many pieces came back first.");
     }
 
-    // Verify all return lines belong to a single gate pass (a Return header represents one gate pass receipt)
+    // Verify all return lines belong to a single delivery challan (a Return header represents one delivery challan receipt)
     const referencedGpIds = Array.from(new Set(resolvedLines.map((rl) => rl.matchingGpItem.gate_pass_id)));
     if (referencedGpIds.length > 1) {
       throw new Error("These goods went out on different trips. Save each trip's goods separately (the Goods coming back table does this for you).");
@@ -5526,7 +5589,7 @@ export class SupabaseStore {
           quantity_missing: matchingGpItem.quantity_missing,
         })
         .eq("id", matchingGpItem.id);
-      if (gpiUpdateErr) throw new Error(friendlyDbError("updating gate pass item", gpiUpdateErr));
+      if (gpiUpdateErr) throw new Error(friendlyDbError("updating delivery challan item", gpiUpdateErr));
 
       // Handle Damage Incident on Bill
       if (damaged > 0) {
@@ -5630,7 +5693,7 @@ export class SupabaseStore {
       });
     }
 
-    // 9. Update Gate Pass Status
+    // 9. Update Delivery Challan Status
     const targetGpItems = allBillGpItems.filter((gpi: any) => gpi.gate_pass_id === gatePassId);
     const allGpItemsReturned = targetGpItems.every(
       (gpi: any) =>
@@ -5644,7 +5707,7 @@ export class SupabaseStore {
       .from("gate_passes")
       .update({ status: newGpStatus })
       .eq("id", gatePassId);
-    if (gpUpdateErr) throw new Error(friendlyDbError("updating gate pass status", gpUpdateErr));
+    if (gpUpdateErr) throw new Error(friendlyDbError("updating delivery challan status", gpUpdateErr));
 
     // Charges for the whole bill, counted once from its damage/missing records
     const billCharges = chargesFromIncidents(bill.incidents);
@@ -5693,14 +5756,14 @@ export class SupabaseStore {
     bill.totalMissing = (bill.totalMissing || 0) + newMissingTotal;
     bill.actualReturnDate = returnDate;
 
-    // Derive authoritative totalDispatched from ALL gate pass items for this bill
+    // Derive authoritative totalDispatched from ALL delivery challan items for this bill
     const totalDispatched = allBillGpItems.reduce(
       (sum: number, gpi: any) => sum + Number(gpi.quantity_dispatched || 0),
       0
     );
     bill.totalDispatched = totalDispatched;
 
-    // Total accounted across all gate passes for this bill
+    // Total accounted across all delivery challans for this bill
     const totalAccounted = allBillGpItems.reduce(
       (sum: number, gpi: any) =>
         sum +
@@ -5974,13 +6037,46 @@ export class SupabaseStore {
     return mapPaymentFromRow(inserted);
   }
 
+  /** The e-way bill at the government carries the company's GST no. and the bill number, so both stay while there is one. */
+  private async noEwayBillYet(billId: string, what: string): Promise<void> {
+    const { data, error } = await this.supabase.from("eway_bills").select("eway_bill_number").eq("bill_id", billId).limit(1);
+    if (error) throw new Error(friendlyDbError("checking the e-way bill", error));
+    const number = (data as { eway_bill_number: string }[] | null)?.[0]?.eway_bill_number;
+    if (number) {
+      throw new Error(
+        `E-way bill ${number} was made for this bill, so ${what} cannot be changed yet. First cancel it on the government e-way bill website. Then delete it here in Bills > E-way bills, and change ${what} again.`
+      );
+    }
+  }
+
+  /**
+   * A bill or quotation number typed by hand: checked, and free to use. A cancelled bill or quotation gives its number up
+   * (it keeps the number with "(cancelled)" behind it).
+   */
+  private async numberTypedByHand(table: "bills" | "quotations", id: string, typed: string): Promise<string> {
+    const word = table === "bills" ? "bill" : "quotation";
+    const column = table === "bills" ? "bill_number" : "quotation_number";
+    const number = String(typed ?? "").replace(/\s+/g, " ").trim();
+    if (!number) throw new Error(`Type the ${word} number.`);
+    if (!/^[A-Za-z0-9][A-Za-z0-9 ./_-]{0,39}$/.test(number)) throw new Error(`Type the ${word} number with letters, numbers, - and / only (40 at most).`);
+    const { data, error } = await this.supabase.from(table).select("*").eq(column, number);
+    if (error) throw new Error(friendlyDbError(`checking the ${word} number`, error));
+    for (const row of (data || []) as any[]) {
+      if (row.id === id) continue;
+      if (row.status !== "CANCELLED") throw new Error(`Number ${number} is already used on the ${word} of ${row.customer_name || "another customer"}. Type another number.`);
+      const { error: e } = await this.supabase.from(table).update({ [column]: `${number} (cancelled ${String(row.id).slice(0, 4)})` }).eq("id", row.id);
+      if (e) throw new Error(friendlyDbError(`freeing the ${word} number`, e));
+    }
+    return number;
+  }
+
   /**
    * Change "Billed to" (name, phone, address, GST no.) and "Shipped to" (name, address) on one bill.
    * Only this bill changes, not the customer's saved details. A finished bill: owner or admin only.
    */
   async changeBillParties(
     billId: string,
-    input: BillParties & { allowFinished?: boolean },
+    input: BillParties & { allowFinished?: boolean; customerId?: string },
     actor?: any
   ): Promise<Bill> {
     const bill = await this.getBill(billId);
@@ -6017,11 +6113,30 @@ export class SupabaseStore {
     note("GST no.", bill.customerGstin, gstin);
     note("Shipped to name", bill.shipToName, shipName);
     note("Shipped to address", bill.shipToAddress, shipAddress);
+    // Another customer was picked: the bill, its payments, delivery challans and returns go to that customer
+    let customerId: string | null = null;
+    if (input.customerId && input.customerId !== bill.customerId) {
+      customerId = await this.ensureCustomerId({ customerId: input.customerId, customerName: name, customerPhone: phone, customerAddress: address, customerGstin: gstin || null, companyId: bill.companyId });
+      if (customerId === bill.customerId) customerId = null;
+      else if (changes.length === 0) changes.push("moved to another customer");
+    }
     if (changes.length === 0) return bill;
+    if (customerId) {
+      const { data: passes, error: gpErr } = await this.supabase.from("gate_passes").update({ customer_id: customerId, customer_name: name }).eq("bill_id", billId).select("id");
+      if (gpErr) throw new Error(friendlyDbError("moving the delivery challans to the customer", gpErr));
+      const { error: payErr } = await this.supabase.from("payments").update({ customer_id: customerId }).eq("bill_id", billId);
+      if (payErr) throw new Error(friendlyDbError("moving the payments to the customer", payErr));
+      const passIds = ((passes || []) as { id: string }[]).map((g) => g.id);
+      if (passIds.length > 0) {
+        const { error: retErr } = await this.supabase.from("returns").update({ customer_id: customerId }).in("gate_pass_id", passIds);
+        if (retErr) throw new Error(friendlyDbError("moving the returns to the customer", retErr));
+      }
+    }
 
     const updated = await this.updateBill(
       billId,
       {
+        ...(customerId ? { customerId } : {}),
         customerName: name,
         customerPhone: phone,
         customerAddress: address,
@@ -6167,14 +6282,14 @@ export class SupabaseStore {
   }
 
   // ==========================================================================
-  // OPERATIONS: GATE PASSES & RETURNS
+  // OPERATIONS: DELIVERY CHALLANS & RETURNS
   // ==========================================================================
   async getGatePasses(): Promise<GatePass[]> {
     const { data, error } = await this.supabase
       .from("gate_passes")
       .select("*")
       .order("created_at", { ascending: false });
-    if (error) throw new Error(friendlyDbError("fetching gate passes", error));
+    if (error) throw new Error(friendlyDbError("fetching delivery challans", error));
     
     const gatePasses: GatePass[] = [];
     for (const gpRow of data || []) {
@@ -6194,7 +6309,7 @@ export class SupabaseStore {
       .select("*")
       .eq("bill_id", billId)
       .order("created_at", { ascending: false });
-    if (error) throw new Error(friendlyDbError("fetching gate passes for bill", error));
+    if (error) throw new Error(friendlyDbError("fetching delivery challans for bill", error));
 
     const gatePasses: GatePass[] = [];
     for (const gpRow of data || []) {
@@ -6302,7 +6417,7 @@ export class SupabaseStore {
       data = { ...data, items: cleanItems };
     }
 
-    // 2. Lock company row and generate unique gate pass number
+    // 2. Lock company row and generate unique delivery challan number
     const company = await this.getCompany(data.companyId, { forUpdate: Boolean(this.executorOverride) });
     if (!company) throw new Error("Issuing company required");
 
@@ -6346,7 +6461,7 @@ export class SupabaseStore {
       .select()
       .single();
 
-    if (error) throw new Error(friendlyDbError("creating gate pass", error));
+    if (error) throw new Error(friendlyDbError("creating delivery challan", error));
 
     const createdItems: GatePassItem[] = [];
     const shortfalls: Array<{ productId: string; productName: string; requested: number; recordedAvailable: number; shortfall: number }> = [];
@@ -6392,7 +6507,7 @@ export class SupabaseStore {
             .select()
             .single();
 
-          if (gpItemErr) throw new Error(friendlyDbError("inserting gate pass item", gpItemErr));
+          if (gpItemErr) throw new Error(friendlyDbError("inserting delivery challan item", gpItemErr));
           if (gpItemRow) {
             createdItems.push(mapGatePassItemFromRow(gpItemRow));
           }
@@ -6420,7 +6535,7 @@ export class SupabaseStore {
               reference_type: "GATE_PASS",
               reference_id: id,
               balance_after: newAvail,
-              notes: `Total owned raised ${oldOwned} → ${newOwned}: Gate Pass ${gatePassNumber} sent more ${prod.name} than the stock showed`,
+              notes: `Total owned raised ${oldOwned} → ${newOwned}: Delivery Challan ${gatePassNumber} sent more ${prod.name} than the stock showed`,
             });
             if (ownErr) throw new Error(friendlyDbError("inserting inventory movement", ownErr));
           }
@@ -6435,8 +6550,8 @@ export class SupabaseStore {
             balance_after: newAvail,
             notes:
               shortfall > 0
-                ? `Dispatched ${qty} units under Gate Pass ${gatePassNumber}; only ${Math.min(currentAvail, qty)} were recorded as available - STOCK EXCEPTION for ${shortfall} (${shortfallReason})`
-                : `Dispatched ${qty} units under Gate Pass ${gatePassNumber}`,
+                ? `Dispatched ${qty} units under Delivery Challan ${gatePassNumber}; only ${Math.min(currentAvail, qty)} were recorded as available - STOCK EXCEPTION for ${shortfall} (${shortfallReason})`
+                : `Dispatched ${qty} units under Delivery Challan ${gatePassNumber}`,
           });
 
           if (moveErr) throw new Error(friendlyDbError("inserting inventory movement", moveErr));
@@ -6458,7 +6573,7 @@ export class SupabaseStore {
             .select()
             .single();
 
-          if (gpItemErr) throw new Error(friendlyDbError("inserting gate pass item", gpItemErr));
+          if (gpItemErr) throw new Error(friendlyDbError("inserting delivery challan item", gpItemErr));
           if (gpItemRow) {
             createdItems.push(mapGatePassItemFromRow(gpItemRow));
           }
@@ -6477,7 +6592,7 @@ export class SupabaseStore {
         actionLabel: `Dispatched beyond recorded stock (${gatePassNumber})`,
         actor: dispatchActor,
         details: {
-          summary: `${dispatchActor.name} dispatched more than the recorded available stock under Gate Pass #${gatePassNumber}: ${shortfallReason}`,
+          summary: `${dispatchActor.name} dispatched more than the recorded available stock under Delivery Challan #${gatePassNumber}: ${shortfallReason}`,
           gatePassNumber,
           reason: shortfallReason,
           items: shortfalls,
@@ -6494,10 +6609,10 @@ export class SupabaseStore {
           entityNumber: bill.billNumber,
           customerName: bill.customerName,
           action: "DISPATCH_CREATED",
-          actionLabel: `Gate Pass Dispatched (${gatePassNumber})`,
+          actionLabel: `Delivery Challan Dispatched (${gatePassNumber})`,
           actor: resolvedActor,
           details: {
-            summary: `Dispatched equipment under Gate Pass #${gatePassNumber} by ${resolvedActor.name} (${resolvedActor.role})`,
+            summary: `Dispatched equipment under Delivery Challan #${gatePassNumber} by ${resolvedActor.name} (${resolvedActor.role})`,
             gatePassNumber,
             vehicleNumber: data.vehicleNumber,
             driverName: data.driverName,
@@ -7228,13 +7343,17 @@ export class SupabaseStore {
   // ==========================================================================
   // DASHBOARD SUMMARY (Live Aggregated from Supabase)
   // ==========================================================================
-  async getDashboardSummary(): Promise<any> {
-    const [bills, quotations, products, payments] = await Promise.all([
+  /** @param of true for the company whose figures are wanted; left out = all companies */
+  async getDashboardSummary(of: (companyId: string | null | undefined) => boolean = () => true): Promise<any> {
+    const [allBills, allQuotations, products, allPayments] = await Promise.all([
       this.getBills(),
       this.getQuotations(),
       this.getProducts(),
       this.getPayments(),
     ]);
+    const bills = allBills.filter((b) => of(b.companyId));
+    const quotations = allQuotations.filter((q) => of(q.companyId));
+    const payments = allPayments.filter((p) => of(p.companyId));
 
     const activeBills = bills.filter((b) => b.status !== "CLOSED" && b.status !== "CANCELLED");
     const overdueBills = bills.filter((b) => b.isOverdue);

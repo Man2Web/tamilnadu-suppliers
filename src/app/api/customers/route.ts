@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import { companyScope, currentCompany } from "@/lib/company/current";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { checkCustomerFields } from "@/lib/utils/customerFields";
@@ -12,9 +13,10 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q")?.toLowerCase();
 
-  let customers = await store.getCustomers();
+  const { scope, refused } = await companyScope(req);
+  if (refused) return refused;
+  let customers = (await store.getCustomers()).filter((c) => scope.has(c.companyId));
   const bills = await store.getBills();
-
 
   if (q) {
     customers = customers.filter(
@@ -58,7 +60,10 @@ export const POST = withRequestKey(async function POST(req: Request) {
     const checked = checkCustomerFields(body && typeof body === "object" ? body : {});
     if ("error" in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
     // A phone already saved for another customer is refused here ("This phone number is already saved for ...")
-    const customer = await store.createCustomer(checked.fields);
+    // Every company has its own customers: the one a form is for, or the company this phone or computer works in
+    const { company, companies } = await currentCompany(req);
+    const companyId = companies.find((c) => c.id === body?.companyId)?.id || company?.id || null;
+    const customer = await store.createCustomer({ ...checked.fields, companyId });
     return NextResponse.json(customer, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ error: friendlyApiError(err) }, { status: 400 });

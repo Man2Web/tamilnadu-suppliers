@@ -386,8 +386,8 @@ function chargeLines(d: {
     amount: round2(amount),
   });
   const out: PrintLine[] = [];
-  if (Number(d.transportCharges) > 0) out.push(make("To and Fro Transportation", Number(d.transportCharges)));
-  if (Number(d.loadingCharges) > 0) out.push(make("Loading / Unloading Charges", Number(d.loadingCharges)));
+  if (Number(d.transportCharges) > 0) out.push(make("To and Fro", Number(d.transportCharges)));
+  if (Number(d.loadingCharges) > 0) out.push(make("Loading and Unloading", Number(d.loadingCharges)));
   if (Number(d.laborCharges) > 0) out.push(make("Labour / Setup Charges", Number(d.laborCharges)));
   // Charges named by staff (e.g. "Generator rent"); older documents show one "Other charges" line
   for (const c of otherChargeLines(d as Parameters<typeof otherChargeLines>[0])) out.push(make(c.label, c.amount));
@@ -1140,7 +1140,7 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
   const summary = quoteDateSummary(quote);
   const dates = summary.text.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3.$2.$1");
   const revSuffix = quote.revisionNumber && quote.revisionNumber > 1 ? ` (Rev ${quote.revisionNumber})` : "";
-  const shipAddress = String(quote.customerAddress || quote.placeOfSupply || "").trim();
+  const shipAddress = pdfText(String(quote.shipToAddress || "").trim()) || String(quote.customerAddress || quote.placeOfSupply || "").trim();
   return drawDocument({
     title: "Quotation",
     company,
@@ -1156,7 +1156,7 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
       ],
     },
     billedTo: { label: "Billed to", name: quote.customerName || "Customer", lines: billedToLines(quote.customerAddress, quote.customerPhone, quote.customerGstin) },
-    shippedTo: { label: "Shipped to", name: quote.customerName || "Customer", lines: shippedToLines(shipAddress, quote) },
+    shippedTo: { label: "Shipped to", name: quote.shipToName || quote.customerName || "Customer", lines: shippedToLines(shipAddress, quote) },
     lines,
     discount,
     isGst,
@@ -1171,7 +1171,7 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
   });
 }
 
-/** Extra details for the gate pass that live on the bill, not on the gate pass record. */
+/** Extra details for the delivery challan that live on the bill, not on the delivery challan record. */
 export interface GatePassPrintInfo {
   billNumber?: string | null;
   customerPhone?: string | null;
@@ -1186,7 +1186,7 @@ export interface GatePassPrintInfo {
   noteByProduct?: Record<string, string>;
 }
 
-/** Gate pass details taken from the bill it belongs to. */
+/** Delivery challan details taken from the bill it belongs to. */
 export function gatePassInfoFromBill(bill: Bill | null | undefined): GatePassPrintInfo {
   if (!bill) return {};
   // The hall / room of each item is kept on the bill's lines (the stored item rows have none)
@@ -1243,7 +1243,7 @@ const indiaDateTime = (iso?: string | null) => {
     .replace(/\//g, "-");
 };
 
-/** Draws one gate pass starting on the current page. Staff copy: items and quantities only, never rates or amounts. */
+/** Draws one delivery challan starting on the current page. Staff copy: items and quantities only, never rates or amounts. */
 function drawGatePass(doc: jsPDF, gp: GatePass, info: GatePassPrintInfo) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -1258,21 +1258,16 @@ function drawGatePass(doc: jsPDF, gp: GatePass, info: GatePassPrintInfo) {
   // Title and company
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
-  doc.text("GATE PASS", pageWidth / 2, margin + 10, { align: "center" });
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text("Goods going out. Staff copy - no rates.", pageWidth / 2, margin + 15, { align: "center" });
-
-  doc.setFont("helvetica", "bold");
+  doc.text("DELIVERY CHALLAN", pageWidth / 2, margin + 10, { align: "center" });
   doc.setFontSize(13);
   const companyName = String(comp.name || comp.displayName || "").trim().toUpperCase();
-  if (companyName) doc.text(companyName, pageWidth / 2, margin + 22, { align: "center" });
+  if (companyName) doc.text(companyName, pageWidth / 2, margin + 18, { align: "center" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   const contact = [comp.address, comp.phone ? `Ph: ${comp.phone}` : ""].filter(Boolean).join("  |  ");
-  if (contact) doc.text(doc.splitTextToSize(contact, contentWidth - 10)[0], pageWidth / 2, margin + 27, { align: "center" });
+  if (contact) doc.text(doc.splitTextToSize(contact, contentWidth - 10)[0], pageWidth / 2, margin + 23, { align: "center" });
 
-  let y = margin + 31;
+  let y = margin + 27;
   doc.line(margin, y, pageWidth - margin, y);
 
   // Details: label / value pairs in two columns
@@ -1296,7 +1291,7 @@ function drawGatePass(doc: jsPDF, gp: GatePass, info: GatePassPrintInfo) {
   const deliveryWhen = [ddmmyyyy(info.deliveryDate), time12(info.deliveryTime)].filter(Boolean).join(", ");
   const place = info.place || gp.destinationAddress || gp.destinationBranch || "";
   const rows: [string, string, boolean, string, string, boolean][] = [
-    ["Gate pass no.", gp.gatePassNumber, true, "Sent on", indiaDateTime(gp.dispatchDate), false],
+    ["Challan no.", gp.gatePassNumber, true, "Sent on", indiaDateTime(gp.dispatchDate), false],
     ["Bill no.", info.billNumber || "-", true, "Delivery", deliveryWhen || "-", false],
     ["Customer", gp.customerName, true, "Place", place || "-", true],
     ["Phone", info.customerPhone || "-", false, "Return by", ddmmyyyy(info.returnBy || gp.expectedReturnDate) || "-", false],
@@ -1336,7 +1331,6 @@ function drawGatePass(doc: jsPDF, gp: GatePass, info: GatePassPrintInfo) {
   const halls = info.hallByProduct || {};
   const itemNotes = info.noteByProduct || {};
   const showHall = items.some((it) => halls[it.productId]);
-  const totalQty = items.reduce((sum, it) => sum + Number(it.quantityDispatched || 0), 0);
 
   const head = ["No.", "Item", "Size", ...(showHall ? ["Placed at"] : []), "Qty", "Loaded", "Received"];
   const body = items.map((it, idx) => [
@@ -1349,27 +1343,20 @@ function drawGatePass(doc: jsPDF, gp: GatePass, info: GatePassPrintInfo) {
     "",
   ]);
   const qtyCol = showHall ? 4 : 3;
-  const foot = [["", "Total pieces", "", ...(showHall ? [""] : []), String(totalQty), "", ""]];
 
   autoTable(doc, {
     startY: y,
     margin: { left: margin + 2, right: margin + 2, bottom: 40 },
     head: [head],
     body,
-    foot,
-    showFoot: "lastPage",
     theme: "grid",
     styles: { fontSize: 11, cellPadding: 2.6, textColor: [0, 0, 0], lineColor: [120, 120, 120], lineWidth: 0.2, valign: "middle" },
     headStyles: { fillColor: [235, 235, 235], textColor: [0, 0, 0], fontStyle: "bold", fontSize: 10 },
-    footStyles: { fillColor: [245, 245, 245], textColor: [0, 0, 0], fontStyle: "bold", fontSize: 11 },
     columnStyles: {
       0: { cellWidth: 11, halign: "center" },
       [qtyCol]: { cellWidth: 18, halign: "right", fontStyle: "bold", fontSize: 12 },
       [qtyCol + 1]: { cellWidth: 20 },
       [qtyCol + 2]: { cellWidth: 22 },
-    },
-    didParseCell: (data) => {
-      if (data.section === "foot" && data.column.index === qtyCol) data.cell.styles.halign = "right";
     },
   });
 
@@ -1405,12 +1392,12 @@ function drawGatePass(doc: jsPDF, gp: GatePass, info: GatePassPrintInfo) {
   });
 }
 
-/** One gate pass, A4. Staff copy without rates. */
+/** One delivery challan, A4. Staff copy without rates. */
 export function generateGatePassPDF(gp: GatePass, info: GatePassPrintInfo = {}): jsPDF {
   return generateGatePassesPDF([{ gatePass: gp, info }]);
 }
 
-/** Several gate passes (for example a bill sent in two trips), one after another in one PDF. */
+/** Several delivery challans (for example a bill sent in two trips), one after another in one PDF. */
 export function generateGatePassesPDF(list: { gatePass: GatePass; info?: GatePassPrintInfo }[]): jsPDF {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   list.forEach(({ gatePass, info }, i) => {

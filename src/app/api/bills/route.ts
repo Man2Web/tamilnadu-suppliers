@@ -1,5 +1,6 @@
 import { phoneDigits } from "@/lib/utils/phone";
 import { NextResponse } from "next/server";
+import { companyScope } from "@/lib/company/current";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
@@ -19,9 +20,10 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status");
-  const companyId = searchParams.get("companyId");
+  const { scope, refused } = await companyScope(req);
+  if (refused) return refused;
 
-  let bills = await store.getBills();
+  let bills = (await store.getBills()).filter((b) => scope.has(b.companyId));
 
   if (status) {
     if (status === "ISSUED" || status === "ACTIVE") {
@@ -29,13 +31,6 @@ export async function GET(req: Request) {
     } else {
       bills = bills.filter((b) => b.status === status);
     }
-  }
-  if (companyId) {
-    // A wrong company never shows an empty list as if it had no bills.
-    if (!(await store.getCompanies()).some((c) => c.id === companyId)) {
-      return NextResponse.json({ error: "That company was not found. Choose the company again." }, { status: 400 });
-    }
-    bills = bills.filter((b) => b.companyId === companyId);
   }
 
   return NextResponse.json(bills);

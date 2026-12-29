@@ -71,8 +71,8 @@ export default function DocumentPaper({ kind, doc }: { kind: "bill" | "quotation
   const lateFee = isBill ? round2(Number(bill.lateFeeCharges) || 0) : 0;
   const rate = billTaxRatePercent(doc as Bill);
   const rows = [
-    { label: "Transport", amount: Number(doc.transportCharges) || 0 },
-    { label: "Loading", amount: Number(doc.loadingCharges) || 0 },
+    { label: "To and Fro", amount: Number(doc.transportCharges) || 0 },
+    { label: "Loading and Unloading", amount: Number(doc.loadingCharges) || 0 },
     { label: "Labour", amount: Number(doc.laborCharges) || 0 },
     ...otherChargeLines(doc),
     { label: "Discount", amount: -(Number(doc.discountAmount) || 0) },
@@ -128,11 +128,11 @@ export default function DocumentPaper({ kind, doc }: { kind: "bill" | "quotation
             {doc.customerPhone && <p className="tabular-nums">{doc.customerPhone}</p>}
             {doc.customerGstin && <p>GSTIN {doc.customerGstin}</p>}
           </div>
-          {isBill && (bill.shipToName || bill.shipToAddress) && (
+          {(doc.shipToName || doc.shipToAddress) && (
             <div>
               <p className="text-sm text-slate-500">Shipped to</p>
-              {bill.shipToName && <p className="font-semibold text-slate-900">{bill.shipToName}</p>}
-              {bill.shipToAddress && <p className="whitespace-pre-line">{bill.shipToAddress}</p>}
+              {doc.shipToName && <p className="font-semibold text-slate-900">{doc.shipToName}</p>}
+              {doc.shipToAddress && <p className="whitespace-pre-line">{doc.shipToAddress}</p>}
             </div>
           )}
         </div>

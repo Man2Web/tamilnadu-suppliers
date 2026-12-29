@@ -2,6 +2,7 @@
 
 import { useLatest } from "@/lib/utils/useLatest";
 import React, { use, useCallback, useEffect, useMemo, useState } from "react";
+import { OtherCompany, useOtherCompany } from "@/components/company/OtherCompany";
 import Link from "next/link";
 import { ArrowLeft, BellRing, Loader2, Lock, MessageCircle, Printer } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -27,7 +28,7 @@ import DownloadExcel from "@/components/ui/DownloadExcel";
 // ============================================================================
 
 interface StatementData {
-  customer: { id: string; name: string; mobile: string; whatsapp: string; address: string; gstin: string };
+  customer: { id: string; companyId?: string | null; name: string; mobile: string; whatsapp: string; address: string; gstin: string };
   company: StatementCompany | null;
   range: StatementRange;
   today: string;
@@ -59,6 +60,7 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
   const [dates, setDates] = useState({ from: thisYear.start, to: today });
 
   const [data, setData] = useState<StatementData | null>(null);
+  const otherCompany = useOtherCompany(data?.customer);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastReminded, setLastReminded] = useState<string | null>(null);
@@ -113,6 +115,7 @@ export default function CustomerStatementPage({ params }: { params: Promise<{ id
   }, [owingIds, canRemind]);
 
   if (authLoading) return <div className="py-16 text-center text-base text-slate-500">Loading…</div>;
+  if (otherCompany) return <OtherCompany company={otherCompany} word="customer" />;
   if (!canSee) {
     return (
       <div className="max-w-lg mx-auto mt-16 rounded-xl border border-amber-300 bg-amber-50 px-6 py-8 text-center">

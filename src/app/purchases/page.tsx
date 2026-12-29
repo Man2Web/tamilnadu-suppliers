@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
+import { useCompany } from "@/components/company/CompanyContext";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PAID_THROUGH } from "@/lib/books/expenseCategories";
@@ -133,6 +134,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   // Company: the main company unless changed; the choice shows only when more than one company is switched on.
   const mainId = useMemo(() => mainCompany(companies)?.id || "", [companies]);
+  const hereId = useCompany().current?.id || mainId;
   const companyName = useMemo(() => new Map(companies.map((c) => [c.id, companyLabel(c)])), [companies]);
   const manyActiveCompanies = companies.filter((c) => c.isActive !== false).length > 1;
   const showCompanyColumn = companies.length > 1;
@@ -242,7 +244,7 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
           vendorName: typedMatch?.name || form.vendorName.trim(),
           vendorGstin: form.vendorGstin.trim() || null,
           vendorInvoiceNumber: form.vendorInvoiceNumber.trim() || null,
-          companyId: form.companyId || mainId || null,
+          companyId: form.companyId || hereId || null,
           purchaseDate: form.purchaseDate,
           otherCharges: Number(form.otherCharges) || 0,
           addToStock: form.addToStock && hasStockItems,
@@ -516,11 +518,11 @@ function PurchasesScreen({ initialQuery, initialOpenId }: { initialQuery: string
               <label className="space-y-1">
                 <span className="font-semibold text-slate-700">Company</span>
                 <select
-                  value={form.companyId || mainId}
+                  value={form.companyId || hereId}
                   onChange={(e) => setForm((f) => ({ ...f, companyId: e.target.value }))}
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900"
                 >
-                  {companyChoices(form.companyId || mainId).map((c) => (
+                  {companyChoices(form.companyId || hereId).map((c) => (
                     <option key={c.id} value={c.id}>
                       {companyLabel(c)}
                     </option>

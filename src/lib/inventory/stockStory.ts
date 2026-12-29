@@ -1,12 +1,13 @@
 // ============================================================================
 // Where the pieces are: at which function, on which bill, back by when. And what happened to an item's stock.
-// Everything is read from what the app already writes: gate passes (goods sent and what came back), bills,
+// Everything is read from what the app already writes: delivery challans (goods sent and what came back), bills,
 // agreed quotations, and the stock history. Nothing here changes any stock.
 // ============================================================================
 import { getPostgresPool } from "@/lib/db/postgresClient";
 import store from "@/lib/db/store";
 import { isImportedBill } from "@/lib/excel/importedBill";
 import type { Product } from "@/lib/types";
+import { challanWords } from "@/lib/utils/challanWords";
 
 export interface OutPlace {
   billId: string | null;
@@ -148,7 +149,7 @@ export function eventWords(type: string, refType: string, change: number, notes:
   if (type === "RETURN_DAMAGED") return `${pcs(change)} came back damaged`;
   if (type === "RETURN_MISSING") return `${pcs(change)} missing`;
   // Stock entry, stock count, purchase: the saved note already says it in words
-  return String(notes || "Stock changed").replace(/ by [^:]*?(?=:)/, "").replace(/→/g, "to");
+  return challanWords(String(notes || "Stock changed")).replace(/ by [^:]*?(?=:)/, "").replace(/→/g, "to");
 }
 
 async function history(productId: string): Promise<StockEvent[]> {

@@ -5,7 +5,8 @@ import path from "node:path";
 const API = path.resolve(__dirname, "../../../src/app/api");
 
 /** Not wrapped on purpose: signing in and out and passwords (each press must run), and the bell's "seen" mark. */
-export const ALLOWED = ["auth/login POST", "auth/logout POST", "auth/change-password POST", "admin/notifications POST", "admin/notifications PATCH", "admin/notifications PUT"];
+// "company POST" only changes which company this phone or computer shows: a cookie, nothing in the records
+export const ALLOWED = ["company POST", "auth/login POST", "auth/logout POST", "auth/change-password POST", "admin/notifications POST", "admin/notifications PATCH", "admin/notifications PUT"];
 
 /** Will be wrapped by whoever is working on that file; passes both ways until then. Empty this list afterwards. */
 export const WAITING: string[] = [];

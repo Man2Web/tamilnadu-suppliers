@@ -9,6 +9,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import type { Product } from "@/lib/types";
 import type { ManualStockEntryType, StockEntry, StockEntryType } from "@/lib/types/modules";
 import { STOCK_ENTRY_EFFECT, STOCK_ENTRY_LABEL } from "@/lib/types/modules";
+import { challanWords } from "@/lib/utils/challanWords";
 import { MAX_STOCK_QUANTITY, MAX_STOCK_QUANTITY_MESSAGE } from "@/lib/inventory/productKey";
 
 type EntryType = ManualStockEntryType;
@@ -482,7 +483,7 @@ export default function StockEntryPage() {
                           {e.referenceLabel || "Purchase"}
                         </Link>
                       ) : null}
-                      {e.notes || (e.referenceType ? "" : "—")}
+                      {challanWords(e.notes || "") || (e.referenceType ? "" : "—")}
                     </td>
                     <td data-label="By" className="py-3 px-3 text-slate-500">{e.createdBy || "—"}</td>
                   </tr>

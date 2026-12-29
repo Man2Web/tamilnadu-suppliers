@@ -13,7 +13,7 @@ TPL=tns_template_copy
 dropdb -h /tmp --if-exists $TPL 2>/dev/null
 createdb -h /tmp $TPL && pg_dump -h /tmp tamilnadu_suppliers | psql -h /tmp -q -d $TPL >/dev/null 2>&1
 # Tables added since the local database was last updated (safe to run twice)
-for m in supabase/migrations/*request_keys*.sql(N); do psql -h /tmp -q -d $TPL -f $m >/dev/null 2>&1; done
+for m in supabase/migrations/*request_keys*.sql(N) supabase/migrations/*companies_apart*.sql(N); do psql -h /tmp -q -d $TPL -f $m >/dev/null 2>&1; done
 group() { local db=$1; shift
   for t in $@; do
     [[ -n $ONLY && $t != *$ONLY* ]] && continue

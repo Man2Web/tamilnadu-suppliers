@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { addItem, api, day, getBill, line, loaded, openEdit, pressTwice, rows, saveEdit, unique, watch } from "./helpers";
 
 // One rental from the first phone call to the finished bill, the way the staff do it, on every device.
-// Every save button is pressed twice in a row: there must still be one quotation, one bill, one gate pass, one payment.
+// Every save button is pressed twice in a row: there must still be one quotation, one bill, one delivery challan, one payment.
 
 test("a rental from quotation to finished bill", async ({ page }) => {
   test.setTimeout(120_000);
@@ -80,7 +80,7 @@ test("a rental from quotation to finished bill", async ({ page }) => {
     await expect.poll(async () => (await getBill(page, id)).status).toBe("OUT_ON_RENT");
     expect(await red()).toBeTruthy();
     const sent = async () => rows(await api(page, `/api/operations/gate-passes?billId=${id}`)).filter((g: any) => g.billId === id);
-    expect(await sent(), "one gate pass").toHaveLength(1);
+    expect(await sent(), "one delivery challan").toHaveLength(1);
     const pdf = await page.request.get(`/api/documents/bill/${id}/gate-pass`);
     expect(pdf.headers()["content-type"]).toContain("application/pdf");
   });
@@ -200,10 +200,9 @@ test("new bill straight away, with an item that is not in the list yet", async (
     await page.locator("#form-address").fill("12, Big Street, Katpadi");
     await saveEdit(page, bills[0].id);
     await expect(page.locator("main")).toContainText("12, Big Street, Katpadi");
-    await page.getByRole("tab", { name: "More" }).click();
-    await page.getByRole("button", { name: "Cancel bill" }).first().click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.locator("#cancel-reason").fill("Function postponed");
-    await pressTwice(page.getByRole("dialog").getByRole("button", { name: /cancel/i }).last());
+    await pressTwice(page.getByRole("dialog").getByRole("button", { name: "Delete this bill" }));
     await expect.poll(async () => (await getBill(page, bills[0].id)).status).toBe("CANCELLED");
   });
   expect(errors).toEqual([]);

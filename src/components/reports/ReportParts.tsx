@@ -3,12 +3,10 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { Company } from "@/lib/types";
-import { isGstRegistered } from "@/lib/calculations/financial";
-import { companyLabel } from "@/lib/books/companies";
+import { useCompany } from "@/components/company/CompanyContext";
 
 // Shared pieces for the owner's reports: the links between reports, the
-// company choice (kept in the address as ?companyId=), loading a report from
+// choice of this company or all (?companyId=all), loading a report from
 // its API, and plain money rows.
 //
 // Pages that use these must be inside <Suspense> (they read the address).
@@ -22,11 +20,10 @@ const REPORTS = [
   { href: "/reports/tds", label: "TDS" },
 ];
 
-/** Links between the reports, shown at the top of each one. The company chosen goes along. */
+/** Links between the reports, shown at the top of each one. "All companies" goes along. */
 export function ReportsHub() {
   const pathname = usePathname() || "";
-  const companyId = useSearchParams().get("companyId") || "";
-  const suffix = companyId ? `?companyId=${encodeURIComponent(companyId)}` : "";
+  const suffix = useSearchParams().get("companyId") === "all" ? "?companyId=all" : "";
   return (
     <nav aria-label="Reports" className="inline-flex flex-wrap gap-0.5 p-0.5 rounded-xl bg-[var(--fill)] print:hidden">
       {REPORTS.map((r) => {
@@ -48,89 +45,43 @@ export function ReportsHub() {
   );
 }
 
-export interface ReportCompanyOption {
-  id: string;
-  name: string;
-  isActive: boolean;
-  gst: boolean;
-}
-
 /**
- * The company the reports are for, from the address (?companyId=; empty = all companies),
- * and the companies to choose from. Changing it keeps the other parts of the address.
+ * A report is for the company being worked in (the switch at the top of the menu). ?companyId=all in the address shows all
+ * companies together. Changing it keeps the other parts of the address.
  */
 export function useReportCompany() {
   const params = useSearchParams();
   const pathname = usePathname() || "";
-  const companyId = params.get("companyId") || "";
-  const [companies, setCompanies] = useState<ReportCompanyOption[] | null>(null);
+  const { current, companies } = useCompany();
+  const manyCompanies = companies.length > 1;
+  const all = manyCompanies && params.get("companyId") === "all";
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/companies", { credentials: "include", cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : []))
-      .catch(() => [])
-      .then((rows: Company[]) => {
-        if (cancelled) return;
-        const list = (Array.isArray(rows) ? rows : []).map((c) => ({
-          id: c.id,
-          name: companyLabel(c),
-          isActive: c.isActive !== false,
-          gst: isGstRegistered(c.gstType),
-        }));
-        // Switched-on companies first (oldest first, as the list comes), then switched-off ones.
-        setCompanies([...list.filter((c) => c.isActive), ...list.filter((c) => !c.isActive)]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const setCompanyId = (id: string) => {
+  const setAll = (on: boolean) => {
     const next = new URLSearchParams(params.toString());
-    if (id) next.set("companyId", id);
+    if (on) next.set("companyId", "all");
     else next.delete("companyId");
     const qs = next.toString();
     window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
 
-  const chosen = (companies || []).find((c) => c.id === companyId) || null;
-  /** Query string part for a report API: "&companyId=…" or "". */
-  const apiParam = companyId ? `&companyId=${encodeURIComponent(companyId)}` : "";
-  return { companyId, setCompanyId, companies, chosen, apiParam };
+  /** The one company shown; null for all together, and when there is only one company to speak of. */
+  const chosen = all || !manyCompanies ? null : current;
+  /** Query string part for a report API: "&companyId=all" or "". */
+  const apiParam = all ? "&companyId=all" : "";
+  return { all, setAll, manyCompanies, chosen, apiParam };
 }
 
-/**
- * "Company" choice for a report: All companies (when allowed) and each company by name.
- * Not shown when there is only one company.
- */
-export function CompanyPicker({
-  companies,
-  value,
-  onChange,
-  allowAll = true,
-  className = "",
-}: {
-  companies: ReportCompanyOption[] | null;
-  value: string;
-  onChange: (id: string) => void;
-  allowAll?: boolean;
-  className?: string;
-}) {
-  if (!companies || companies.length <= 1) return null;
-  const known = !value || companies.some((c) => c.id === value);
+/** "This company" or "All companies" for a report. Not shown when there is only one company. */
+export function CompanyPicker({ all, onChange, className = "" }: { all: boolean; onChange: (all: boolean) => void; className?: string }) {
+  const { current, companies } = useCompany();
+  if (!current || companies.length <= 1) return null;
   return (
     <label className="flex items-center gap-2 min-w-0 max-w-full text-sm text-slate-600 print:hidden">
       <span className="shrink-0">Company</span>
       {/* Long company names must not push the page wider than the screen */}
-      <select aria-label="Company" value={known ? value : ""} onChange={(e) => onChange(e.target.value)} className={`${className} min-w-0 max-w-full sm:max-w-xs`}>
-        {allowAll && <option value="">All companies</option>}
-        {companies.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-            {c.isActive ? "" : " (switched off)"}
-          </option>
-        ))}
+      <select aria-label="Company" value={all ? "all" : ""} onChange={(e) => onChange(e.target.value === "all")} className={`${className} min-w-0 max-w-full sm:max-w-xs`}>
+        <option value="">{current.name}</option>
+        <option value="all">All companies</option>
       </select>
     </label>
   );

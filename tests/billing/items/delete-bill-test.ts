@@ -16,7 +16,23 @@ const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
     const b = await store.createBill({ companyId: company.id, customerName: "Delete Test", customerPhone: "9" + String(Date.now()).slice(-9),
       rentalStartDate: today, rentalEndDate: today, documentLines: [{ entryType: "product", productId: pA.id, itemName: pA.name, quantity: 10, unitPrice: 100 }], actor });
     const id = b.id;
-    check("open bill: delete refused", /Only a finished bill/.test(await err(() => store.deleteFinishedBill(id, "test reason", actor))));
+    // An open bill whose goods are out: deleted with its payment, and the pieces are back in stock
+    const free = async () => Number((await store.getProducts()).find((p: any) => p.id === pA.id)!.availableQuantity);
+    const o = await store.createBill({ companyId: company.id, customerName: "Delete Open", customerPhone: "8" + String(Date.now()).slice(-9),
+      rentalStartDate: today, rentalEndDate: today, documentLines: [{ entryType: "product", productId: pA.id, itemName: pA.name, quantity: 6, unitPrice: 100 }], actor });
+    const og = (await store.getBill(o.id))!;
+    const freeBefore = await free();
+    await store.createGatePass({ companyId: og.companyId, customerId: og.customerId, customerName: og.customerName, destinationBranch: "Main Branch",
+      destinationAddress: og.customerAddress, billId: o.id, expectedReturnDate: og.expectedReturnDate, actor, items: [{ productId: pA.id, itemName: pA.name, quantityDispatched: 6 }] });
+    await store.recordPayment({ billId: o.id, paymentType: "SECURITY_DEPOSIT", amount: 300, paymentMethod: "CASH", actor });
+    await store.recordPayment({ billId: o.id, paymentType: "RENTAL_PAYMENT", amount: 200, paymentMethod: "CASH", actor });
+    const freeOut = await free();
+    await store.deleteFinishedBill(o.id, "Made by mistake", actor);
+    const od = (await store.getBill(o.id))!;
+    check("open bill deleted: cancelled, nothing paid or held", od.status === "CANCELLED" && Number(od.amountPaid) === 0 && Number(od.securityDepositHeld) === 0, `${od.status} ${od.amountPaid} ${od.securityDepositHeld}`);
+    check("open bill deleted: the 6 pieces out are back in stock", freeOut === freeBefore - 6 && (await free()) === freeBefore, `${freeBefore} ${freeOut} ${await free()}`);
+    const o2 = await err(() => store.deleteFinishedBill(o.id, "again", actor));
+    check("open bill deleted twice: stock goes back once", /already deleted/.test(o2) && (await free()) === freeBefore, o2);
     const g = (await store.getBill(id))!;
     await store.createGatePass({ companyId: g.companyId, customerId: g.customerId, customerName: g.customerName, destinationBranch: "Main Branch",
       destinationAddress: g.customerAddress, billId: id, expectedReturnDate: g.expectedReturnDate, actor, items: [{ productId: pA.id, itemName: pA.name, quantityDispatched: 10 }] });

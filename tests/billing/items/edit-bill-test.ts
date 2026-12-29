@@ -122,8 +122,8 @@ const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
     check("history: opened again 3 times", labels.filter((l: string) => l === "Bill opened again").length === 3, JSON.stringify(labels));
     const sum = (hist || []).find((h: any) => h.action_label === "Finished bill edited")?.details?.summary || "";
     check("history says what changed", /charge names changed/.test(sum), sum);
-    const t7 = (hist || []).find((h: any) => /Transport ₹500\.00 → ₹700\.00/.test(h.details?.summary || ""))?.details?.summary || "";
-    check("history: transport change in words", /Transport ₹500\.00 → ₹700\.00/.test(t7), t7);
+    const t7 = (hist || []).find((h: any) => /To and Fro ₹500\.00 → ₹700\.00/.test(h.details?.summary || ""))?.details?.summary || "";
+    check("history: transport change in words", /To and Fro ₹500\.00 → ₹700\.00/.test(t7), t7);
 
     console.log(fails === 0 ? "ALL PASSED" : `${fails} FAILED`);
     process.exit(fails === 0 ? 0 : 1);

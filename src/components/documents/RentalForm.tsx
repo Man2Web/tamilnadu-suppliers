@@ -36,6 +36,7 @@ import { loadList } from "@/lib/utils/loadList";
 import { phoneDigits } from "@/lib/utils/phone";
 import { useLatest } from "@/lib/utils/useLatest";
 import { generateUuid } from "@/lib/utils/uuid";
+import { useCompany, type CompanyChoice } from "@/components/company/CompanyContext";
 import type { Bill, Company, Customer, GatePass, Product, Quotation } from "@/lib/types";
 
 // ============================================================================
@@ -79,6 +80,8 @@ type FormState = {
   shipToName: string;
   shipToAddress: string;
   sameShip: boolean;
+  /** Typed by hand on a saved bill or quotation */
+  number: string;
   hall: string;
   eventName: string;
   /** The Date: first day of the rental */
@@ -140,10 +143,10 @@ const linesOf = (doc: Bill | Quotation): SavedLine[] => {
   return branches.length > 0 ? branches.flatMap((b) => b.items || []) : ((doc as Quotation).items as SavedLine[]) || [];
 };
 
-function newState(): FormState {
+function newState(companyId: string): FormState {
   const today = todayInIndia();
   return {
-    companyId: "", customerId: "", customerName: "", customerPhone: "", customerAddress: "", customerGstin: "", shipToName: "", shipToAddress: "", sameShip: true,
+    companyId, customerId: "", customerName: "", customerPhone: "", customerAddress: "", customerGstin: "", shipToName: "", shipToAddress: "", sameShip: true, number: "",
     hall: "", eventName: "", date: today, deliveryDate: "", deliveryTime: "", docDate: today, gstState: "", gstTouched: false, rows: [blankRow(FIRST_LINE)],
     transport: "", loading: "", labour: "", discount: "", others: [], advance: "", deposit: "", extraDays: "",
   };
@@ -165,9 +168,10 @@ function savedState(doc: Bill | Quotation, isBill: boolean, lines: SavedLine[]):
     customerPhone: doc.customerPhone || "",
     customerAddress: doc.customerAddress || "",
     customerGstin: doc.customerGstin || "",
-    shipToName: (isBill && bill.shipToName) || "",
-    shipToAddress: (isBill && bill.shipToAddress) || "",
-    sameShip: !isBill || (!bill.shipToName && !bill.shipToAddress),
+    shipToName: doc.shipToName || "",
+    shipToAddress: doc.shipToAddress || "",
+    sameShip: !doc.shipToName && !doc.shipToAddress,
+    number: (isBill ? bill.billNumber : quote.quotationNumber) || "",
     hall,
     eventName: doc.eventName || "",
     date,
@@ -226,6 +230,29 @@ function Field({ label, htmlFor, children, top }: { label: string; htmlFor?: str
   );
 }
 
+/** An amount that is worked out, and can be typed too: the rate (or the discount) then follows. Taken over on Enter or on leaving the box. */
+function AmountBox({ id, label, value, onType, skipTab, className = "" }: { id?: string; /** Tab goes from the rate straight to the next item */ skipTab?: boolean; label: string; value: number; onType: (v: number) => void; className?: string }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      tabIndex={skipTab ? -1 : undefined}
+      aria-label={label}
+      value={typed ?? value.toFixed(2)}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => /^\d*\.?\d{0,2}$/.test(e.target.value) && setTyped(e.target.value)}
+      onBlur={() => {
+        if (typed !== null && typed !== "" && Math.abs(Number(typed) - value) > 0.004) onType(Number(typed));
+        setTyped(null);
+      }}
+      className={`${numCls} ${className}`}
+    />
+  );
+}
+
 function MoneyRow({ id, label, value, onChange, minus }: { id: string; label: string; value: string; onChange: (v: string) => void; minus?: boolean }) {
   return (
     <div className="flex items-center justify-between gap-3">
@@ -235,9 +262,26 @@ function MoneyRow({ id, label, value, onChange, minus }: { id: string; label: st
   );
 }
 
-export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: { kind: "bill" | "quotation"; bill?: Bill; quotation?: Quotation; gatePasses?: GatePass[] }) {
+interface RentalFormProps {
+  kind: "bill" | "quotation";
+  bill?: Bill;
+  quotation?: Quotation;
+  gatePasses?: GatePass[];
+}
+
+/** A new bill or quotation is from the company being worked in, so the form opens once that is known. */
+export default function RentalForm(props: RentalFormProps) {
+  const { current } = useCompany();
+  if (props.bill || props.quotation) return <FormBody {...props} company={null} />;
+  if (!current) return <p role="status" className="py-16 text-center text-base text-slate-600">Loading…</p>;
+  return <FormBody {...props} company={current} />;
+}
+
+function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFormProps & { company: CompanyChoice | null }) {
   const router = useRouter();
   const { fetchWithAuth } = useAuth();
+  const { companies: allCompanies, switchTo } = useCompany();
+  const manyCompanies = allCompanies.length > 1;
   const isBill = kind === "bill";
   const doc = (isBill ? bill : quotation) || null;
   const isNew = !doc;
@@ -248,7 +292,7 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
 
   const savedLines = useMemo(() => (doc ? linesOf(doc) : []), [doc]);
   const before = useMemo(() => new Map(savedLines.map((l) => [String(l.id), l])), [savedLines]);
-  const [f, setF] = useState<FormState>(() => (doc ? savedState(doc, isBill, savedLines) : newState()));
+  const [f, setF] = useState<FormState>(() => (doc ? savedState(doc, isBill, savedLines) : newState(company?.id || "")));
   const [atStart] = useState(f);
   const [startText] = useState(() => JSON.stringify(f));
   const firstLineId = useRef(generateUuid());
@@ -262,7 +306,7 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
   const [addNew, setAddNew] = useState<{ rowId: string; name: string } | null>(null);
   const [itemNotice, setItemNotice] = useState<string | null>(null);
   const [openList, setOpenList] = useState<{ id: string; n: number } | null>(null);
-  const [showMore, setShowMore] = useState(() => !!f.deliveryDate || !!f.deliveryTime || (!!doc && f.docDate !== f.date));
+  const [showMore, setShowMore] = useState(() => !!f.deliveryDate || !!f.deliveryTime || (!!doc && isBill && f.docDate !== f.date));
   // Pieces that would go back to stock, asked once before saving
   const [askPutBack, setAskPutBack] = useState<{ name: string; toStock: number }[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -272,7 +316,8 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
   const changed = JSON.stringify(f) !== startText;
   const pickedCount = f.rows.filter((r) => !r.removed && r.productId).length;
   const copy = useTypedCopy<{ form: FormState; basedOn: string }>({
-    name: doc ? `${kind}_${doc.id}` : kind,
+    // Every company has its own unfinished bill
+    name: doc ? `${kind}_${doc.id}` : !company || company.isMain ? kind : `${kind}_${company.id}`,
     data: { form: f, basedOn: String(doc?.updatedAt || "") },
     about: `${f.customerName.trim() || "No customer name yet"}, ${pickedCount} ${pickedCount === 1 ? "item" : "items"}`,
     worthKeeping: doc ? changed : f.customerName.trim().length > 0 || pickedCount > 0,
@@ -318,11 +363,7 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
   useEffect(() => {
     // These keep trying while the internet is weak
     const stop = [
-      loadList<Company>("/api/companies", (data) => {
-        setCompanies(data);
-        const active = data.filter((c) => c.isActive !== false);
-        if (isNew && active.length > 0) setF((prev) => (prev.companyId ? prev : { ...prev, companyId: active[0].id }));
-      }),
+      loadList<Company>("/api/companies", setCompanies),
       loadList<Product>("/api/products", (data) => {
         setProducts(data);
         setProductsHere(true);
@@ -538,9 +579,7 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
   const save = async (saidYes = false) => {
     if (savingNow.current) return;
     setError(null);
-    if (isNew && !f.companyId) {
-      return fail(companies.length === 0 ? "No company is switched on. Ask the owner to switch one on in Companies." : `Choose which company the ${word} is from.`, "form-company");
-    }
+    if (company && !company.isActive) return fail(`${company.name} is switched off. Press the company name at the top and choose another company.`);
     if (!f.customerName.trim()) {
       document.querySelector<HTMLInputElement>("#form-customer input")?.focus();
       return fail("Type the customer name.");
@@ -552,6 +591,7 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
     if (!f.sameShip && !f.shipToName.trim() && !f.shipToAddress.trim()) return fail("Type the Shipped to name or address, or tick Same as Billed to.", "form-ship-name");
     if (!isRealDate(f.date) && (isNew || f.date !== atStart.date)) return fail("Choose the date.", "form-date");
     if (!isRealDate(f.docDate)) return fail(`Choose the ${word} date.`);
+    if (doc && !f.number.trim()) return fail(`Type the ${word} number.`, "form-number");
     if (bill && f.docDate !== atStart.docDate && isRealDate(atStart.docDate)) {
       const year = billYearOf(atStart.docDate);
       if (f.docDate < year.start || f.docDate > year.end) {
@@ -598,6 +638,8 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
       if (!res.ok || !id) throw new Error(data.error || `Could not save the ${word}. Please try again.`);
       copy.done();
       keepSavedMessage(id, savedWords(data));
+      // The bill went to another company: this phone or computer goes there with it, and the bill opens
+      if (companyChanged) return void (await switchTo(f.companyId, `${listHref}/${id}`));
       if (doc) router.replace(`${listHref}/${id}`);
       else router.push(`${listHref}/${id}`);
     } catch (e) {
@@ -663,6 +705,8 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
       customerPhone: f.customerPhone.trim(),
       customerAddress: f.customerAddress.trim(),
       customerGstin: isGst ? f.customerGstin.trim() || null : doc?.customerGstin || null,
+      shipToName: f.sameShip ? "" : f.shipToName.trim(),
+      shipToAddress: f.sameShip ? "" : f.shipToAddress.trim(),
       deliveryLocation: hall || null,
       placeOfSupply: hall || null,
       eventName: f.eventName.trim() || null,
@@ -685,6 +729,8 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
           ...common,
           ...quoteMoney,
           quotationDate: f.docDate,
+          ...(f.number.trim() !== atStart.number ? { quotationNumber: f.number.trim() } : {}),
+          ...(f.customerId && f.customerId !== atStart.customerId ? { customerId: f.customerId } : {}),
           ...(dates.changed ? { rentalStartDate: dates.from, rentalEndDate: dates.to, rentalDays: dates.days, expectedReturnDate: dates.to } : {}),
           // Sent only once chosen, so an older quotation keeps its GST until somebody picks a state
           ...(f.gstTouched && f.gstState !== OTHER_STATE_PENDING ? { supplyState: f.gstState } : {}),
@@ -700,8 +746,6 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
             ...fresh,
             billDate: f.docDate,
             rentalEndDate: dates.to,
-            shipToName: f.sameShip ? "" : f.shipToName.trim(),
-            shipToAddress: f.sameShip ? "" : f.shipToAddress.trim(),
             advancePaid: num(f.advance),
           },
         }
@@ -714,7 +758,8 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
       customerName: f.customerName, customerPhone: f.customerPhone, customerAddress: f.customerAddress, customerGstin: f.customerGstin,
       shipToName: f.sameShip ? "" : f.shipToName, shipToAddress: f.sameShip ? "" : f.shipToAddress,
     };
-    const partyChanged = (Object.keys(party) as (keyof typeof party)[]).some((k) => party[k].trim() !== atStart[k].trim());
+    const otherCustomer = !!f.customerId && f.customerId !== atStart.customerId;
+    const partyChanged = otherCustomer || (Object.keys(party) as (keyof typeof party)[]).some((k) => party[k].trim() !== atStart[k].trim());
     const event = {
       ...(f.hall.trim() !== atStart.hall ? { place: f.hall.trim() } : {}),
       ...(f.eventName.trim() !== atStart.eventName.trim() ? { eventName: f.eventName.trim() } : {}),
@@ -748,9 +793,9 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
           ...(datesBefore && extraDays !== datesBefore.extraDays ? { extraDays } : {}),
         },
         ...(saidYes ? { putSentBack: true } : {}),
-        ...(partyChanged ? { parties: party } : {}),
+        ...(partyChanged ? { parties: { ...party, ...(otherCustomer ? { customerId: f.customerId } : {}) } } : {}),
         ...(Object.keys(event).length > 0 ? { event } : {}),
-        ...(companyChanged ? { companyId: f.companyId } : {}),
+        ...(companyChanged ? { companyId: f.companyId } : f.number.trim() !== atStart.number ? { billNumber: f.number.trim() } : {}),
         ...(f.gstTouched && f.gstState !== OTHER_STATE_PENDING ? { supplyState: f.gstState } : {}),
         charges: chargesBody(),
       },
@@ -770,7 +815,7 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
 
   // ------------------------------------------------------------------ Screen
   const title = doc ? `Edit ${word} ${number}` : `New ${word}`;
-  const canChooseCompany = companyChoices.length > 1 && (isNew || isBill);
+  const canChooseCompany = companyChoices.length > 1 && !!bill;
   let lineNo = 0;
 
   const moveButtons = (r: Row) => {
@@ -786,10 +831,27 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
       </>
     );
   };
+  /** The amount of a line typed by hand: the rate follows. */
+  const typeAmount = (r: Row, amount: number) => update(r.id, { unitPrice: String(round2(amount / (Math.max(1, num(r.quantity)) * Math.max(1, num(r.days))))) });
+  /** The total typed by hand: the discount follows, GST included. */
+  const typeTotal = (wanted: number) => {
+    const rate = fin.taxableAmount > 0 ? Math.round((fin.totalTax / fin.taxableAmount) * 100) : 0;
+    const before = round2(fin.taxableAmount + num(f.discount));
+    const discount = round2(before - Math.max(0, wanted - extrasOnTop) / (1 + rate / 100));
+    if (discount < 0) setError("The total can be made smaller here. To charge more, change a rate or add a charge.");
+    else setError(null);
+    set({ discount: discount > 0 ? String(discount) : "" });
+  };
   const bin = (r: Row) => (
     <button type="button" tabIndex={-1} onClick={() => removeRow(r)} className={`${iconCls} text-slate-500 hover:!text-rose-700 hover:!bg-rose-50`} aria-label="Remove line" title="Remove">
       <Trash2 className="w-[18px] h-[18px]" />
     </button>
+  );
+
+  const docDateField = (
+    <Field label={isBill ? "Bill date" : "Quotation date"} htmlFor="form-doc-date">
+      <input id="form-doc-date" type="date" value={f.docDate} onChange={(e) => set({ docDate: e.target.value })} className={boxCls} />
+    </Field>
   );
 
   return (
@@ -798,7 +860,7 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
         <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
         {canChooseCompany && (
           <label className="flex items-center gap-3 w-full sm:w-auto min-w-0 text-base text-slate-700">
-            <span className="shrink-0">{isBill ? "Bill from" : "Quotation from"}</span>
+            <span className="shrink-0">Bill from</span>
             <select id="form-company" value={f.companyId} onChange={(e) => set({ companyId: e.target.value })} className={`${boxCls} sm:w-auto min-w-0`}>
               {companyChoices.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -807,6 +869,11 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
               ))}
             </select>
           </label>
+        )}
+        {company && manyCompanies && (
+          <p className="text-base text-slate-700">
+            From <span className="font-semibold text-slate-900">{company.name}</span>
+          </p>
         )}
       </div>
 
@@ -858,30 +925,34 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
                 <input id="form-gstin" type="text" autoComplete="off" value={f.customerGstin} onChange={(e) => set({ customerGstin: e.target.value.toUpperCase() })} placeholder="If any" className={boxCls} />
               </Field>
             )}
-            {isBill && (
+            <Field label="Shipped to">
+              <label className="inline-flex items-center gap-2 min-h-10 text-base text-slate-800 cursor-pointer">
+                <input type="checkbox" className="w-5 h-5 accent-blue-700" checked={f.sameShip} onChange={(e) => set({ sameShip: e.target.checked })} />
+                Same as Billed to
+              </label>
+            </Field>
+            {!f.sameShip && (
               <>
-                <Field label="Shipped to">
-                  <label className="inline-flex items-center gap-2 min-h-10 text-base text-slate-800 cursor-pointer">
-                    <input type="checkbox" className="w-5 h-5 accent-blue-700" checked={f.sameShip} onChange={(e) => set({ sameShip: e.target.checked })} />
-                    Same as Billed to
-                  </label>
+                <Field label="Name" htmlFor="form-ship-name">
+                  <input id="form-ship-name" type="text" autoComplete="off" value={f.shipToName} onChange={(e) => set({ shipToName: e.target.value })} className={boxCls} />
                 </Field>
-                {!f.sameShip && (
-                  <>
-                    <Field label="Name" htmlFor="form-ship-name">
-                      <input id="form-ship-name" type="text" autoComplete="off" value={f.shipToName} onChange={(e) => set({ shipToName: e.target.value })} className={boxCls} />
-                    </Field>
-                    <Field label="Address" htmlFor="form-ship-address" top>
-                      <textarea id="form-ship-address" rows={1} value={f.shipToAddress} onChange={(e) => set({ shipToAddress: e.target.value })} className={`${boxCls} !h-auto min-h-11 lg:min-h-10 py-2 leading-snug [field-sizing:content] resize-none`} />
-                    </Field>
-                  </>
-                )}
+                <Field label="Address" htmlFor="form-ship-address" top>
+                  <textarea id="form-ship-address" rows={1} value={f.shipToAddress} onChange={(e) => set({ shipToAddress: e.target.value })} className={`${boxCls} !h-auto min-h-11 lg:min-h-10 py-2 leading-snug [field-sizing:content] resize-none`} />
+                </Field>
               </>
             )}
           </section>
 
           <section aria-label="Function" className="space-y-2 max-lg:pt-3">
             <h2 className="text-base font-semibold text-slate-900">Function</h2>
+            {doc && (
+              <>
+                <Field label={isBill ? "Bill no." : "Quotation no."} htmlFor="form-number">
+                  <input id="form-number" type="text" autoComplete="off" maxLength={40} disabled={companyChanged} value={companyChanged ? "New number" : f.number} onChange={(e) => set({ number: e.target.value })} className={boxCls} />
+                </Field>
+                {!isBill && docDateField}
+              </>
+            )}
             <Field label="Date" htmlFor="form-date">
               <input id="form-date" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} className={boxCls} />
             </Field>
@@ -899,9 +970,7 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
                     <input id="form-time" type="time" aria-label="Delivery time" value={f.deliveryTime} onChange={(e) => set({ deliveryTime: e.target.value })} className={boxCls} />
                   </div>
                 </Field>
-                <Field label={isBill ? "Bill date" : "Quotation date"} htmlFor="form-doc-date">
-                  <input id="form-doc-date" type="date" value={f.docDate} onChange={(e) => set({ docDate: e.target.value })} className={boxCls} />
-                </Field>
+                {(isNew || isBill) && docDateField}
               </>
             ) : (
               <button type="button" onClick={() => setShowMore(true)} className={linkCls}>
@@ -1009,7 +1078,9 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
                           <span aria-hidden="true" className={smallCls}>Rate (₹)</span>
                           <NumberInput id={`rate-${r.id}`} data-box="rate" min="0" step="0.01" value={r.unitPrice} onChange={(e) => update(r.id, { unitPrice: e.target.value })} className={numCls} aria-label="Rate" placeholder="0" />
                         </div>
-                        <span className="order-8 hidden xl:block text-right text-base font-medium tabular-nums text-slate-900">{formatINR(amountOf(r))}</span>
+                        <span className="order-8 hidden xl:block">
+                          <AmountBox skipTab label="Amount" value={amountOf(r)} onType={(v) => typeAmount(r, v)} />
+                        </span>
                       </>
                     )}
                   </div>
@@ -1038,7 +1109,8 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
                       )}
                       <span className="xl:hidden ml-auto flex items-center gap-1">
                         {moveButtons(r)}
-                        <span className="pl-1 text-base font-semibold tabular-nums text-slate-900">{formatINR(amountOf(r))}</span>
+                        <span className="pl-1 text-base text-slate-600">₹</span>
+                        <AmountBox skipTab label="Amount" value={amountOf(r)} onType={(v) => typeAmount(r, v)} className="!w-28" />
                       </span>
                     </div>
                   )}
@@ -1093,8 +1165,8 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
               <span>Items</span>
               <span className="tabular-nums pr-3">{formatINR(itemsTotal)}</span>
             </div>
-            <MoneyRow id="form-transport" label="Transport" value={f.transport} onChange={(v) => set({ transport: v })} />
-            <MoneyRow id="form-loading" label="Loading" value={f.loading} onChange={(v) => set({ loading: v })} />
+            <MoneyRow id="form-transport" label="To and Fro" value={f.transport} onChange={(v) => set({ transport: v })} />
+            <MoneyRow id="form-loading" label="Loading and Unloading" value={f.loading} onChange={(v) => set({ loading: v })} />
             <MoneyRow id="form-labour" label="Labour" value={f.labour} onChange={(v) => set({ labour: v })} />
             {f.others.map((c, i) => {
               const patch = (p: Partial<ChargeRow>) => set({ others: f.others.map((x) => (x.key === c.key ? { ...x, ...p } : x)) });
@@ -1133,8 +1205,8 @@ export default function RentalForm({ kind, bill, quotation, gatePasses = [] }: {
               </div>
             )}
             <div className="flex justify-between pt-2 border-t border-slate-200 text-lg font-semibold text-slate-900">
-              <span>Total</span>
-              <span className="tabular-nums pr-3">{formatINR(total)}</span>
+              <label htmlFor="form-total" className="self-center">Total</label>
+              <AmountBox id="form-total" label="Total" value={total} onType={typeTotal} className="max-w-36 font-semibold" />
             </div>
             {isBill && isNew && <MoneyRow id="form-advance" label="Advance paid now" value={f.advance} onChange={(v) => set({ advance: v })} />}
             {!isNew && paid > 0 && (

@@ -14,10 +14,10 @@ export const POST = withRequestKey(async function POST(req: Request, { params }:
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const current = await store.getBill(id);
-    // A finished bill can only be deleted by the owner or an admin
-    if (current && ["CLOSED", "SETTLED", "PAID"].includes(String(current.status))) {
+    // The owner or an admin can delete a bill at any stage; a finished one can only be deleted, not cancelled
+    if (current && (body.delete === true || ["CLOSED", "SETTLED", "PAID"].includes(String(current.status)))) {
       if (actor?.role !== "SUPER_ADMIN" && actor?.role !== "ADMIN") {
-        return NextResponse.json({ error: "Only the owner or admin can delete a finished bill." }, { status: 403 });
+        return NextResponse.json({ error: "Only the owner or admin can delete a bill." }, { status: 403 });
       }
       const deleted = await store.deleteFinishedBill(id, String(body.reason || ""), actor);
       return NextResponse.json({ success: true, message: `Bill #${deleted.billNumber} deleted.`, bill: deleted });

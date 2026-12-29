@@ -11,7 +11,7 @@ import { friendlyApiError } from "@/lib/db/friendlyError";
 import { todayInIndia } from "@/lib/books/dashboard";
 import { buildGstReport, isMonthKey } from "@/lib/books/reports";
 import { buildGstReportWorkbook, gstReportFileName } from "@/lib/excel/gstReportExcel";
-import { pickReportCompany } from "@/lib/books/companies";
+import { reportCompany } from "@/lib/company/current";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
       booksStore.getExpenses(),
       booksStore.getPayables(),
     ]);
-    const picked = pickReportCompany(companies, params.get("companyId"));
+    const picked = await reportCompany(req);
     if (picked.error) return NextResponse.json({ error: picked.error }, { status: 400 });
     const report = buildGstReport({ bills, companies, expenses, purchases: payables.purchases, month, companyId: picked.company?.id || null });
 

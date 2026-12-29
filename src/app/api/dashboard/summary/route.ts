@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { NextRequest, NextResponse } from "next/server";
+import { companyScope } from "@/lib/company/current";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkPermissionGuardAsync } from "@/lib/auth/serverAuth";
 
@@ -19,7 +20,9 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const summary = await store.getDashboardSummary();
+    const { scope, refused } = await companyScope(req);
+    if (refused) return refused;
+    const summary = await store.getDashboardSummary(scope.has);
     return NextResponse.json(summary, {
       headers: {
         "Cache-Control": "private, no-cache, no-store, must-revalidate",

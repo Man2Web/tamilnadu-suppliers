@@ -295,7 +295,7 @@ export default function CompaniesPage() {
                     </code>
                   </div>
                   <div className="text-slate-700">Quotation: <code className="text-indigo-700 font-semibold">{c.quotationPrefix}</code></div>
-                  <div className="text-slate-700">Gate pass: <code className="text-emerald-700 font-semibold">{c.gatePassPrefix}</code></div>
+                  <div className="text-slate-700">Delivery challan: <code className="text-emerald-700 font-semibold">{c.gatePassPrefix}</code></div>
                 </div>
               </div>
             </div>

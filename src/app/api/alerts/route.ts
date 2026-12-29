@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import { companyScope } from "@/lib/company/current";
 import store from "@/lib/db/store";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { isImportedBill } from "@/lib/excel/importedBill";
@@ -94,9 +95,11 @@ export async function GET(req: Request) {
   try {
     const alerts: DeliveryAlert[] = [];
 
+    const { scope, refused } = await companyScope(req);
+    if (refused) return refused;
     const [quotations, bills] = await Promise.all([
-      can(canOrders) ? store.getQuotations() : Promise.resolve([]),
-      can(canBills) ? store.getBills() : Promise.resolve([]),
+      can(canOrders) ? store.getQuotations().then((list) => list.filter((q) => scope.has(q.companyId))) : Promise.resolve([]),
+      can(canBills) ? store.getBills().then((list) => list.filter((b) => scope.has(b.companyId))) : Promise.resolve([]),
     ]);
 
     for (const q of quotations) {

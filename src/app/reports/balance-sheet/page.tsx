@@ -6,7 +6,7 @@ import { Printer } from "lucide-react";
 import type { BalanceSheet } from "@/lib/books/reports";
 import { todayInIndia } from "@/lib/books/dashboard";
 import { OwnerOnly, fieldCls, secondaryBtn } from "@/components/books/ui";
-import { Card, CompanyPicker, MoneyRow, Notice, ReportsHub, dateLabel, money, useReport, useReportCompany } from "@/components/reports/ReportParts";
+import { Card, MoneyRow, Notice, ReportsHub, dateLabel, money, useReport, useReportCompany } from "@/components/reports/ReportParts";
 import DownloadExcel from "@/components/ui/DownloadExcel";
 
 // ============================================================================
@@ -21,10 +21,9 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 function BalanceSheetScreen() {
   const today = todayInIndia();
   const [date, setDate] = useState(today);
-  const { companyId, setCompanyId, companies, apiParam } = useReportCompany();
-  const { data, error, loading } = useReport<BalanceSheet>(`/api/reports/balance-sheet?date=${date}${apiParam}`);
+  const { manyCompanies } = useReportCompany();
+  const { data, error, loading } = useReport<BalanceSheet>(`/api/reports/balance-sheet?date=${date}&companyId=all`);
   const have = data?.have;
-  const manyCompanies = (companies?.length || 0) > 1;
   const owe = data?.owe;
 
   return (
@@ -39,7 +38,6 @@ function BalanceSheetScreen() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
-          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
           <label className="flex items-center gap-2 text-sm text-slate-600">
             On
             <input
@@ -102,7 +100,6 @@ function BalanceSheetScreen() {
 
       {data && have && owe && (
         <>
-          {data.company && <Notice>Balance sheet is for all companies together (cash and bank are shared).</Notice>}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card title="What you have" className="pb-3">
               <div className="px-5 mt-2">

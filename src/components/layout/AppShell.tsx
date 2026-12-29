@@ -3,7 +3,8 @@
 import { NoticeHost } from "@/components/ui/Notice";
 import React, { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { SectionTabs, SideMenu, TabBar, TopBar, isComposing } from "./AppMenu";
+import { SectionTabs, SideMenu, TabBar, TopBar } from "./AppMenu";
+import { isComposing } from "./composing";
 import { useNotifications } from "./NotificationsBell";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
 import { useAuth } from "@/lib/auth/AuthContext";

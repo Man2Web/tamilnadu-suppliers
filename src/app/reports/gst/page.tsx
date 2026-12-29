@@ -4,10 +4,10 @@ import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { Download, Printer } from "lucide-react";
 import type { GstAmounts, GstReport } from "@/lib/books/reports";
+import { useCompany } from "@/components/company/CompanyContext";
 import { OwnerOnly, fieldCls, primaryBtn, secondaryBtn } from "@/components/books/ui";
 import {
   Card,
-  CompanyPicker,
   MoneyRow,
   Notice,
   ReportsHub,
@@ -17,16 +17,14 @@ import {
   tdCls,
   thCls,
   useReport,
-  useReportCompany,
 } from "@/components/reports/ReportParts";
 
 // ============================================================================
 // GST report for one month: what to pay the government (GSTR-3B), bills with
 // a customer GSTIN (B2B), bills without (B2C), and the HSN/SAC summary.
 // "Download for CA" gives the same figures as an Excel file.
-// GST is filed per GSTIN, so there is no "All companies" here: the company
-// chosen on the other reports (?companyId=) is used when it is registered for
-// GST, otherwise the first GST company.
+// GST is filed per GSTIN, so there is no "All companies" here: it is always the
+// company being worked in. One without GST has no GST report.
 // ============================================================================
 
 const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
@@ -54,12 +52,13 @@ const taxHeads = (
 
 function GstScreen() {
   const [month, setMonth] = useState(thisMonth());
-  const { companyId, setCompanyId, companies, chosen, apiParam } = useReportCompany();
-  const query = `month=${month}${apiParam}`;
-  const { data, error, loading } = useReport<GstReport>(`/api/reports/gst?${query}`);
+  const { current } = useCompany();
+  const query = `month=${month}`;
+  const { data: found, error, loading } = useReport<GstReport>(`/api/reports/gst?${query}`);
+  // The server answers with a GST company; for a company without GST that is another one, so nothing is shown.
+  const notGst = !!found?.company && !!current && found.company.id !== current.id;
+  const data = notGst ? null : found;
   const s = data?.summary;
-  // The company chosen on the other reports is not registered for GST: say which company is shown instead.
-  const notGst = !!data?.company && !!companyId && data.company.id !== companyId && !!chosen;
 
   return (
     <div className="max-w-[1440px] mx-auto flex flex-col gap-6">
@@ -83,13 +82,6 @@ function GstScreen() {
               className={`${fieldCls} sm:w-auto! h-10 text-sm`}
             />
           </label>
-          <CompanyPicker
-            companies={companies ? companies.filter((c) => c.gst) : null}
-            value={data?.company?.id || ""}
-            onChange={setCompanyId}
-            allowAll={false}
-            className={`${fieldCls} sm:w-auto! h-10 text-sm`}
-          />
           <button type="button" onClick={() => window.print()} className={secondaryBtn} disabled={!data}>
             <Printer className="w-4 h-4" strokeWidth={1.5} />
             Print
@@ -111,9 +103,9 @@ function GstScreen() {
       {error && <Notice tone="error">{error}</Notice>}
       {loading && <p className="py-12 text-center text-base text-slate-500">Loading…</p>}
 
-      {notGst && data?.company && (
+      {notGst && (
         <Notice>
-          {chosen?.name} is not registered for GST, so it has no GST report. Showing {data.company.name}.
+          {current?.name} is not registered for GST, so it has no GST report.
         </Notice>
       )}
 

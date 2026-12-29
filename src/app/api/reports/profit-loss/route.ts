@@ -9,7 +9,7 @@ import { requireOwnerOrAdmin } from "@/lib/books/guard";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { todayInIndia } from "@/lib/books/dashboard";
 import { buildProfitLoss, financialYearPeriod, isMonthKey, monthPeriod } from "@/lib/books/reports";
-import { pickReportCompany } from "@/lib/books/companies";
+import { reportCompany } from "@/lib/company/current";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     if (month && !isMonthKey(month)) return NextResponse.json({ error: "Choose a month." }, { status: 400 });
     const period = month ? monthPeriod(month) : financialYearPeriod(todayInIndia(), params.get("fy") === "previous" ? "previous" : "current");
     const companies = await store.getCompanies();
-    const picked = pickReportCompany(companies, params.get("companyId"));
+    const picked = await reportCompany(req);
     if (picked.error) return NextResponse.json({ error: picked.error }, { status: 400 });
     const [bills, expenses, payables] = await Promise.all([store.getBills(), booksStore.getExpenses(), booksStore.getPayables()]);
     const report = buildProfitLoss({

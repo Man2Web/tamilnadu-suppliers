@@ -81,7 +81,7 @@ const raw = new pg.Client({ host: "/tmp", database: "tns_reflect" });
     await store.recordPayment({ billId: b1.id, paymentType: "ADVANCE", amount: 500, paymentMethod: "CASH", actor });
     const pay = (await rows("payments", "bill_id", b1.id))[0];
     const rate = await modulesStore.saveCustomerRate({ customerId, customerName: C_NAME, productId: pB.id, productName: pB.name, rate: 45 });
-    check("setup: bills, quotation, gate pass, payment and special rate of one customer",
+    check("setup: bills, quotation, delivery challan, payment and special rate of one customer",
       !!customerId && b2.companyId === other.id && (await store.getBill(bOwn.id))!.customerName === "Sri Ram Traders" && !!gp && !!pay && !!rate.id && (await store.getBill(bD.id))!.customerId !== customerId);
 
     const docIds = { bills: [b1.id, b2.id, bOwn.id, bNameOnly.id, bD.id], quotations: [q1.id] };
@@ -126,14 +126,14 @@ const raw = new pg.Client({ host: "/tmp", database: "tns_reflect" });
     check("company: money, status, tax type and last-changed time unchanged", [...docIds.bills.map((id) => [afterCo.bills[id], start.bills[id]]), [afterCo.quotations[q1.id], start.quotations[q1.id]]].every(([a, b]) => money(a) === money(b)));
     check("company: other company's bill untouched", JSON.stringify(afterCo.bills[b2.id].companySnapshot) === JSON.stringify(start.bills[b2.id].companySnapshot));
     const gpSnap = (await one("gate_passes", gp.id)).company_snapshot || {};
-    check("company: gate pass shows the new address and phone, old GSTIN", gpSnap.address === NEW_ADDR && gpSnap.phone === NEW_PHONE && gpSnap.gstin === OLD_GSTIN && gpSnap.bankName === undefined, JSON.stringify(gpSnap));
+    check("company: delivery challan shows the new address and phone, old GSTIN", gpSnap.address === NEW_ADDR && gpSnap.phone === NEW_PHONE && gpSnap.gstin === OLD_GSTIN && gpSnap.bankName === undefined, JSON.stringify(gpSnap));
     const billPdf = pdfText(generateBillPDF(afterCo.bills[b1.id]));
     check("company: printed old bill shows the new address and the old GSTIN", billPdf.includes(NEW_ADDR) && billPdf.includes(OLD_GSTIN) && !billPdf.includes(NEW_GSTIN) && !billPdf.includes(String(co.address)));
     check("company: printed old quotation shows the new address", pdfText(generateQuotationPDF(afterCo.quotations[q1.id])).includes(NEW_ADDR));
     const newBill = await store.createBill({ companyId: co.id, customerName: "New Prefix Test", customerPhone: "", rentalStartDate: today, rentalEndDate: today, actor, documentLines: [lines[0]] });
     check("company: a new bill uses the new prefix and the new GSTIN", newBill.billNumber.startsWith(NEW_PREFIX) && (newBill.companySnapshot as any)?.gstin === NEW_GSTIN, newBill.billNumber);
     const coNotes = await notes(co.id, "COMPANY_DETAILS_CHANGED");
-    check("company: one history note", coNotes.length === coNotesBefore + 1 && /^Company details changed \(.*address.*\); updated on \d+ bills?, \d+ quotations? and \d+ gate pass(es)? \(GSTIN on old bills kept\)$/.test(coNotes[0]?.action_label || ""), coNotes[0]?.action_label);
+    check("company: one history note", coNotes.length === coNotesBefore + 1 && /^Company details changed \(.*address.*\); updated on \d+ bills?, \d+ quotations? and \d+ delivery challans? \(GSTIN on old bills kept\)$/.test(coNotes[0]?.action_label || ""), coNotes[0]?.action_label);
     console.log(`  note: ${coNotes[0]?.action_label}`);
     await store.updateCompany(co.id, { ...savedCo } as any, "SUPER_ADMIN", "Test Owner");
     await store.updateCompany(co.id, { isActive: true }, "SUPER_ADMIN", "Test Owner");
@@ -160,7 +160,10 @@ const raw = new pg.Client({ host: "/tmp", database: "tns_reflect" });
     const afterCust = await snap();
     const cust = (await store.getCustomer(customerId))!;
     check("customer saved", cust.name === N_NAME && cust.mobile === N_PHONE && cust.billingAddress === N_ADDR && cust.gstin === N_GSTIN);
-    for (const [label, d] of [["bill", afterCust.bills[b1.id]], ["other company's bill", afterCust.bills[b2.id]], ["quotation", afterCust.quotations[q1.id]]] as const) {
+    // Every company has its own customers: a change to one is not a change to the other company's customer
+    const own2 = afterCust.bills[b2.id];
+    check("customer: other company's bill and customer untouched", own2.customerId !== customerId && own2.customerName === C_NAME && own2.customerPhone === C_PHONE && own2.customerAddress === C_ADDR, JSON.stringify([own2.customerName, own2.customerPhone]));
+    for (const [label, d] of [["bill", afterCust.bills[b1.id]], ["quotation", afterCust.quotations[q1.id]]] as const) {
       check(`customer: ${label} shows the new name, phone and address`, d.customerName === N_NAME && d.customerPhone === N_PHONE && d.customerAddress === N_ADDR, JSON.stringify([d.customerName, d.customerPhone, d.customerAddress]));
       check(`customer: ${label} keeps the old GST no.`, d.customerGstin === C_GSTIN, String(d.customerGstin));
     }
@@ -172,11 +175,11 @@ const raw = new pg.Client({ host: "/tmp", database: "tns_reflect" });
     check("customer: other customer with the same name and address untouched", JSON.stringify([afterCust.bills[bD.id].customerName, afterCust.bills[bD.id].customerPhone, afterCust.bills[bD.id].customerAddress]) === JSON.stringify([beforeCust.bills[bD.id].customerName, beforeCust.bills[bD.id].customerPhone, beforeCust.bills[bD.id].customerAddress]));
     check("customer: money, numbers, status and last-changed time unchanged", [...docIds.bills.map((id) => [afterCust.bills[id], beforeCust.bills[id]]), [afterCust.quotations[q1.id], beforeCust.quotations[q1.id]]].every(([a, b]) => money(a) === money(b)));
     check("customer: company details on the bills unchanged", docIds.bills.every((id) => JSON.stringify(afterCust.bills[id].companySnapshot) === JSON.stringify(beforeCust.bills[id].companySnapshot)));
-    check("customer: payment, gate pass and special rate show the new name",
+    check("customer: payment, delivery challan and special rate show the new name",
       (await one("payments", pay.id)).customer_name === N_NAME && (await one("gate_passes", gp.id)).customer_name === N_NAME && (await one("customer_rates", rate.id)).customer_name === N_NAME);
     check("customer: printed old bill shows the new name", pdfText(generateBillPDF(afterCust.bills[b1.id])).includes(N_NAME.toUpperCase()));
     const custNotes = await notes(customerId, "CUSTOMER_DETAILS_CHANGED");
-    check("customer: one history note", custNotes.length === 1 && /^Customer details changed \(name, phone, address\); updated on \d+ bills, \d+ quotations?, 1 payment, 1 gate pass and 1 special rate \(GST no\. on old bills kept\)$/.test(custNotes[0]?.action_label || ""), custNotes[0]?.action_label);
+    check("customer: one history note", custNotes.length === 1 && /^Customer details changed \(name, phone, address\); updated on \d+ bills, \d+ quotations?, 1 payment, 1 delivery challan and 1 special rate \(GST no\. on old bills kept\)$/.test(custNotes[0]?.action_label || ""), custNotes[0]?.action_label);
     console.log(`  note: ${custNotes[0]?.action_label}`);
     await store.updateCustomer(customerId, { notes: "VIP" } as any, "Test Owner");
     check("customer: changing only notes keeps the address and writes no note", (await store.getCustomer(customerId))!.billingAddress === N_ADDR && (await notes(customerId, "CUSTOMER_DETAILS_CHANGED")).length === 1);
@@ -211,7 +214,7 @@ const raw = new pg.Client({ host: "/tmp", database: "tns_reflect" });
     const qi = await rows("quotation_items", "quotation_id", q1.id);
     check("size: quotation item rows follow", qi.filter((r) => r.product_id === pA.id && r.size_spec === NEW_SIZE).length === 1 && qi.some((r) => r.product_id === pB.id && r.size_spec === OLD_SIZE));
     const gi = await rows("gate_pass_items", "gate_pass_id", gp.id);
-    check("size: gate pass items follow", gi.some((r) => r.product_id === pA.id && r.size_spec === NEW_SIZE) && gi.some((r) => r.product_id === pB.id && r.size_spec === OLD_SIZE), JSON.stringify(gi.map((r) => r.size_spec)));
+    check("size: delivery challan items follow", gi.some((r) => r.product_id === pA.id && r.size_spec === NEW_SIZE) && gi.some((r) => r.product_id === pB.id && r.size_spec === OLD_SIZE), JSON.stringify(gi.map((r) => r.size_spec)));
     check("size: money unchanged", [...docIds.bills.map((id) => [afterSize.bills[id], beforeSize.bills[id]]), [afterSize.quotations[q1.id], beforeSize.quotations[q1.id]]].every(([a, b]) => money(a) === money(b)));
     check("size: printed bill shows the new size", pdfText(generateBillPDF(afterSize.bills[b1.id])).includes(NEW_SIZE));
     const sizeNotes = await notes(pA.id, "PRODUCT_SIZE_CHANGED");

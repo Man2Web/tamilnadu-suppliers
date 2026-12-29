@@ -55,12 +55,11 @@ function ProfitLossScreen() {
   const today = todayInIndia();
   const options = useMemo(() => periodOptions(today), [today]);
   const [choice, setChoice] = useState("fy:current");
-  const { companyId, setCompanyId, companies, apiParam } = useReportCompany();
+  const { all, setAll, manyCompanies, apiParam } = useReportCompany();
   const [kind, value] = choice.split(":");
   const url = `/api/reports/profit-loss?${kind === "month" ? `month=${value}` : `fy=${value}`}${apiParam}`;
   const { data, error, loading } = useReport<ProfitLoss>(url);
   const loss = !!data && data.profit < 0;
-  const manyCompanies = (companies?.length || 0) > 1;
 
   return (
     <div className="max-w-[1100px] mx-auto flex flex-col gap-6">
@@ -74,7 +73,7 @@ function ProfitLossScreen() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
-          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
+          <CompanyPicker all={all} onChange={setAll} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
           <select aria-label="Period" value={choice} onChange={(e) => setChoice(e.target.value)} className={`${fieldCls} sm:w-auto! h-10 text-sm`}>
             {options.map((o) => (
               <option key={o.value} value={o.value}>

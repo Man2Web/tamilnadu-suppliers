@@ -7,6 +7,7 @@ import type { Bill, Payment } from "@/lib/types";
 import { PAID_BY, PAYMENT_FOR, isGivenBack } from "@/lib/books/paymentLabels";
 import { OwnerOnly, dateLabel, fieldCls, primaryBtn, rupees, secondaryBtn } from "@/components/books/ui";
 import { usePeriod } from "@/components/books/Period";
+import { useCompany } from "@/components/company/CompanyContext";
 import { CompanyPicker, useReportCompany } from "@/components/reports/ReportParts";
 import DownloadExcel from "@/components/ui/DownloadExcel";
 
@@ -18,7 +19,8 @@ import DownloadExcel from "@/components/ui/DownloadExcel";
 const SHOW = 100;
 
 function ReceivedScreen() {
-  const { companyId, setCompanyId, companies, chosen } = useReportCompany();
+  const { all, setAll, chosen } = useReportCompany();
+  const { companies } = useCompany();
   const dates = usePeriod("today", ["today", "yesterday", "month", "last-month", "year", "last-year", "all", "custom"]);
   const [payments, setPayments] = useState<Payment[] | null>(null);
   const [billNo, setBillNo] = useState<Map<string, string>>(new Map());
@@ -35,7 +37,8 @@ function ReceivedScreen() {
       if (!res.ok) throw new Error(body?.error || "Could not load the payments. Please try again.");
       return Array.isArray(body) ? body : [];
     };
-    Promise.all([read("/api/finance/payments"), read("/api/bills")])
+    const of = all ? "?companyId=all" : "";
+    Promise.all([read(`/api/finance/payments${of}`), read(`/api/bills${of}`)])
       .then(([p, b]: [Payment[], Bill[]]) => {
         if (gone) return;
         setBillNo(new Map(b.map((x) => [x.id, x.billNumber])));
@@ -45,19 +48,19 @@ function ReceivedScreen() {
     return () => {
       gone = true;
     };
-  }, []);
+  }, [all]);
 
-  const companyName = useMemo(() => new Map((companies || []).map((c) => [c.id, c.name])), [companies]);
+  const companyName = useMemo(() => new Map(companies.map((c) => [c.id, c.name])), [companies]);
   const numberOf = (p: Payment) => (p.billId && billNo.get(p.billId)) || "";
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (payments || [])
-      .filter((p) => dates.covers(p.paymentDate) && (!companyId || p.companyId === companyId) && (!method || p.paymentMethod === method))
+      .filter((p) => dates.covers(p.paymentDate) && (!method || p.paymentMethod === method))
       .filter((p) => !q || [p.paymentNumber, p.customerName, p.referenceNumber, p.billId && billNo.get(p.billId), String(p.amount)].some((v) => v && String(v).toLowerCase().includes(q)))
       .sort((a, b) => b.paymentDate.localeCompare(a.paymentDate) || b.createdAt.localeCompare(a.createdAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payments, billNo, search, method, companyId, dates.range]);
+  }, [payments, billNo, search, method, dates.range]);
 
   // A payment that was taken back is listed but never counted. TDS is not money in the shop's hands.
   const counted = shown.filter((p) => !p.isReversed);
@@ -68,7 +71,7 @@ function ReceivedScreen() {
   const byMethod = Object.keys(PAID_BY)
     .map((k) => ({ key: k, label: PAID_BY[k], total: sum(moneyIn.filter((p) => p.paymentMethod === k)) }))
     .filter((m) => m.total > 0.005);
-  const manyCompanies = (companies?.length || 0) > 1 && !companyId;
+  const manyCompanies = all;
   const signed = (p: Payment) => (p.isReversed ? 0 : isGivenBack(p.paymentType) ? -Number(p.amount) : Number(p.amount));
 
   const figures = [
@@ -97,7 +100,7 @@ function ReceivedScreen() {
             sheets={() => [
               {
                 name: "Payments received",
-                about: [chosen?.name || "All companies", dates.label],
+                about: [all ? "All companies" : chosen?.name || "", dates.label],
                 rows: shown,
                 columns: [
                   { label: "Receipt no.", value: (p: Payment) => p.paymentNumber },
@@ -131,7 +134,7 @@ function ReceivedScreen() {
             </option>
           ))}
         </select>
-        <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
+        <CompanyPicker all={all} onChange={setAll} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
         <label className="relative flex-1 min-w-48 max-w-sm">
           <span className="sr-only">Search</span>
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.5} />

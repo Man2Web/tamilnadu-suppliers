@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import { useParams } from "next/navigation";
 import RentalForm from "@/components/documents/RentalForm";
+import { InCompany } from "@/components/company/OtherCompany";
 import LoadToEdit from "@/components/documents/LoadToEdit";
 import type { Quotation } from "@/lib/types";
 
@@ -22,7 +23,11 @@ export default function EditQuotationPage() {
   );
   return (
     <LoadToEdit load={load} backHref={`/quotations/${id}`}>
-      {(q) => <RentalForm kind="quotation" quotation={q} />}
+      {(q) => (
+        <InCompany record={q} word="quotation">
+          <RentalForm kind="quotation" quotation={q} />
+        </InCompany>
+      )}
     </LoadToEdit>
   );
 }

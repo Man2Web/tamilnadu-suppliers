@@ -23,7 +23,7 @@ export default function NextStepCard({
   actionIcon?: ReactNode;
   actionDisabled?: boolean;
   onAction?: () => void;
-  /** Optional second, quieter action that opens a link in a new tab (for example the gate pass). */
+  /** Optional second, quieter action that opens a link in a new tab (for example the delivery challan). */
   secondaryHref?: string;
   secondaryLabel?: string;
 }) {

@@ -11,6 +11,7 @@ import { vendorNameKey, type VendorBalance } from "@/lib/books/payables";
 import type { Expense, PaidThrough, Vendor } from "@/lib/types/modules";
 import type { Company } from "@/lib/types";
 import { companyLabel, mainCompany, recordCompanyId } from "@/lib/books/companies";
+import { useCompany } from "@/components/company/CompanyContext";
 import {
   Dialog,
   OwnerOnly,
@@ -112,11 +113,10 @@ function ExpensesScreen() {
     load();
   }, [load]);
 
-  // Company: filled in with the main company; the choice shows only when more than one company is switched on.
+  // A new expense goes to the company being worked in. One saved under the wrong company is moved with Edit.
   const mainId = useMemo(() => mainCompany(companies)?.id || "", [companies]);
   const activeCompanies = companies.filter((c) => c.isActive !== false);
   const companyName = useMemo(() => new Map(companies.map((c) => [c.id, companyLabel(c)])), [companies]);
-  const showCompanyColumn = companies.length > 1;
 
   // Opened from the sidebar "+": show a blank form, then tidy the address.
   const wantNew = params.get("new");
@@ -126,8 +126,8 @@ function ExpensesScreen() {
     setForm(blankForm());
     router.replace("/expenses");
   }, [wantNew, router]);
-  // Empty until the companies are loaded: the main company is used then.
-  const formCompanyId = form?.companyId || mainId;
+  const { current } = useCompany();
+  const formCompanyId = form?.companyId || current?.id || mainId;
 
   const today = todayInIndia();
   const shown = useMemo(() => {
@@ -332,7 +332,6 @@ function ExpensesScreen() {
                 <th className="py-3 px-4 font-medium">Paid to</th>
                 <th className="py-3 px-4 font-medium">Paid by</th>
                 <th className="py-3 px-4 font-medium">Bill no.</th>
-                {showCompanyColumn && <th className="py-3 px-4 font-medium">Company</th>}
                 <th className="py-3 px-4 font-medium text-right">Amount</th>
               </tr>
             </thead>
@@ -356,7 +355,6 @@ function ExpensesScreen() {
                   <td data-label="Paid to" className="py-3 px-4 text-slate-700">{e.paidTo || "—"}</td>
                   <td data-label="Paid by" className="py-3 px-4 text-slate-700">{paidThroughLabel(e.paidThrough)}</td>
                   <td data-label="Bill no." className="py-3 px-4 text-slate-700">{e.reference || "—"}</td>
-                  {showCompanyColumn && <td data-label="Company" className="py-3 px-4 text-slate-700">{companyName.get(recordCompanyId(e.companyId, mainId) || "") || "—"}</td>}
                   <td data-label="Amount" className="card-side py-3 px-4 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                     {rupees(e.amount)}
                     {e.gstAmount > 0 && <span className="block text-xs font-normal text-slate-500">GST {rupees(e.gstAmount)}</span>}
@@ -420,7 +418,7 @@ function ExpensesScreen() {
                 className={`${fieldCls} tabular-nums`}
               />
             </div>
-            {(activeCompanies.length > 1 || (formCompanyId !== mainId && companies.length > 1)) && (
+            {form.id && activeCompanies.length > 1 && (
               <div className="sm:col-span-2">
                 <label className={labelCls} htmlFor="exp-company">
                   Company

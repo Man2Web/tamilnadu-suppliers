@@ -27,7 +27,7 @@ export async function GET(
   }
 }
 
-/** DELETE: remove a company with no bills, quotations or gate passes (Super Admin only). */
+/** DELETE: remove a company with no bills, quotations or delivery challans (Super Admin only). */
 export const DELETE = withRequestKey(async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -47,7 +47,7 @@ export const DELETE = withRequestKey(async function DELETE(
 /**
  * PUT: change a company (Super Admin only), including switching it on/off ({ isActive }).
  * { nextBillNumber: n } sets the number the next bill of the current financial year gets.
- * The running counters are not changed here: bills, quotations and gate passes number themselves.
+ * The running counters are not changed here: bills, quotations and delivery challans number themselves.
  */
 export const PUT = withRequestKey(async function PUT(
   req: Request,

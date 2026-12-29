@@ -24,7 +24,7 @@ export default async function globalSetup() {
   const db = "tns_e2e_web";
   const sh = (cmd: string) => execFileSync("/bin/zsh", ["-c", cmd], { env, stdio: "pipe" }).toString();
   sh(`psql -h /tmp -d postgres -qAtc "select pg_terminate_backend(pid) from pg_stat_activity where datname='${db}'"; dropdb -h /tmp --if-exists ${db}; createdb -h /tmp ${db} && pg_dump -h /tmp tamilnadu_suppliers | psql -h /tmp -q -d ${db} >/dev/null 2>&1`);
-  for (const f of fs.readdirSync(path.join(ROOT, "supabase/migrations"))) if (/request_keys/.test(f)) sh(`psql -h /tmp -q -d ${db} -f '${path.join(ROOT, "supabase/migrations", f)}'`);
+  for (const f of fs.readdirSync(path.join(ROOT, "supabase/migrations"))) if (/request_keys|companies_apart/.test(f)) sh(`psql -h /tmp -q -d ${db} -f '${path.join(ROOT, "supabase/migrations", f)}'`);
   const password = randomBytes(12).toString("base64url");
   const appEnv = { ...env, DATABASE_URL: url.replace(/\/[^/]*$/, `/${db}`), SESSION_SECRET: randomBytes(48).toString("base64url"), JITI_JSX: "1", JITI_ALIAS: JSON.stringify({ "@": path.join(ROOT, "src") }), E2E_PASSWORD: password, E2E_IDS: path.join(CACHE, "ids.json") };
   const seeded = execFileSync(path.join(ROOT, "node_modules/.bin/jiti"), [path.join(ROOT, "tests/e2e/seed.ts")], { env: appEnv, cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] }).toString();

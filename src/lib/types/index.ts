@@ -122,6 +122,8 @@ export interface CustomerBranch {
 
 export interface Customer {
   id: string;
+  /** Every company has its own customers. */
+  companyId?: string | null;
   name: string;
   contactPerson?: string | null;
   mobile: string;
@@ -251,6 +253,9 @@ export interface Quotation {
   customerPhone: string;
   customerAddress: string;
   customerGstin?: string | null;
+  /** Empty = same as Billed to */
+  shipToName?: string | null;
+  shipToAddress?: string | null;
   deliveryLocation?: string | null;
   eventName?: string | null;
   deliveryDate?: string | null;

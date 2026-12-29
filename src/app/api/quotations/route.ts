@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { companyScope } from "@/lib/company/current";
 import store from "@/lib/db/store";
 import { getActorFromRequestAsync, checkPermissionGuardAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
@@ -19,15 +20,13 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status");
-  const companyId = searchParams.get("companyId");
+  const { scope, refused } = await companyScope(req);
+  if (refused) return refused;
 
-  let quotations = await store.getQuotations();
+  let quotations = (await store.getQuotations()).filter((q) => scope.has(q.companyId));
 
   if (status) {
     quotations = quotations.filter((q) => q.status === status);
-  }
-  if (companyId) {
-    quotations = quotations.filter((q) => q.companyId === companyId);
   }
 
   return NextResponse.json(quotations);

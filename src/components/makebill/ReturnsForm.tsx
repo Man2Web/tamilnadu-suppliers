@@ -9,7 +9,7 @@ import { formatDate, indiaDateOf, primaryBtn, productLines, todayISO } from "./s
 import { formatINR } from "@/lib/calculations/financial";
 
 /**
- * One dispatched line that still has goods out. Built from the bill's gate pass (dispatch) lines,
+ * One dispatched line that still has goods out. Built from the bill's delivery challan (dispatch) lines,
  * because that is what the server checks a return against.
  */
 export type OutRow = {
@@ -192,7 +192,7 @@ export default function ReturnsForm({
       return;
     }
 
-    // Same item shape the bill page sends. One save per dispatch (gate pass), as the server expects.
+    // Same item shape the bill page sends. One save per dispatch (delivery challan), as the server expects.
     const groups = new Map<string, object[]>();
     for (const c of counts) {
       if (c.total === 0) continue;

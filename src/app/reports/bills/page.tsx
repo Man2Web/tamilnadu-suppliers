@@ -14,7 +14,7 @@ import { usePeriod } from "@/components/books/Period";
 // ============================================================================
 // Bills report: every bill raised (not drafts, not cancelled) with its total
 // and the money still to collect. Same rules as Home, so the numbers match.
-// For all companies or one (?companyId=, filtered by the bills API).
+// For the company being worked in, or all together (?companyId=all, filtered by the bills API).
 // ============================================================================
 
 
@@ -32,29 +32,27 @@ export default function ReportsPage() {
 function BillsReport() {
   // The money reports (GST, profit and loss, balance sheet, TDS) are for the owner and admins only.
   const { isAdmin } = useAuth();
-  const { companyId, setCompanyId, companies, chosen } = useReportCompany();
-  const [result, setResult] = useState<{ companyId: string; bills: Bill[] | null; error: string | null } | null>(null);
+  const { all, setAll, chosen } = useReportCompany();
+  const [result, setResult] = useState<{ all: boolean; bills: Bill[] | null; error: string | null } | null>(null);
   const dates = usePeriod("year", ["month", "last-month", "year", "last-year", "all", "custom"]);
 
   useEffect(() => {
     let cancelled = false;
-    const url = companyId ? `/api/bills?companyId=${encodeURIComponent(companyId)}` : "/api/bills";
-    fetch(url, { credentials: "include", cache: "no-store" })
+    fetch(all ? "/api/bills?companyId=all" : "/api/bills", { credentials: "include", cache: "no-store" })
       .then(async (res) => {
         const d = await res.json().catch(() => null);
         if (!res.ok) throw new Error(d?.error || "Could not load the bills.");
-        if (!cancelled) setResult({ companyId, bills: Array.isArray(d) ? d : [], error: null });
+        if (!cancelled) setResult({ all, bills: Array.isArray(d) ? d : [], error: null });
       })
-      .catch((e: Error) => !cancelled && setResult({ companyId, bills: null, error: e.message }));
+      .catch((e: Error) => !cancelled && setResult({ all, bills: null, error: e.message }));
     return () => {
       cancelled = true;
     };
-  }, [companyId]);
-  // Nothing old is shown while another company's bills load.
-  const ready = result?.companyId === companyId;
+  }, [all]);
+  // Nothing old is shown while the other bills load.
+  const ready = result?.all === all;
   const bills = ready ? result.bills : null;
   const error = ready ? result.error : null;
-  const manyCompanies = (companies?.length || 0) > 1;
 
   const inWords = dates.range ? dates.label : "";
 
@@ -70,8 +68,8 @@ function BillsReport() {
   // Money to collect and deposits held are for all bills as of today, exactly as on Home.
   const toCollect = moneyToCollect(bills || []);
   const deposits = depositsHeldOn(bills || []);
-  // The Company column is left out when one company is chosen (every line would say the same).
-  const showCompany = !companyId;
+  // The Company column is only for all companies together (else every line would say the same).
+  const showCompany = all;
   const columns = showCompany ? 8 : 7;
 
   return (
@@ -81,18 +79,17 @@ function BillsReport() {
         <div>
           <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2.5">
             <BarChart3 className="w-6 h-6 text-indigo-600" />
-            {reportTitle("Bills report", companyId ? chosen : null)}
+            {reportTitle("Bills report", chosen)}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Bills raised, money to collect and deposits held{!companyId && manyCompanies ? " for all companies" : ""}. Drafts and cancelled
+            Bills raised, money to collect and deposits held{all ? " for all companies" : ""}. Drafts and cancelled
             bills are not counted.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 min-w-0 max-w-full">
           <CompanyPicker
-            companies={companies}
-            value={companyId}
-            onChange={setCompanyId}
+            all={all}
+            onChange={setAll}
             className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-300"
           />
           {dates.picker}
@@ -102,7 +99,7 @@ function BillsReport() {
             sheets={() => [
               {
                 name: "Bills",
-                about: [companyId ? chosen?.name || "" : "All companies", dates.label],
+                about: [all ? "All companies" : chosen?.name || "", dates.label],
                 rows: shown,
                 columns: [
                   { label: "Bill no.", value: (b: Bill) => b.billNumber },

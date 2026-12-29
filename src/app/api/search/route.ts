@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import { companyScope, ewayBillsOf } from "@/lib/company/current";
 import store from "@/lib/db/store";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
@@ -35,6 +36,8 @@ export async function GET(req: Request) {
   const digits = q.replace(/\D/g, "");
 
   try {
+    const { scope, refused } = await companyScope(req);
+    if (refused) return refused;
     const results: SearchHit[] = [];
     const tasks: Promise<void>[] = [];
 
@@ -42,6 +45,7 @@ export async function GET(req: Request) {
       tasks.push(
         store.getBills().then((bills) => {
           bills
+            .filter((b) => scope.has(b.companyId))
             .filter((b) =>
               has(q, b.billNumber, b.customerName, b.customerGstin, b.placeOfSupply, b.deliveryLocation) ||
               (digits.length >= 4 && String(b.customerPhone || "").includes(digits))
@@ -67,6 +71,7 @@ export async function GET(req: Request) {
       tasks.push(
         store.getQuotations().then((quotes) => {
           quotes
+            .filter((x) => scope.has(x.companyId))
             .filter((x) =>
               has(q, x.quotationNumber, x.customerName, x.customerGstin, x.placeOfSupply, x.deliveryLocation) ||
               (digits.length >= 4 && String(x.customerPhone || "").includes(digits))
@@ -93,6 +98,7 @@ export async function GET(req: Request) {
       tasks.push(
         store.getCustomers().then((customers) => {
           customers
+            .filter((c) => scope.has(c.companyId))
             .filter((c) =>
               has(q, c.name, c.contactPerson, c.gstin, c.email, c.billingAddress) ||
               (digits.length >= 4 && String(c.mobile || "").includes(digits))
@@ -168,7 +174,7 @@ export async function GET(req: Request) {
 
     if (can(ROUTE_PERMISSIONS.ewayRead)) {
       tasks.push(
-        modulesStore.getEwayBills().then((ewbs) => {
+        ewayBillsOf(scope).then((ewbs) => {
           ewbs
             .filter((e) => has(q, e.ewayBillNumber, e.billNumber, e.customerName, e.vehicleNumber, e.toPlace))
             .slice(0, LIMIT_PER_KIND)

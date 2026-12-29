@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, UploadCloud, XCircle } from "lucide-react";
+import { useCompany } from "@/components/company/CompanyContext";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import type { RecordsPreview } from "@/lib/excel/records-importer";
@@ -28,9 +29,11 @@ const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigi
 
 export default function ImportRecordsPage() {
   const { fetchWithAuth, hasPermission, loading: authLoading } = useAuth();
+  const { current } = useCompany();
   const fileRef = useRef<HTMLInputElement>(null);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
-  const [companyId, setCompanyId] = useState("");
+  const [picked, setCompanyId] = useState("");
+  const companyId = picked || current?.id || "";
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<"" | "preview" | "execute">("");
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +46,6 @@ export default function ImportRecordsPage() {
       .then((d) => {
         const list: CompanyOption[] = Array.isArray(d) ? d : d?.companies || [];
         setCompanies(list);
-        if (list.length === 1) setCompanyId(list[0].id);
       })
       .catch(() => setCompanies([]));
   }, [fetchWithAuth]);
@@ -122,9 +124,8 @@ export default function ImportRecordsPage() {
             value={companyId}
             onChange={(e) => setCompanyId(e.target.value)}
             className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white"
-            aria-label="Default company for bills without a Company column"
+            aria-label="Company for these customers and bills"
           >
-            <option value="">Default company for bills (optional)</option>
             {companies.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.displayName || c.name}

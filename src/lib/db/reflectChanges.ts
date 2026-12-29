@@ -1,7 +1,7 @@
 // ============================================================================
 // CHANGES THAT FOLLOW ON OLD RECORDS
 // When a company, customer, item or vendor is changed, the copy of its details kept on old bills, quotations,
-// gate passes, payments and purchases changes too. The caller runs this inside the same transaction as the
+// delivery challans, payments and purchases changes too. The caller runs this inside the same transaction as the
 // change itself, so either everything changes or nothing does.
 //
 // Rules (owner's decisions):
@@ -19,7 +19,7 @@ import { phoneDigits } from "@/lib/utils/phone";
 export const REFLECT_FAILED_MESSAGE = "The change could not be put on the old bills, so nothing was changed. Please try again.";
 
 /**
- * Company details that are only shown or printed. These follow on every old bill, quotation and gate pass of the
+ * Company details that are only shown or printed. These follow on every old bill, quotation and delivery challan of the
  * company. Left out on purpose: gstin, gstType, pan, state, stateCode, placeOfSupply (tax), the number prefixes
  * and counters (bill numbers never change), termsAndConditions (the terms agreed when the bill was made; a bill
  * also keeps its own copy), notes, isActive and dates.
@@ -50,7 +50,7 @@ export function changedCompanyFields(before: Record<string, any>, after: Record<
 
 /**
  * A document's company copy with the company's new shown / printed details; everything else (GSTIN, GST type,
- * state, prefixes, ...) stays as it was. `onlyKeysAlreadyThere`: for the short copy kept on gate passes, only the
+ * state, prefixes, ...) stays as it was. `onlyKeysAlreadyThere`: for the short copy kept on delivery challans, only the
  * details that copy already has are changed. Null when nothing changes.
  */
 export function companySnapshotWithNewDetails(

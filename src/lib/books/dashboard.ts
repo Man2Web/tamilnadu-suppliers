@@ -133,6 +133,8 @@ const givenBack = (p: Payment) => !p.isReversed && p.paymentType === "REFUND";
 export interface BooksExtras {
   expenses?: Expense[];
   vendorPayments?: VendorPayment[];
+  /** The payments to vendors that count as spent here (one company's); left out = all of vendorPayments. */
+  vendorSpent?: VendorPayment[];
   purchases?: Purchase[];
   moneyAccounts?: MoneyAccount[];
   ledger?: LedgerLine[];
@@ -146,6 +148,7 @@ export function buildBooksDashboard(
 ): BooksDashboard {
   const expenses = extras.expenses || [];
   const vendorPayments = extras.vendorPayments || [];
+  const vendorSpent = extras.vendorSpent || vendorPayments;
   const purchases = extras.purchases || [];
   const today = options.today || todayInIndia();
   const choice: FinancialYearChoice = options.financialYear === "previous" ? "previous" : "current";
@@ -179,7 +182,7 @@ export function buildBooksDashboard(
     const m = byKey.get(monthKey(e.expenseDate));
     if (m) m.spent += num(e.amount);
   }
-  for (const vp of vendorPayments) {
+  for (const vp of vendorSpent) {
     const m = byKey.get(monthKey(vp.paymentDate));
     if (m) m.spent += num(vp.amount);
   }
@@ -212,14 +215,14 @@ export function buildBooksDashboard(
   const spentIn = (key: string) =>
     round2(
       expenses.filter((e) => monthKey(e.expenseDate) === key).reduce((s, e) => s + num(e.amount), 0) +
-        vendorPayments.filter((vp) => monthKey(vp.paymentDate) === key).reduce((s, vp) => s + num(vp.amount), 0)
+        vendorSpent.filter((vp) => monthKey(vp.paymentDate) === key).reduce((s, vp) => s + num(vp.amount), 0)
     );
 
   // Where the money went this financial year: expense categories, plus vendors paid.
   const inYear = (d?: string | null) => !!d && d.slice(0, 10) >= fy.start && d.slice(0, 10) <= fy.end;
   const spendMap = new Map<string, number>();
   for (const e of expenses) if (inYear(e.expenseDate)) spendMap.set(e.category, (spendMap.get(e.category) || 0) + num(e.amount));
-  const vendorPaid = vendorPayments.filter((vp) => inYear(vp.paymentDate)).reduce((s, vp) => s + num(vp.amount), 0);
+  const vendorPaid = vendorSpent.filter((vp) => inYear(vp.paymentDate)).reduce((s, vp) => s + num(vp.amount), 0);
   const spending = [...spendMap.entries()]
     .map(([key, amount]) => ({ key, label: expenseCategoryLabel(key), amount: round2(amount) }))
     .concat(vendorPaid > 0 ? [{ key: "VENDORS", label: "Paid to vendors", amount: round2(vendorPaid) }] : [])

@@ -69,8 +69,8 @@ export default function ChargesEditor({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {moneyBox("transport", "Transport (₹)", transport)}
-        {moneyBox("loading", "Loading (₹)", loading)}
+        {moneyBox("transport", "To and Fro (₹)", transport)}
+        {moneyBox("loading", "Loading and Unloading (₹)", loading)}
         {moneyBox("labour", "Labour (₹)", labour)}
         {moneyBox("discount", "Discount (₹)", discount)}
       </div>

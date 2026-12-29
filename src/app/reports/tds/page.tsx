@@ -30,9 +30,8 @@ import DownloadExcel from "@/components/ui/DownloadExcel";
 function TdsScreen() {
   const today = todayInIndia();
   const [fy, setFy] = useState<"current" | "previous">("current");
-  const { companyId, setCompanyId, companies, apiParam } = useReportCompany();
+  const { all, setAll, manyCompanies, apiParam } = useReportCompany();
   const { data, error, loading } = useReport<TdsReport>(`/api/reports/tds?fy=${fy}${apiParam}`);
-  const manyCompanies = (companies?.length || 0) > 1;
 
   return (
     <div className="max-w-[1200px] mx-auto flex flex-col gap-6">
@@ -47,7 +46,7 @@ function TdsScreen() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full print:hidden">
-          <CompanyPicker companies={companies} value={companyId} onChange={setCompanyId} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
+          <CompanyPicker all={all} onChange={setAll} className={`${fieldCls} sm:w-auto! h-10 text-sm`} />
           <select aria-label="Financial year" value={fy} onChange={(e) => setFy(e.target.value as "current" | "previous")} className={`${fieldCls} sm:w-auto! h-10 text-sm`}>
             <option value="current">This financial year ({financialYearOf(today).label})</option>
             <option value="previous">Last financial year ({financialYearOf(today, "previous").label})</option>

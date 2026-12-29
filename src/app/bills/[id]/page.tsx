@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, use } from "react";
 import NumberInput from "@/components/ui/NumberInput";
+import { OtherCompany, useOtherCompany } from "@/components/company/OtherCompany";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -164,8 +165,8 @@ const primaryBtnCls =
   "inline-flex items-center justify-center gap-2 min-h-11 py-2 text-center px-5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
 const secondaryBtnCls =
   "inline-flex items-center justify-center gap-2 min-h-11 py-2 text-center px-5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-base font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
-// Shown after Send goods; the message then offers the gate pass to print
-const GOODS_SENT_MESSAGE = "Goods sent. Print the gate pass for the staff loading the goods.";
+// Shown after Send goods; the message then offers the delivery challan to print
+const GOODS_SENT_MESSAGE = "Goods sent. Print the delivery challan for the staff loading the goods.";
 
 const smallBtnCls =
   "inline-flex items-center justify-center gap-1.5 min-h-10 py-1.5 text-center px-4 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed";
@@ -187,6 +188,7 @@ export default function BillWorkspacePage({
   const { isSuperAdmin, isAdmin, hasPermission, fetchWithAuth } = useAuth();
 
   const [bill, setBill] = useState<Bill | null>(null);
+  const otherCompany = useOtherCompany(bill);
   const [loading, setLoading] = useState(true);
   // After a save the bill is read again while the page stays where it is; presses wait for that moment
   const [refreshing, setRefreshing] = useState(false);
@@ -225,7 +227,7 @@ export default function BillWorkspacePage({
   const [eventName, setEventName] = useState("");
   const [deliveryDate, setDeliveryDate] = useState("");
 
-  // Gate passes of this bill (each "Send goods" trip): what went out and what is still out
+  // Delivery challans of this bill (each "Send goods" trip): what went out and what is still out
   const [gatePasses, setGatePasses] = useState<GatePass[]>([]);
   const [gatePassError, setGatePassError] = useState<string | null>(null);
   // Goes up on every reload, so the returns form starts fresh with the new numbers
@@ -259,7 +261,7 @@ export default function BillWorkspacePage({
     incidentDecisions,
   });
 
-  // True once goods have left on a gate pass. From then on physical return quantities can only be changed through the
+  // True once goods have left on a delivery challan. From then on physical return quantities can only be changed through the
   // formal return endpoint, so the autosave must not resend them (the server rejects it).
   const dispatchedRef = React.useRef(false);
 
@@ -566,17 +568,21 @@ export default function BillWorkspacePage({
     );
   }
 
+  if (otherCompany) return <OtherCompany company={otherCompany} word="bill" />;
+
   const productLines = billLines.filter((l) => l.entryType !== "note");
   // A cancelled bill is read-only, like a closed one
   const isCancelled = bill.status === "CANCELLED";
   const isLocked = bill.status === "CLOSED" || isCancelled;
   const depositHeld = Math.max(0, Number(bill.securityDepositHeld || 0));
   const canCancelBill =
+    !isSuperAdmin && !isAdmin &&
     (isSuperAdmin || hasPermission("bills:amend") || hasPermission("bills:close")) &&
     !["CANCELLED", "CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
-  // A finished bill: only the owner or an admin can delete it (it moves to Cancelled bills, payments taken back)
+  // Only the owner or an admin can delete a bill, at any stage (it moves to Cancelled bills, payments taken back)
   const isFinishedBill = ["CLOSED", "SETTLED", "PAID"].includes(String(bill.status));
-  const canDeleteBill = isFinishedBill && (isSuperAdmin || isAdmin);
+  const canDeleteBill = !isCancelled && (isSuperAdmin || isAdmin);
+  const piecesOut = Math.max(0, Number(bill.totalDispatched || 0) - Number(bill.totalReturnedGood || 0) - Number(bill.totalDamaged || 0) - Number(bill.totalMissing || 0));
   const canEditAttachments =
     (isSuperAdmin || hasPermission("bills:amend") || hasPermission("bills:create") || hasPermission("dispatch:manage")) && !isCancelled;
   const canRecordReturn =
@@ -605,7 +611,7 @@ export default function BillWorkspacePage({
   const totalAccounted = liveGood + liveDamaged + liveMissing;
   const stillOut = Math.max(0, totalDispatched - totalAccounted);
 
-  // Gate pass lines that still have goods out (what the returns form shows)
+  // Delivery challan lines that still have goods out (what the returns form shows)
   const { rows: outRows, sentLines } = buildOutRows(bill, gatePasses);
 
   // What each item still has to go out: on the bill − already sent on earlier trips
@@ -838,7 +844,7 @@ export default function BillWorkspacePage({
     if (!bill) return;
     const reason = cancelReasonText.trim();
     if (reason.length < 3) {
-      setCancelError(isFinishedBill ? "Please write why this bill is being deleted." : "Please write why this bill is being cancelled.");
+      setCancelError(canDeleteBill ? "Please write why this bill is being deleted." : "Please write why this bill is being cancelled.");
       return;
     }
     setCancelling(true);
@@ -847,7 +853,7 @@ export default function BillWorkspacePage({
       const res = await fetchWithAuth(`/api/bills/${bill.id}/cancel`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason }),
+        body: JSON.stringify({ reason, ...(canDeleteBill ? { delete: true } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "The bill could not be cancelled.");
@@ -1151,7 +1157,7 @@ export default function BillWorkspacePage({
   };
   const flashCls = (id: string) => (flashSection === id ? "ring-2 ring-blue-700 ring-offset-2" : "");
 
-  // Gate pass (staff copy, no rates) exists once goods have been sent
+  // Delivery challan (staff copy, no rates) exists once goods have been sent
   const goodsSent =
     (bill.totalDispatched || 0) > 0 ||
     ["OUT_ON_RENT", "PARTIALLY_RETURNED", "RETURN_INSPECTION", "PENDING_SETTLEMENT", "CLOSED", "SETTLED", "PAID"].includes(bill.status);
@@ -1470,15 +1476,28 @@ export default function BillWorkspacePage({
             Download
           </a>
           {goodsSent && (
-            <a href={gatePassHref} target="_blank" rel="noreferrer" className={smallBtnCls} title="Gate pass for staff, without rates">
+            <a href={gatePassHref} target="_blank" rel="noreferrer" className={smallBtnCls} title="Delivery challan for staff, without rates">
               <Truck className="w-4 h-4" aria-hidden="true" />
-              Gate pass
+              Delivery challan
             </a>
           )}
           {!isCancelled && !bill.sentAt && (
             <button type="button" onClick={markSent} className={smallBtnCls} title="The bill was given to the customer">
               <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               Mark as sent
+            </button>
+          )}
+          {canDeleteBill && (
+            <button
+              type="button"
+              onClick={() => {
+                setCancelError(null);
+                setShowCancelDialog(true);
+              }}
+              className={`${smallBtnCls} !text-rose-700`}
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              Delete
             </button>
           )}
         </div>
@@ -1562,7 +1581,7 @@ export default function BillWorkspacePage({
               actionDisabled={!!nextAction?.busyBlocks && submitting}
               onAction={nextStep.kind ? () => runNextStep(nextStep.kind as NextKind) : undefined}
               secondaryHref={goodsSent && stepIndex === 1 ? gatePassHref : undefined}
-              secondaryLabel="Print gate pass"
+              secondaryLabel="Print delivery challan"
             />
           )}
         </section>
@@ -1585,7 +1604,7 @@ export default function BillWorkspacePage({
                   className="max-sm:order-last max-sm:w-full max-sm:mr-2 max-sm:mb-1 shrink-0 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium"
                 >
                   <Printer className="w-4 h-4" aria-hidden="true" />
-                  Print gate pass
+                  Print delivery challan
                 </a>
               )}
               <button
@@ -2516,30 +2535,6 @@ export default function BillWorkspacePage({
             </div>
           )}
 
-          {/* Delete a finished bill (owner / admin) */}
-          {canDeleteBill && (
-            <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-                  <Trash2 className="w-5 h-5 text-rose-600" aria-hidden="true" />
-                  Delete bill
-                </h2>
-                <p className="text-sm text-slate-600 mt-0.5">Only for a bill made by mistake. It moves to the cancelled bills.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setCancelError(null);
-                  setShowCancelDialog(true);
-                }}
-                className="inline-flex items-center justify-center gap-1.5 min-h-10 py-1.5 text-center px-4 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-sm font-medium transition-colors"
-              >
-                <Trash2 className="w-4 h-4" aria-hidden="true" />
-                Delete bill
-              </button>
-            </div>
-          )}
-
           {/* Cancel bill */}
           {canCancelBill && (
             <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2655,18 +2650,18 @@ export default function BillWorkspacePage({
         >
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4 text-sm" onClick={(e) => e.stopPropagation()}>
             <h2 id="cancel-bill-title" className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <Ban className="w-5 h-5 text-rose-600" aria-hidden="true" /> {isFinishedBill ? "Delete" : "Cancel"} bill {bill.billNumber}?
+              <Ban className="w-5 h-5 text-rose-600" aria-hidden="true" /> {canDeleteBill ? "Delete" : "Cancel"} bill {bill.billNumber}?
             </h2>
-            {isFinishedBill ? (
+            {canDeleteBill ? (
               <div className="text-slate-700 space-y-2">
-                <p>The bill moves to Cancelled bills. Its number is not used again.</p>
+                <p>The bill moves to Cancelled bills. It is not counted anywhere any more.</p>
                 {livePayments.length > 0 && (
                   <p>
                     All {livePayments.length} payment entr{livePayments.length === 1 ? "y" : "ies"} on this bill will be taken back, so they no
                     longer count as money received. If the customer really paid, enter that money on the right bill.
                   </p>
                 )}
-                <p>Stock does not change: the goods went out and came back.</p>
+                {piecesOut > 0 && <p>{piecesOut} pieces that are still out go back into stock.</p>}
               </div>
             ) : (
               <p className="text-slate-700">
@@ -2675,14 +2670,14 @@ export default function BillWorkspacePage({
               </p>
             )}
             <div>
-              <label htmlFor="cancel-reason" className={labelCls}>{isFinishedBill ? "Why is this bill being deleted?" : "Why is this bill being cancelled?"}</label>
+              <label htmlFor="cancel-reason" className={labelCls}>{canDeleteBill ? "Why is this bill being deleted?" : "Why is this bill being cancelled?"}</label>
               <textarea
                 id="cancel-reason"
                 autoFocus
                 rows={3}
                 value={cancelReasonText}
                 onChange={(e) => setCancelReasonText(e.target.value)}
-                placeholder={isFinishedBill ? "e.g. Same bill made twice" : "e.g. Customer called off the function"}
+                placeholder={canDeleteBill ? "e.g. Same bill made twice" : "e.g. Customer called off the function"}
                 className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
               />
             </div>
@@ -2702,7 +2697,7 @@ export default function BillWorkspacePage({
                 onClick={handleCancelBill}
                 className="inline-flex items-center justify-center gap-2 min-h-11 px-5 whitespace-nowrap rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-base font-medium transition-colors disabled:opacity-60"
               >
-                {cancelling ? (isFinishedBill ? "Deleting…" : "Cancelling…") : isFinishedBill ? "Delete this bill" : "Cancel this bill"}
+                {cancelling ? (canDeleteBill ? "Deleting…" : "Cancelling…") : canDeleteBill ? "Delete this bill" : "Cancel this bill"}
               </button>
             </div>
           </div>

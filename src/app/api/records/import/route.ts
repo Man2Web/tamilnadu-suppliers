@@ -15,6 +15,8 @@ import {
   MAX_IMPORT_FILE_BYTES,
   type ImportContext,
 } from "@/lib/excel/records-importer";
+import { currentCompany } from "@/lib/company/current";
+import { mainCompany, recordCompanyId } from "@/lib/books/companies";
 import { executeImport } from "@/lib/excel/records-import-executor";
 import { withRequestKey } from "@/lib/idempotency/server";
 
@@ -59,7 +61,7 @@ async function buildContext(defaultCompanyId?: string): Promise<ImportContext> {
       placeOfSupply: c.placeOfSupply,
     })),
     defaultCompanyId: defaultCompanyId || undefined,
-    existingCustomers: customers.map((c) => ({ id: c.id, name: c.name, mobile: c.mobile })),
+    existingCustomers: customers.filter((c) => !defaultCompanyId || recordCompanyId(c.companyId, mainCompany(companies)?.id) === defaultCompanyId).map((c) => ({ id: c.id, name: c.name, mobile: c.mobile })),
     existingBillNumbers: bills.map((b) => b.billNumber),
     existingProducts: products.map((p) => ({
       id: p.id,
@@ -80,7 +82,8 @@ export const POST = withRequestKey(async function POST(req: Request) {
     const form = await req.formData();
     const action = String(form.get("action") || "preview");
     const file = form.get("file");
-    const defaultCompanyId = String(form.get("defaultCompanyId") || "") || undefined;
+    // Customers and bills without a company of their own go to the company being worked in
+    const defaultCompanyId = String(form.get("defaultCompanyId") || "") || (await currentCompany(req)).company?.id;
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "No file provided." }, { status: 400 });
@@ -111,7 +114,7 @@ export const POST = withRequestKey(async function POST(req: Request) {
     }
 
     const actor = await getActorFromRequestAsync(req);
-    const result = await executeImport(store, preview, actor);
+    const result = await executeImport(store, preview, actor, defaultCompanyId);
     return NextResponse.json({ filename: file.name, result });
   } catch (error: unknown) {
     console.error("POST /api/records/import failed:", error instanceof Error ? error.message : error);

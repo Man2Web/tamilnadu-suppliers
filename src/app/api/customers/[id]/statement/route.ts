@@ -38,6 +38,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({
       customer: {
         id: customer.id,
+        companyId: customer.companyId,
         name: customer.name,
         mobile: customer.mobile || "",
         whatsapp: customer.whatsapp || "",

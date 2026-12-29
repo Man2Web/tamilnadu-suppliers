@@ -201,6 +201,7 @@ export function mapProductToRow(product: Partial<Product>): Record<string, any> 
 export function mapCustomerFromRow(row: any): Customer & { phone: string; address: string } {
   const c: any = {
     id: row.id,
+    companyId: row.company_id ?? null,
     name: row.name,
     contactPerson: row.contact_person,
     mobile: row.mobile || row.phone || "",
@@ -224,6 +225,7 @@ export function mapCustomerFromRow(row: any): Customer & { phone: string; addres
 export function mapCustomerToRow(cust: Partial<Customer> & { phone?: string; address?: string }): Record<string, any> {
   const row: Record<string, any> = {};
   if (cust.id !== undefined) row.id = cust.id;
+  if (cust.companyId !== undefined) row.company_id = cust.companyId || null;
   if (cust.name !== undefined) row.name = cust.name;
   if (cust.contactPerson !== undefined) row.contact_person = cust.contactPerson;
   if (cust.mobile !== undefined) {
@@ -317,6 +319,8 @@ export function mapQuotationFromRow(row: any, items: QuotationItem[] = []): Quot
     customerPhone: row.customer_phone,
     customerAddress: row.customer_address,
     customerGstin: row.customer_gstin,
+    shipToName: row.ship_to_name ?? null,
+    shipToAddress: row.ship_to_address ?? null,
     quotationDate: row.quotation_date,
     supplyDate: row.supply_date,
     placeOfSupply: row.place_of_supply,
@@ -388,6 +392,8 @@ export function mapQuotationToRow(quote: Partial<Quotation>): Record<string, any
   if (quote.customerPhone !== undefined) row.customer_phone = quote.customerPhone;
   if (quote.customerAddress !== undefined) row.customer_address = quote.customerAddress;
   if (quote.customerGstin !== undefined) row.customer_gstin = quote.customerGstin;
+  if (quote.shipToName !== undefined) row.ship_to_name = quote.shipToName || null;
+  if (quote.shipToAddress !== undefined) row.ship_to_address = quote.shipToAddress || null;
   if (quote.quotationDate !== undefined) row.quotation_date = quote.quotationDate;
   if (quote.supplyDate !== undefined) row.supply_date = quote.supplyDate;
   if (quote.placeOfSupply !== undefined) row.place_of_supply = quote.placeOfSupply;
@@ -1036,7 +1042,7 @@ export function mapNotificationToRow(n: Partial<ActivityNotification>): Record<s
   return row;
 }
 
-// --- GATE PASSES ---
+// --- DELIVERY CHALLANS ---
 export function mapGatePassItemFromRow(row: any): GatePassItem {
   return {
     id: row.id,

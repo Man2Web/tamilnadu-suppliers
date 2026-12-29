@@ -26,6 +26,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { canSearch as maySearch, tabsOf, visibleMenu, type MenuSection } from "./menuLinks";
+import { useCompany } from "@/components/company/CompanyContext";
+import { CompanyMark, CompanySwitcher } from "@/components/company/CompanySwitcher";
+import { isComposing } from "./composing";
 import { useAlertCount } from "./useAlertCount";
 import { useMyShortcuts } from "./useMyShortcuts";
 import { NotificationsBell, type Notifications } from "./NotificationsBell";
@@ -105,13 +108,31 @@ function Avatar({ name }: { name?: string }) {
   );
 }
 
-export function Brand({ compact = false }: { compact?: boolean }) {
+/** The logo and name of the company being worked in. */
+function Brand({ compact = false }: { compact?: boolean }) {
+  const { current } = useCompany();
   return (
     <span className="flex items-center gap-2.5 min-w-0">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/mark.png" alt="" width={compact ? 34 : 40} height={compact ? 30 : 35} className={compact ? "h-[30px] w-auto shrink-0" : "h-9 w-auto shrink-0"} />
-      <span className={`font-bold tracking-tight text-[#414042] leading-tight ${compact ? "text-base truncate" : "text-sm"}`}>Tamilnadu Suppliers</span>
+      <CompanyMark company={current} className={compact ? "h-[30px] w-auto shrink-0" : "h-9 w-auto shrink-0"} />
+      <span className={`font-bold tracking-tight text-[#414042] leading-tight ${compact ? "text-base truncate" : "text-sm line-clamp-2"}`}>{current?.name || "Tamilnadu Suppliers"}</span>
     </span>
+  );
+}
+
+/** The top of the menu: with two companies or more it switches between them, with one it opens Home. */
+function BrandButton({ compact = false }: { compact?: boolean }) {
+  const { companies } = useCompany();
+  if (companies.length > 1) {
+    return (
+      <CompanySwitcher className={compact ? "min-h-11 pr-1 rounded-lg" : "h-11 px-1.5 rounded-lg hover:bg-black/5"}>
+        <Brand compact={compact} />
+      </CompanySwitcher>
+    );
+  }
+  return (
+    <Link href="/dashboard" className="flex-1 min-w-0 flex items-center min-h-11">
+      <Brand compact={compact} />
+    </Link>
   );
 }
 
@@ -127,9 +148,9 @@ export function SideMenu() {
 
   return (
     <aside className="hidden lg:flex w-64 shrink-0 flex-col sticky top-0 h-dvh bg-[var(--menu)] print:hidden">
-      <Link href="/dashboard" className="h-14 shrink-0 px-3.5 flex items-center bg-white border-b border-r border-[var(--hairline)]">
-        <Brand />
-      </Link>
+      <div className="h-14 shrink-0 px-2 flex items-center bg-white border-b border-r border-[var(--hairline)]">
+        <BrandButton />
+      </div>
       <nav aria-label="Main menu" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-3 space-y-0.5">
         {sections.map((s) => {
           const Icon = iconFor(s.key);
@@ -194,9 +215,9 @@ export function TopBar({ notifications }: { notifications: Notifications }) {
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-[var(--hairline)] pt-[env(safe-area-inset-top)] print:hidden">
       <div className="lg:hidden h-[3.25rem] pl-4 pr-1.5 flex items-center gap-0.5">
-        <Link href="/dashboard" className="flex-1 min-w-0 flex items-center min-h-11">
-          <Brand compact />
-        </Link>
+        <div className="flex-1 min-w-0 flex">
+          <BrandButton compact />
+        </div>
         {canSearch && (
           <Link href="/search" aria-label="Search" className={iconButton}>
             <Search className="w-[22px] h-[22px]" strokeWidth={1.75} />
@@ -260,9 +281,6 @@ export function TopBar({ notifications }: { notifications: Notifications }) {
     </header>
   );
 }
-
-/** Screens with their own bar at the bottom (new and edit bill or quotation) hide the tab bar, like the compose screens of a phone app. */
-export const isComposing = (pathname: string) => /^\/(bills|quotations)\/(create|[^/]+\/edit)$/.test(pathname);
 
 export function TabBar() {
   const pathname = usePathname() || "/";
@@ -355,6 +373,7 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
   const pathname = usePathname() || "/";
   const { currentUser, isSuperAdmin, logout } = useAuth();
   const { sections } = useMenu();
+  const { current, companies } = useCompany();
   const alertCount = useAlertCount(sections.some((s) => s.badge === "alerts"));
   const here = sectionOf(sections, pathname)?.href;
   useEffect(() => {
@@ -382,6 +401,16 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="space-y-5">
+          {companies.length > 1 && current && (
+            <section>
+              <h3 className="px-4 mb-1.5 text-xs font-semibold text-slate-500">Company</h3>
+              <div className="bg-white rounded-xl shadow-[var(--shadow-card)]">
+                <CompanySwitcher className="min-h-12 px-4 rounded-xl" panelClass="w-full! max-w-full!">
+                  <span className="block truncate text-base font-medium text-slate-900">{current.name}</span>
+                </CompanySwitcher>
+              </div>
+            </section>
+          )}
           <div className={card}>
             {single.map((s) => {
               const Icon = iconFor(s.key);

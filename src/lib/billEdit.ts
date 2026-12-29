@@ -5,16 +5,16 @@ import { quoteEndDate } from "@/lib/calculations/quoteDates";
 // EDIT BILL: the rules the "Edit bill" box and the server both use, so the box always shows what will be saved.
 // ============================================================================
 
-/** Pieces of one item on the bill's gate passes. */
+/** Pieces of one item on the bill's delivery challans. */
 export type SentCounts = {
   name: string;
-  /** Went out on gate passes */
+  /** Went out on delivery challans */
   sent: number;
   /** Still with the customer */
   out: number;
   /** Came back OK (already in the godown stock) */
   back: number;
-  /** Recorded damaged or missing: these stay on the gate pass and on the damage list */
+  /** Recorded damaged or missing: these stay on the delivery challan and on the damage list */
   lost: number;
 };
 
@@ -29,7 +29,7 @@ type SentItem = {
 
 const count = (v: unknown) => Math.max(0, Number(v) || 0);
 
-/** Sent / still out / back / damaged or missing pieces of each item, over all gate passes of the bill. */
+/** Sent / still out / back / damaged or missing pieces of each item, over all delivery challans of the bill. */
 export function sentCountsByProduct(gatePasses: { items?: SentItem[] | null }[] | null | undefined): Map<string, SentCounts> {
   const out = new Map<string, SentCounts>();
   for (const gp of gatePasses || []) {
@@ -50,7 +50,7 @@ export function sentCountsByProduct(gatePasses: { items?: SentItem[] | null }[] 
 }
 
 /**
- * The bill now has fewer pieces of an item than were sent: which pieces come off the gate passes.
+ * The bill now has fewer pieces of an item than were sent: which pieces come off the delivery challans.
  * Pieces still out go back to stock first, then pieces that already came back (stock already has them).
  * Damaged and missing pieces never come off.
  */
@@ -221,4 +221,6 @@ export type ChangeBillInput = {
   event?: BillEvent;
   /** Owner or admin: may edit a finished bill and an old imported bill */
   allowFinished?: boolean;
+  /** A bill number typed by hand; left out = the number stays. */
+  billNumber?: string;
 };

@@ -1,7 +1,7 @@
 import type { DamageMissingIncident, IncidentChargeStatus } from "./types";
 
 /**
- * Once goods have left on a gate pass, the gate pass items hold the real return counts and the bill's
+ * Once goods have left on a delivery challan, the delivery challan items hold the real return counts and the bill's
  * damage/missing records ("incidents") hold the charge decisions. These helpers turn those two sources
  * into the per-line numbers that the bill page, Make Bill and the printed bill show, so no screen
  * relies on older copies saved inside the bill lines.
@@ -98,7 +98,7 @@ export function incidentSummaryByProduct(
 }
 
 /**
- * Fills each line's return counts and charge decisions from the gate pass counts and the damage/missing records.
+ * Fills each line's return counts and charge decisions from the delivery challan counts and the damage/missing records.
  * The charge for an item goes on the first line that holds its damaged (or missing) pieces.
  */
 export function applyRecordedReturnsToLines<T extends ReturnLine>(

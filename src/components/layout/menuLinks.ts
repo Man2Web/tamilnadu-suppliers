@@ -65,7 +65,7 @@ export const MENU: MenuSection[] = [
     badge: "alerts",
     links: [
       { name: "Goods out and back", href: "/alerts", anyOf: [...QUOTE_VIEW, ...BILL_VIEW] },
-      { name: "Gate passes", href: "/operations/gate-passes", anyOf: ["bills:view", "returns:process"] },
+      { name: "Delivery challans", href: "/operations/gate-passes", anyOf: ["bills:view", "returns:process"] },
       { name: "Short and damaged", href: "/shortages", anyOf: [...BILL_VIEW, "returns:process"] },
     ],
   },

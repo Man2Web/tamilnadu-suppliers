@@ -103,10 +103,9 @@ test("a bill made by mistake is cancelled and leaves the money lists", async ({ 
   const id = await makeBill(page, name);
   await page.goto(`/bills/${id}`);
   await loaded(page);
-  await page.getByRole("tab", { name: "More" }).click();
-  await page.getByRole("button", { name: "Cancel bill" }).first().click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   await page.locator("#cancel-reason").fill("Typed twice");
-  await pressTwice(page.getByRole("dialog").getByRole("button", { name: /cancel (this )?bill/i }).last());
+  await pressTwice(page.getByRole("dialog").getByRole("button", { name: "Delete this bill" }));
   await expect.poll(async () => (await getBill(page, id)).status).toBe("CANCELLED");
   await page.goto("/bills/cancelled");
   await loaded(page);
@@ -204,7 +203,7 @@ test("owner: add a company and a staff account, and that person can sign in", as
   const legal = field(page, "Full name of the company");
   if (await legal.isVisible().catch(() => false)) await legal.fill(company);
   const short = Date.now().toString(36).slice(-4).toUpperCase();
-  for (const [label, end] of [["Bill numbers start with", "-"], ["Quotation numbers start with", "Q-"], ["Gate pass numbers start with", "G-"]]) await field(page, label).fill(short + end);
+  for (const [label, end] of [["Bill numbers start with", "-"], ["Quotation numbers start with", "Q-"], ["Delivery challan numbers start with", "G-"]]) await field(page, label).fill(short + end);
   await pressTwice(page.getByRole("button", { name: "Save company" }));
   await page.waitForURL(/\/companies$/);
   await loaded(page);

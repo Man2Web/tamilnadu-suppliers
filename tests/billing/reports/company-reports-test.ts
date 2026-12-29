@@ -62,7 +62,8 @@ async function call(path: string, query = "", method = "GET", body?: unknown): P
   const isJson = /json/.test(res.headers.get("content-type") || "");
   return { status: res.status, body: isJson ? await res.clone().json() : null, res };
 }
-const q = (companyId?: string, extra = "") => `?${extra}${companyId ? `${extra ? "&" : ""}companyId=${encodeURIComponent(companyId)}` : ""}`;
+// Without a company the pages show the company being worked in, so all companies together are asked for by name
+const q = (companyId?: string, extra = "") => `?${extra}${extra ? "&" : ""}companyId=${encodeURIComponent(companyId || "all")}`;
 
 async function snapshot(mainId: string, bId: string) {
   const pl: Record<string, any> = {};
@@ -75,7 +76,7 @@ async function snapshot(mainId: string, bId: string) {
     const t = await call("reports/tds", q(id, "fy=current"));
     if (t.status !== 200) throw new Error(`TDS ${key}: ${t.status} ${JSON.stringify(t.body)}`);
     tds[key] = t.body;
-    const b = await call("bills", id ? `?companyId=${id}` : "");
+    const b = await call("bills", `?companyId=${id || "all"}`);
     if (b.status !== 200) throw new Error(`bills ${key}: ${b.status} ${JSON.stringify(b.body)}`);
     bills[key] = b.body;
   }
@@ -117,6 +118,8 @@ function addsUp(label: string, s: Awaited<ReturnType<typeof snapshot>>) {
 
     const main = mainCompany(await store.getCompanies())!;
     check("a main company exists", !!main, main?.displayName);
+    // The copied records may be spread over several companies; the sums below need them all in the main one
+    for (const t of ["bills", "payments", "expenses", "purchases"]) await (store as any).supabase.from(t).update({ company_id: main.id }).neq("company_id", main.id);
     const second = await store.createCompany(
       {
         ...main,
@@ -296,7 +299,7 @@ function addsUp(label: string, s: Awaited<ReturnType<typeof snapshot>>) {
     await booksStore.deleteExpense(expOk.body.id);
 
     // ------------------------------------------------------------------ Balance sheet: always all companies
-    const bsAll = await call("reports/balance-sheet", "");
+    const bsAll = await call("reports/balance-sheet", q());
     const bsB = await call("reports/balance-sheet", q(second.id));
     check("Balance sheet with a company: 200 and says which company", bsB.status === 200 && bsB.body.company?.id === second.id && bsB.body.company?.name === "Second Rentals");
     check("Balance sheet all companies: no company", bsAll.status === 200 && bsAll.body.company === null);

@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import { useParams } from "next/navigation";
 import RentalForm from "@/components/documents/RentalForm";
+import { InCompany } from "@/components/company/OtherCompany";
 import LoadToEdit from "@/components/documents/LoadToEdit";
 import type { Bill, GatePass } from "@/lib/types";
 
@@ -22,7 +23,11 @@ export default function EditBillPage() {
   );
   return (
     <LoadToEdit load={load} backHref={`/bills/${id}`}>
-      {({ bill, passes }) => <RentalForm kind="bill" bill={bill} gatePasses={passes} />}
+      {({ bill, passes }) => (
+        <InCompany record={bill} word="bill">
+          <RentalForm kind="bill" bill={bill} gatePasses={passes} />
+        </InCompany>
+      )}
     </LoadToEdit>
   );
 }

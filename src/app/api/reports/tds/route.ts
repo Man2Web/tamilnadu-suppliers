@@ -9,7 +9,7 @@ import { requireOwnerOrAdmin } from "@/lib/books/guard";
 import { friendlyApiError } from "@/lib/db/friendlyError";
 import { todayInIndia } from "@/lib/books/dashboard";
 import { buildTdsReport, financialYearPeriod } from "@/lib/books/reports";
-import { pickReportCompany } from "@/lib/books/companies";
+import { reportCompany } from "@/lib/company/current";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
     const choice = params.get("fy") === "previous" ? "previous" : "current";
     const period = financialYearPeriod(todayInIndia(), choice);
     const companies = await store.getCompanies();
-    const picked = pickReportCompany(companies, params.get("companyId"));
+    const picked = await reportCompany(req);
     if (picked.error) return NextResponse.json({ error: picked.error }, { status: 400 });
     const customer = await booksStore.getCustomerPayments();
     const report = buildTdsReport({

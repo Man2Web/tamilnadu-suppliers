@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import type { AuditLog } from "@/lib/types";
+import { challanWords } from "@/lib/utils/challanWords";
 
 interface Props {
   entityType: "QUOTATION" | "BILL";
@@ -18,7 +19,7 @@ const PAID_WORDS: Record<string, string> = { CASH: "cash", UPI: "UPI", BANK_TRAN
 
 /** The saved sentence in plain words: who did it is shown on its own, and codes become words. */
 function plain(log: AuditLog): string {
-  const text = String(log.summary || log.details?.summary || log.actionLabel || "Changed")
+  const text = challanWords(String(log.summary || log.details?.summary || log.actionLabel || "Changed"))
     .replace(/ by [^.:;]*?\((SUPER_ADMIN|ADMIN|BILLING|EMPLOYEE|SYSTEM)\)/g, "")
     .replace(/ via (CASH|UPI|BANK_TRANSFER|CHEQUE|ONLINE|TDS)\b/g, (_, m: string) => ` by ${PAID_WORDS[m]}`)
     .replace(/^Direct rental bill #\S+ created for /, "Bill made for ")

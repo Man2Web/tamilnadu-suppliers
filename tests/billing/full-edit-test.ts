@@ -1,5 +1,5 @@
 // "Edit bill" with full freedom: size, item swap, place, note, order, note lines, dates, and taking pieces that were
-// already sent off the bill (they come off the gate pass and go back to stock). Also: the same save sent twice.
+// already sent off the bill (they come off the delivery challan and go back to stock). Also: the same save sent twice.
 // Throwaway copy tns_items only.
 import store from "@/lib/db/store";
 import { SupabaseStore } from "@/lib/db/supabaseStore";
@@ -167,12 +167,12 @@ const rowsOf = async (table: string, col: string, v: string) => ((await db.from(
       check("deleted: 40 back in godown, owned the same", same(await stock(carpet.id), before.c), await stock(carpet.id));
       check("the other item stays out", (await stock(chair.id)).r === before.h.r + 20);
       const g = (await store.getGatePass(gp.id))!;
-      check("gate pass has only the chairs", g.items!.length === 1 && g.items![0].productId === chair.id && g.items![0].quantityDispatched === 20, g.items);
+      check("delivery challan has only the chairs", g.items!.length === 1 && g.items![0].productId === chair.id && g.items![0].quantityDispatched === 20, g.items);
       check("status and counts worked out again", b.status === "OUT_ON_RENT" && b.totalDispatched === 20, [b.status, b.totalDispatched]);
       const mv = (await rowsOf("inventory_movements", "reference_id", id)).filter((m) => m.reference_type === "BILL");
       check("stock history row in plain words", mv.length === 1 && mv[0].quantity_change === 40 && mv[0].balance_after === before.c.a && mv[0].notes === `Taken off bill ${b.billNumber}: 40 back in stock`, mv);
       const t = (await lastChange(id)).text;
-      check("history says what went back", t.includes(`removed ${carpet.name} (1000 Sq) × 40`) && t.includes(`40 ${carpet.name} taken off gate pass ${gp.gatePassNumber} and put back in stock`), t);
+      check("history says what went back", t.includes(`removed ${carpet.name} (1000 Sq) × 40`) && t.includes(`40 ${carpet.name} taken off delivery challan ${gp.gatePassNumber} and put back in stock`), t);
 
       // reduce below what was sent, then send again
       await save(id, (await list(id)).map((l) => ({ ...l, quantity: 15 })), { putSentBack: true });
@@ -183,11 +183,11 @@ const rowsOf = async (table: string, col: string, v: string) => ((await db.from(
       const gp2 = await send(id, [[chair, 10]]);
       check("the rest can be sent", (await stock(chair.id)).r === before.h.r + 25);
 
-      // two gate passes: newest first
+      // two delivery challans: newest first
       await save(id, (await list(id)).map((l) => ({ ...l, quantity: 12 })), { putSentBack: true });
       const g1 = await store.getGatePass(gp.id);
-      check("two gate passes: newest emptied and removed, the first keeps 12", (await store.getGatePass(gp2.id)) === null && g1!.items![0].quantityDispatched === 12, g1?.items);
-      check("history says the gate pass is gone", (await lastChange(id)).text.includes(`gate pass ${gp2.gatePassNumber} removed, nothing is left on it`), (await lastChange(id)).text);
+      check("two delivery challans: newest emptied and removed, the first keeps 12", (await store.getGatePass(gp2.id)) === null && g1!.items![0].quantityDispatched === 12, g1?.items);
+      check("history says the delivery challan is gone", (await lastChange(id)).text.includes(`delivery challan ${gp2.gatePassNumber} removed, nothing is left on it`), (await lastChange(id)).text);
 
       // swap the only item left: nothing is out any more, the bill is Booked again
       const s0 = await stock(sofa.id);
@@ -240,7 +240,7 @@ const rowsOf = async (table: string, col: string, v: string) => ((await db.from(
       const s = await stock(carpet.id);
       check("damaged item deleted: 5 out go back, 3 damaged and 2 missing stay counted", same(s, { a: c0.a - 5, r: c0.r, d: c0.d + 3, m: c0.m + 2, o: c0.o }) && balanced(s), s);
       const gi = (await store.getGatePass(gp.id))!.items!.find((i) => i.productId === carpet.id)!;
-      check("gate pass keeps the 5 damaged / missing", gi.quantityDispatched === 5 && gi.quantityDamaged === 3 && gi.quantityMissing === 2 && gi.quantityReturned === 0, gi);
+      check("delivery challan keeps the 5 damaged / missing", gi.quantityDispatched === 5 && gi.quantityDamaged === 3 && gi.quantityMissing === 2 && gi.quantityReturned === 0, gi);
       check("damage list and charges stay", b.incidents!.length === 2 && b.approvedDamageCharges === 500 && b.approvedMissingCharges === 300 && b.approvedDamageCharges === b0.approvedDamageCharges, b.incidents);
       check("counts: 15 on the papers, 5 accounted", b.totalDispatched === 15 && b.totalDamaged === 3 && b.totalMissing === 2 && b.status === "PARTIALLY_RETURNED", [b.totalDispatched, b.status]);
       // the bill page's own save keeps those counts
@@ -273,7 +273,7 @@ const rowsOf = async (table: string, col: string, v: string) => ((await db.from(
       await save(id, [L[0]], { putSentBack: true });
       check("two lines: one removed, only 2 come off", (await stock(chair.id)).r === h0.r + 10 && (await store.getGatePass(gp.id))!.items![0].quantityDispatched === 10);
       await save(id, [{ ...L[0], sizeSpec: "Small" }]);
-      check("size corrected on a sent item shows on its gate pass", (await store.getGatePass(gp.id))!.items![0].sizeSpec === "Small");
+      check("size corrected on a sent item shows on its delivery challan", (await store.getGatePass(gp.id))!.items![0].sizeSpec === "Small");
       await comeBack(id, gp.id, [[chair, { good: 10 }]]);
       check("two lines: all back in the end", same(await stock(chair.id), h0));
     }
@@ -303,7 +303,7 @@ const rowsOf = async (table: string, col: string, v: string) => ((await db.from(
       b = await save(id, await dayOf(sofa, 7)());
       check("the longest Days decides the last day", same(by(b), [start, plus(start, 6), 7]) && subtotalRight(b), by(b));
       check("each line keeps its own Days", same(b.documentLines!.map((l: any) => l.days), [2, 7]), b.documentLines!.map((l: any) => l.days));
-      check("gate pass return date follows", (await backBy()) === plus(start, 6), await backBy());
+      check("delivery challan return date follows", (await backBy()) === plus(start, 6), await backBy());
       check("history says the return date and days", /return by \d+ \w+ \d{4} → \d+ \w+ \d{4}; days 2 → 7/.test((await lastChange(id)).text), (await lastChange(id)).text);
       b = await save(id, await dayOf(sofa, 3)());
       check("fewer Days: back earlier", same(by(b), [start, plus(start, 2), 3]) && (await backBy()) === plus(start, 2), by(b));
@@ -403,7 +403,7 @@ const rowsOf = async (table: string, col: string, v: string) => ((await db.from(
       ]);
       const s = await stock(chair.id);
       const counts = sentCountsByProduct(await store.getGatePassesByBillId(id)).get(chair.id)!;
-      check("at the same moment: stock and gate passes still agree", s.r - h0.r === counts.out && balanced(s) && s.o === h0.o && counts.sent <= 8, [res.map((r) => r.status), s, counts]);
+      check("at the same moment: stock and delivery challans still agree", s.r - h0.r === counts.out && balanced(s) && s.o === h0.o && counts.sent <= 8, [res.map((r) => r.status), s, counts]);
     }
 
     // ---------------------------------------------------------------- 11. Old imported bill

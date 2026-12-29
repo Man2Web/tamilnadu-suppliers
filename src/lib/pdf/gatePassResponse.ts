@@ -5,12 +5,12 @@ import { generateGatePassesPDF, gatePassInfoFromBill } from "@/lib/pdf/generator
 import { getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 
-/** Who may print a gate pass: anyone who can print bills, see dispatch records or send goods. */
+/** Who may print a delivery challan: anyone who can print bills, see dispatch records or send goods. */
 export const GATE_PASS_PRINT_PERMISSIONS = [
   ...new Set([...ROUTE_PERMISSIONS.billPdf, ...ROUTE_PERMISSIONS.operationsRead, ...ROUTE_PERMISSIONS.dispatch]),
 ];
 
-/** Builds the gate pass PDF (no rates) for one or more gate passes of a bill and records who printed it. */
+/** Builds the delivery challan PDF (no rates) for one or more delivery challans of a bill and records who printed it. */
 export async function gatePassPdfResponse(req: Request, gatePasses: GatePass[], bill: Bill | null) {
   const info = gatePassInfoFromBill(bill);
   const doc = generateGatePassesPDF(gatePasses.map((gatePass) => ({ gatePass, info })));
@@ -25,15 +25,15 @@ export async function gatePassPdfResponse(req: Request, gatePasses: GatePass[], 
         entityNumber: bill.billNumber,
         customerName: bill.customerName,
         action: "GATE_PASS_PDF_GENERATED",
-        actionLabel: "Gate pass printed",
+        actionLabel: "Delivery challan printed",
         actor,
-        details: { summary: `Printed gate pass ${gatePasses.map((g) => g.gatePassNumber).join(", ")} for bill #${bill.billNumber}` },
+        details: { summary: `Printed delivery challan ${gatePasses.map((g) => g.gatePassNumber).join(", ")} for bill #${bill.billNumber}` },
       });
     } catch {
       // Printing must not fail because the history entry could not be written
     }
   }
 
-  const name = gatePasses.length === 1 ? gatePasses[0].gatePassNumber : bill?.billNumber || "gate-pass";
-  return pdfFileResponse(req, pdfBuffer, `Gate_Pass_${name}`);
+  const name = gatePasses.length === 1 ? gatePasses[0].gatePassNumber : bill?.billNumber || "goods";
+  return pdfFileResponse(req, pdfBuffer, `Delivery_Challan_${name}`);
 }

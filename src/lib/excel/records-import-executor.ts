@@ -43,7 +43,7 @@ function actorName(actor: unknown): string {
   return String(a?.name || a?.username || "Excel import");
 }
 
-export async function executeImport(store: Store, preview: RecordsPreview, actor: unknown): Promise<ImportResult> {
+export async function executeImport(store: Store, preview: RecordsPreview, actor: unknown, companyId?: string): Promise<ImportResult> {
   const result: ImportResult = {
     customersCreated: 0,
     productsCreated: 0,
@@ -65,6 +65,7 @@ export async function executeImport(store: Store, preview: RecordsPreview, actor
     }
     try {
       await store.createCustomer({
+        companyId,
         name: c.name,
         contactPerson: c.contactPerson,
         mobile: c.mobile,
@@ -198,7 +199,7 @@ export async function executeImport(store: Store, preview: RecordsPreview, actor
         }
         // Fully paid historical bills are closed so they do not show up as live rentals. A bill with a balance stays
         // open on purpose: it is a genuine receivable and belongs under "bills awaiting payment". Old bills never
-        // change stock and never get gate passes or returns (Deliveries due leaves them out: isImportedBill).
+        // change stock and never get delivery challans or returns (Deliveries due leaves them out: isImportedBill).
         const paid = Math.round(validPayments.reduce((x, p) => x + p.amount, 0) * 100) / 100;
         if (bill.grandTotal - paid <= 0) {
           await tx.updateBill(bill.id, { status: "CLOSED" } as never);

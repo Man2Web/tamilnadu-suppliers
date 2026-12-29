@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkAnyPermissionGuardAsync, getActorFromRequestAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
+import { companyScope } from "@/lib/company/current";
 import store from "@/lib/db/store";
 import modulesStore from "@/lib/db/modulesStore";
 import { friendlyApiError } from "@/lib/db/friendlyError";
@@ -38,8 +39,10 @@ export async function GET(req: Request) {
     const check = looksLikeGstin ? checkGstin(compact) : null;
     const needle = raw.toLowerCase();
 
+    const { scope, refused } = await companyScope(req);
+    if (refused) return refused;
     const [customers, vendors, companies] = await Promise.all([
-      canCustomers ? store.getCustomers() : [],
+      canCustomers ? store.getCustomers().then((list) => list.filter((c) => scope.has(c.companyId))) : [],
       canVendors ? modulesStore.getVendors().catch(() => []) : [],
       canCompanies ? store.getCompanies() : [],
     ]);

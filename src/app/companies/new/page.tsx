@@ -71,7 +71,7 @@ export default function NewCompanyPage() {
       return;
     }
     if (!company.invoicePrefix?.trim() || !company.quotationPrefix?.trim() || !company.gatePassPrefix?.trim()) {
-      setError("Please fill in all three number prefixes (invoice, quotation and gate pass).");
+      setError("Please fill in all three number prefixes (invoice, quotation and delivery challan).");
       return;
     }
 
@@ -399,7 +399,7 @@ export default function NewCompanyPage() {
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Gate pass numbers start with</label>
+                <label className="block text-slate-700 font-semibold mb-1">Delivery challan numbers start with</label>
                 <input
                   type="text"
                   required

@@ -3,6 +3,7 @@ import { Noto_Sans, Noto_Sans_Tamil } from "next/font/google";
 import "./globals.css";
 import AppShell from "@/components/layout/AppShell";
 import { AuthProvider } from "@/lib/auth/AuthContext";
+import { CompanyProvider } from "@/components/company/CompanyContext";
 
 // Apple devices use their own system font; Windows and Android use Noto Sans, and Noto Sans Tamil for Tamil names
 const notoSans = Noto_Sans({ subsets: ["latin"], variable: "--font-noto-sans", display: "swap" });
@@ -25,7 +26,9 @@ export default function RootLayout({
     <html lang="en" className={`${notoSans.variable} ${notoTamil.variable}`} suppressHydrationWarning>
       <body className="antialiased text-slate-900">
         <AuthProvider>
-          <AppShell>{children}</AppShell>
+          <CompanyProvider>
+            <AppShell>{children}</AppShell>
+          </CompanyProvider>
         </AuthProvider>
       </body>
     </html>

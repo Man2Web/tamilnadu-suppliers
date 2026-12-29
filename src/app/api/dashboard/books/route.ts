@@ -3,6 +3,7 @@
 // Owner and accountant only (Admin or Super Admin).
 
 import { NextRequest, NextResponse } from "next/server";
+import { companyScope } from "@/lib/company/current";
 import store from "@/lib/db/store";
 import booksStore from "@/lib/db/booksStore";
 import { requireOwnerOrAdmin } from "@/lib/books/guard";
@@ -14,6 +15,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const fy = req.nextUrl.searchParams.get("fy") === "previous" ? "previous" : "current";
+    const { scope, refused } = await companyScope(req);
+    if (refused) return refused;
     const [bills, payments, expenses, payables, banking] = await Promise.all([
       store.getBills(),
       store.getPayments(),
@@ -21,9 +24,13 @@ export async function GET(req: NextRequest) {
       booksStore.getPayables(),
       booksStore.getBankingData(),
     ]);
-    const data = buildBooksDashboard(bills, payments, { financialYear: fy }, {
-      expenses,
+    // Bills, payments and expenses are of the chosen company. Vendors, cash and bank are one for all companies: what is
+    // owed to them is for all, and a payment to a vendor counts as spent by the company of its purchase.
+    const purchaseCompany = new Map(payables.purchases.map((p) => [p.id, p.companyId]));
+    const data = buildBooksDashboard(bills.filter((b) => scope.has(b.companyId)), payments.filter((p) => scope.has(p.companyId)), { financialYear: fy }, {
+      expenses: expenses.filter((e) => scope.has(e.companyId)),
       vendorPayments: payables.payments,
+      vendorSpent: payables.payments.filter((p) => scope.has(p.purchaseId ? purchaseCompany.get(p.purchaseId) : null)),
       purchases: payables.purchases,
       moneyAccounts: banking.accounts,
       ledger: banking.lines,
