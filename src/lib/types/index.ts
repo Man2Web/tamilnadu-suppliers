@@ -253,6 +253,8 @@ export interface Quotation {
   customerPhone: string;
   customerAddress: string;
   customerGstin?: string | null;
+  /** Notes at the bottom, typed by staff. null = never changed, the usual line is printed */
+  footNotes?: string | null;
   /** Empty = same as Billed to */
   shipToName?: string | null;
   shipToAddress?: string | null;
@@ -413,6 +415,8 @@ export interface Bill {
   customerPhone: string;
   customerAddress: string;
   customerGstin?: string | null;
+  /** Notes at the bottom, typed by staff. null = never changed, the usual line is printed */
+  footNotes?: string | null;
   /** "Shipped to" when the goods go to another name or address; empty = same as Billed to */
   shipToName?: string | null;
   shipToAddress?: string | null;

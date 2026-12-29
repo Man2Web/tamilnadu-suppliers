@@ -9,6 +9,9 @@ import NumberInput from "@/components/ui/NumberInput";
 import { say } from "@/components/ui/Notice";
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
 import DocumentPaper from "@/components/documents/DocumentPaper";
+import { isGstRegistered } from "@/lib/calculations/financial";
+import { KeyHint } from "@/components/layout/KeysHelp";
+import PaperChoice from "@/components/documents/PaperChoice";
 import { DocumentActivityHistory } from "@/components/history/DocumentActivityHistory";
 import { formatDate, primaryBtn, secondaryBtn } from "@/components/makebill/shared";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -191,7 +194,7 @@ export default function QuotationPage({ params }: { params: Promise<{ id: string
         <div className="mt-3 flex items-center gap-2 flex-wrap">
           {canEdit && (
             <Link href={`/quotations/${id}/edit`} className={toolBtn}>
-              <Pencil className="w-4 h-4" aria-hidden="true" /> Edit quotation
+              <Pencil className="w-4 h-4" aria-hidden="true" /> Edit quotation <KeyHint>Ctrl+E</KeyHint>
             </Link>
           )}
           {canEdit && (
@@ -202,8 +205,9 @@ export default function QuotationPage({ params }: { params: Promise<{ id: string
           <button type="button" onClick={() => setShowWhatsApp(true)} className={toolBtn}>
             <Share2 className="w-4 h-4 text-emerald-600" aria-hidden="true" /> Send on WhatsApp
           </button>
+          {!isGstRegistered(quotation.taxType) && <PaperChoice />}
           <a href={`/api/documents/quotation/${id}/pdf`} target="_blank" rel="noreferrer" className={toolBtn}>
-            <Printer className="w-4 h-4" aria-hidden="true" /> Print
+            <Printer className="w-4 h-4" aria-hidden="true" /> Print <KeyHint>Ctrl+P</KeyHint>
           </a>
           <a href={`/api/documents/quotation/${id}/pdf?download=1`} download className={toolBtn} title="Save the quotation as a PDF file">
             <Download className="w-4 h-4" aria-hidden="true" /> Download

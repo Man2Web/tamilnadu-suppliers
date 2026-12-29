@@ -124,7 +124,7 @@ function QuotationsList() {
                   return (
                     <tr key={q.id} onClick={rowOpens(() => router.push(`/quotations/${q.id}`))} className="hover:bg-slate-50 cursor-pointer align-top">
                       <td data-label="Quotation no." className="card-hide py-2.5 px-4 whitespace-nowrap">
-                        <Link href={`/quotations/${q.id}`} className="font-medium text-blue-700 hover:underline">{q.quotationNumber}</Link>
+                        <Link href={`/quotations/${q.id}`} className="doc-no font-medium text-blue-700 hover:underline">{q.quotationNumber}</Link>
                         <div className="text-sm text-slate-600">
                           {formatDate(q.quotationDate)}
                           {(q.revisionNumber || 1) > 1 && ` · version ${q.revisionNumber}`}
@@ -134,7 +134,7 @@ function QuotationsList() {
                         <div className="font-medium text-slate-900">{q.customerName}</div>
                         <div className="text-sm font-normal text-slate-600">{[q.customerPhone, q.placeOfSupply || q.deliveryLocation].filter(Boolean).join(" · ")}</div>
                         <div className="xl:hidden text-sm font-normal text-slate-600">
-                          <Link href={`/quotations/${q.id}`} className="font-medium text-blue-700">{q.quotationNumber}</Link> · {formatDate(q.quotationDate)}
+                          <Link href={`/quotations/${q.id}`} className="doc-no font-medium text-blue-700">{q.quotationNumber}</Link> · {formatDate(q.quotationDate)}
                         </div>
                       </td>
                       <td data-label="Function date" className="py-2.5 px-3 whitespace-nowrap">

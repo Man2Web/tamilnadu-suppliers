@@ -319,6 +319,7 @@ export function mapQuotationFromRow(row: any, items: QuotationItem[] = []): Quot
     customerPhone: row.customer_phone,
     customerAddress: row.customer_address,
     customerGstin: row.customer_gstin,
+    footNotes: row.foot_notes ?? null,
     shipToName: row.ship_to_name ?? null,
     shipToAddress: row.ship_to_address ?? null,
     quotationDate: row.quotation_date,
@@ -392,6 +393,7 @@ export function mapQuotationToRow(quote: Partial<Quotation>): Record<string, any
   if (quote.customerPhone !== undefined) row.customer_phone = quote.customerPhone;
   if (quote.customerAddress !== undefined) row.customer_address = quote.customerAddress;
   if (quote.customerGstin !== undefined) row.customer_gstin = quote.customerGstin;
+  if (quote.footNotes !== undefined) row.foot_notes = quote.footNotes;
   if (quote.shipToName !== undefined) row.ship_to_name = quote.shipToName || null;
   if (quote.shipToAddress !== undefined) row.ship_to_address = quote.shipToAddress || null;
   if (quote.quotationDate !== undefined) row.quotation_date = quote.quotationDate;
@@ -475,6 +477,7 @@ export function mapBillFromRow(row: any, items: BillItem[] = []): Bill {
     customerPhone: row.customer_phone,
     customerAddress: row.customer_address,
     customerGstin: row.customer_gstin,
+    footNotes: row.foot_notes ?? null,
     shipToName: row.ship_to_name ?? null,
     shipToAddress: row.ship_to_address ?? null,
     billDate: row.bill_date,
@@ -663,6 +666,7 @@ export function mapBillToRow(bill: Partial<Bill>): Record<string, any> {
   if (bill.customerPhone !== undefined) row.customer_phone = bill.customerPhone;
   if (bill.customerAddress !== undefined) row.customer_address = bill.customerAddress;
   if (bill.customerGstin !== undefined) row.customer_gstin = bill.customerGstin || null;
+  if (bill.footNotes !== undefined) row.foot_notes = bill.footNotes;
   if (bill.shipToName !== undefined) row.ship_to_name = bill.shipToName || null;
   if (bill.shipToAddress !== undefined) row.ship_to_address = bill.shipToAddress || null;
   if (bill.billDate !== undefined) row.bill_date = bill.billDate;

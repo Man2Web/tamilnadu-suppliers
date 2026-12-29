@@ -141,13 +141,15 @@ const pdfText = (doc: any) => String(doc.output()).replace(/\\([()])/g, "$1");
     check("new Days on the lines: To date follows", u3c.rentalEndDate === day(newD, 5) && Number(u3c.rentalDays) === 6, `${u3c.rentalEndDate} ${u3c.rentalDays}`);
 
     // 5. PDF: Date line for the new way, range for the old way, never "undefined"
+    // The days are in the items table, not beside the date
+    const noDays = (t: string) => !/\(\d+ days?/.test(t.replace(/\\/g, ""));
     const pdf1 = pdfText(generateQuotationPDF((await store.getQuotation(q1b.id))!));
-    check("PDF (new): prints Date", pdf1.includes(`${dmy(D)} (4 days)`) && !pdf1.includes("Rental Period"), "");
+    check("PDF (new): prints Date", pdf1.includes("Date of Supply") && pdf1.includes(dmy(D)) && noDays(pdf1) && !pdf1.includes("Rental Period"), "");
     const pdf2 = pdfText(generateQuotationPDF((await store.getQuotation(q3.id))!));
-    check("PDF (edited): prints Date", pdf2.includes(`${dmy(newD)} (6 days)`));
+    check("PDF (edited): prints Date", pdf2.includes("Date of Supply") && pdf2.includes(dmy(newD)) && noDays(pdf2));
     const q4 = await store.createQuotation({ companyId: company.id, customerName: "Old Print", customerPhone: phone(), rentalStartDate: D, rentalEndDate: oldEnd, rentalDays: 3, documentLines: lines([3, 3, 3]), actor });
     const pdf4 = pdfText(generateQuotationPDF((await store.getQuotation(q4.id))!));
-    check("PDF (old): prints Rental Period range", pdf4.includes("Rental Period") && pdf4.includes(`${dmy(D)} to ${dmy(oldEnd)} (3 days)`));
+    check("PDF (old): prints Rental Period range", pdf4.includes("Rental Period") && pdf4.includes(`${dmy(D)} to ${dmy(oldEnd)}`) && noDays(pdf4));
 
     // 6. No phone: quotation saves, PDF has no "Contact:" and no "undefined", bill can be made
     const q5 = await store.createQuotation({ companyId: company.id, customerName: "No Phone Person", customerPhone: "", rentalStartDate: D, rentalDays: 2, documentLines: lines([2, 2, 2]), actor });

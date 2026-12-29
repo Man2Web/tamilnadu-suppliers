@@ -223,4 +223,6 @@ export type ChangeBillInput = {
   allowFinished?: boolean;
   /** A bill number typed by hand; left out = the number stays. */
   billNumber?: string;
+  /** Notes at the bottom of the bill; left out = they stay. */
+  footNotes?: string;
 };

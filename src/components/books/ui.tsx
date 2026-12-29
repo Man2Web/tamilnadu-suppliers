@@ -67,7 +67,11 @@ export function Dialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelId}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        e.preventDefault();
+        onClose();
+      }}
     >
       <form onSubmit={onSubmit} onKeyDown={onKeyDown} className="w-full max-w-xl bg-white rounded-xl shadow-xl my-8">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">

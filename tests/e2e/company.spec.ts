@@ -8,8 +8,14 @@ async function second(page: Page) {
   return { main: list.find((c) => c.isMain)!, other: list.find((c) => !c.isMain)! };
 }
 async function newQuote(page: Page, name: string, phone = "") {
+  await page.addInitScript(() => {
+    const seen: string[] = ((window as any).__typed = []);
+    for (const k of ["focus", "beforeinput", "input", "blur"]) document.addEventListener(k, (e) => e.target instanceof HTMLInputElement && seen.push(`${Math.round(performance.now())} ${k} ${e.target.placeholder}=${e.target.value}`), true);
+  });
   await page.goto("/quotations/create"); await loaded(page);
   await page.getByPlaceholder("Start typing the name").fill(name);
+  // Once in a few hundred runs a name typed at once was gone (Safari test browser only). Stop here with what the page saw
+  await expect(page.getByPlaceholder("Start typing the name"), `events: ${await page.evaluate(() => JSON.stringify((window as any).__typed))}`).toHaveValue(name, { timeout: 2000 });
   if (phone) await page.locator("#form-phone").fill(phone);
   await page.locator("#form-date").fill(day(4));
   await addItem(page, "Red Carpet", "5", "100");
@@ -28,9 +34,9 @@ test("each company has its own quotations and customers", async ({ page }) => {
   await newQuote(page, b, phone); await expect(page.getByText(`From ${other.name}`)).toBeVisible();
   // Shipped to, and the new charge names
   await page.getByLabel("Same as Billed to").uncheck(); await page.locator("#form-ship-name").fill("Hall Manager"); await page.locator("#form-ship-address").fill("12 Lake Road");
-  await page.getByLabel("To and Fro").fill("300"); await page.getByLabel("Loading and Unloading").fill("200");
+  await page.getByLabel("To and Fro Transport Charges").fill("300"); await page.getByLabel("Loading and Unloading Charges").fill("200");
   const id = await saveNew(page, "quotation");
-  for (const t of ["Shipped to", "Hall Manager", "12 Lake Road", "To and Fro", "Loading and Unloading"]) await expect(page.getByRole("article").getByText(t, { exact: true })).toBeVisible();
+  for (const t of ["Shipped to", "Hall Manager", "12 Lake Road", "To and Fro Transport Charges", "Loading and Unloading Charges"]) await expect(page.getByRole("article").getByText(t, { exact: true })).toBeVisible();
   const q = await get(page, `/api/quotations/${id}`); expect(q.companyId).toBe(other.id);
   const names = async (u: string, k: string) => (await get(page, u)).map((x: any) => x[k]);
   expect(await names("/api/quotations", "customerName")).toContain(b); expect(await names("/api/quotations", "customerName")).not.toContain(a);

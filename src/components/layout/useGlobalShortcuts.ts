@@ -62,7 +62,8 @@ export function useGlobalShortcuts() {
       const href = keyMapRef.current.get(letter);
       if (!href) return;
       if (letter === "c" && String(window.getSelection?.() || "").length > 0) return; // keep normal copy
-      if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) return;
+      // In a search box nothing is lost by going to another page
+      if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.type === "search") && (isTypingTarget(e.target) || isTypingTarget(document.activeElement))) return;
       if (isDialogOpen()) return;
       e.preventDefault();
       router.push(href);

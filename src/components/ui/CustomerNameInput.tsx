@@ -91,6 +91,7 @@ export default function CustomerNameInput({
             e.preventDefault();
             choose(suggestions[active]);
           } else if (e.key === "Escape") {
+            e.preventDefault(); // closes the list only, not the page
             setOpen(false);
           }
         }}
@@ -124,7 +125,7 @@ export default function CustomerNameInput({
                 e.preventDefault();
                 choose(c);
               }}
-              onMouseEnter={() => setActive(i)}
+              onMouseMove={(e) => (e.movementX || e.movementY) && i !== active && setActive(i)}
               className={`px-3 py-2.5 cursor-pointer ${i === active ? "bg-blue-50" : "hover:bg-slate-50"}`}
             >
               <div className="text-base text-slate-900">{c.name}</div>

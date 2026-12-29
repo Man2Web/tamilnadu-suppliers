@@ -3,6 +3,7 @@ import { generateQuotationPDF } from "@/lib/pdf/generator";
 import { getActorFromRequestAsync, checkAnyPermissionGuardAsync } from "@/lib/auth/serverAuth";
 import { ROUTE_PERMISSIONS } from "@/lib/auth/routePermissions";
 import { friendlyApiError } from "@/lib/db/friendlyError";
+import { paperOf } from "@/lib/pdf/paper";
 import { documentDenied, documentErrorResponse, pdfFileResponse } from "@/lib/pdf/pdfResponse";
 
 export async function GET(
@@ -18,7 +19,7 @@ export async function GET(
       return documentErrorResponse(req, 404, "This quotation was not found. It may have been deleted.");
     }
 
-    const doc = generateQuotationPDF(quotation);
+    const doc = generateQuotationPDF(quotation, paperOf(req));
     const pdfBuffer = Buffer.from(doc.output("arraybuffer"));
 
     // ?share=1: the PDF is only being made ready for WhatsApp; the send itself is recorded by /api/whatsapp/share

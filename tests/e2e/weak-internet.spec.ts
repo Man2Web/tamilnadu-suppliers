@@ -132,15 +132,15 @@ test("an item without a quantity or a rate is never saved by mistake", async ({ 
 test("typing in an amount box replaces the old number, by tap and by Tab key", async ({ page }) => {
   await page.goto("/bills/create");
   await loaded(page);
-  const [labour, discount] = [page.getByLabel(/labour/i).first(), page.getByLabel(/discount/i).first()];
-  await typeInto(labour, "992");
+  const [loading, discount] = [page.getByLabel(/loading/i).first(), page.getByLabel(/discount/i).first()];
+  await typeInto(loading, "992");
   await typeInto(discount, "40");
-  await expect(labour).toHaveValue("992.00");
-  await typeInto(labour, "500");
+  await expect(loading).toHaveValue("992.00");
+  await typeInto(loading, "500");
   await discount.focus();
   await page.keyboard.type("65");
-  await expect(labour).toHaveValue("500.00");
-  await labour.focus();
+  await expect(loading).toHaveValue("500.00");
+  await loading.focus();
   await expect(discount).toHaveValue("65.00");
 });
 

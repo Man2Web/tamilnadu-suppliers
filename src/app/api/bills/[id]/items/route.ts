@@ -90,7 +90,7 @@ export const POST = withRequestKey(async function POST(req: Request, { params }:
       : undefined;
     const bill = await store.changeBillItems(
       id,
-      { lines, fullList: body?.fullList === true, dates, billNumber: typeof body?.billNumber === "string" ? body.billNumber : undefined, putSentBack: body?.putSentBack === true, charges, companyId, supplyState, parties, event, allowFinished },
+      { lines, fullList: body?.fullList === true, dates, footNotes: typeof body?.footNotes === "string" ? body.footNotes : undefined, billNumber: typeof body?.billNumber === "string" ? body.billNumber : undefined, putSentBack: body?.putSentBack === true, charges, companyId, supplyState, parties, event, allowFinished },
       actor
     );
     return NextResponse.json({ success: true, bill });

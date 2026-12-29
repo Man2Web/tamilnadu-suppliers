@@ -43,7 +43,7 @@ export function enterMovesToNextField(e: React.KeyboardEvent<HTMLElement>) {
 }
 
 /** The pop-up in front of all others, if one is open. */
-function frontPopup(): HTMLElement | null {
+export function frontPopup(): HTMLElement | null {
   const open = Array.from(document.querySelectorAll<HTMLElement>(".fixed.inset-0")).filter((b) => b.getClientRects().length > 0 && tabStops(b).length > 0);
   const layer = (b: HTMLElement) => Number(getComputedStyle(b).zIndex) || 0;
   return open.reduce<HTMLElement | null>((top, b) => (!top || top.contains(b) || layer(b) >= layer(top) ? b : top), null);

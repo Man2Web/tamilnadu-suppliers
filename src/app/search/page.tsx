@@ -131,7 +131,7 @@ function SearchScreen() {
                 </h2>
                 <ul className="divide-y divide-slate-100">
                   {g.hits.map((h) => (
-                    <li key={`${h.kind}-${h.id}`}>
+                    <li data-row key={`${h.kind}-${h.id}`}>
                       <Link href={h.href} className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-indigo-50/50 text-xs">
                         <span className="min-w-0">
                           <span className="block font-semibold text-slate-900 truncate">{h.title}</span>

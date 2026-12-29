@@ -150,7 +150,7 @@ function ProfitLossScreen() {
 
           <Card title="Money earned (income)" meta="Bills by their bill date. Drafts and cancelled bills are not counted." className="pb-3">
             <div className="px-5 mt-2">
-              <MoneyRow label="Rent and charges" note="Items, transport, loading, labour and other charges, less discount, before GST" amount={data.income.rent} />
+              <MoneyRow label="Rent and charges" note="Items, to and fro, loading and other charges, less discount, before GST" amount={data.income.rent} />
               <MoneyRow label="Extra days rent and late fees" note="Before GST" amount={data.income.extraRent} />
               <MoneyRow label="Damage and missing charges" amount={data.income.damage} />
               {Math.abs(data.income.roundOff) >= 0.01 && <MoneyRow label="Rounding off on bills" amount={data.income.roundOff} />}

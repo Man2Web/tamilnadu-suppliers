@@ -15,7 +15,7 @@ export interface ListTab {
 /** The tabs above a list. The chosen one is in the address (?show=out), so Back and saved links work. */
 export function ListTabs({ tabs, now, base, label }: { tabs: ListTab[]; now: string; base: string; label: string }) {
   return (
-    <nav aria-label={label} className="flex gap-1 overflow-x-auto border-b border-slate-300 [scrollbar-width:none]">
+    <nav aria-label={label} data-tabs className="flex gap-1 overflow-x-auto border-b border-slate-300 [scrollbar-width:none]">
       {tabs.map((t, i) => (
         <Link
           key={t.key}

@@ -3,6 +3,7 @@
 // Supabase PostgreSQL is the SINGLE SOURCE OF TRUTH for all application data
 // ============================================================================
 
+import { cleanFootNotes, footNotesForBill, footNotesOf } from "../footNotes";
 import { cleanExtraCharges, extraChargesTotal } from "../extraCharges";
 import { allocateRecordedReturns, applyRecordedReturnsToLines, chargesFromIncidents, type ReturnCounts } from "../billReturns";
 import bcrypt from "bcryptjs";
@@ -713,7 +714,8 @@ export class SupabaseStore {
   /** <invoicePrefix><FY label>/<0001>, e.g. TNS-2026-27/0001. Caller holds the company row lock in transactions. */
   private async nextFinancialYearInvoiceNumber(
     comp: Company,
-    fy: { id: string; label: string }
+    fy: { id: string; label: string },
+    onlyLook = false
   ): Promise<string> {
     const prefix = `${comp.invoicePrefix || "TNS-"}${fy.label}/`;
     const { data: seq, error: seqError } = await this.supabase
@@ -733,6 +735,7 @@ export class SupabaseStore {
       if (!data) break;
       num++;
     }
+    if (onlyLook) return candidate;
 
     const now = new Date().toISOString();
     const { error: saveError } = seq
@@ -749,10 +752,12 @@ export class SupabaseStore {
     return candidate;
   }
 
+  /** The next free number of the company's series. `onlyLook` = to show on a new form; it is not used up. */
   async getNextDocumentNumber(
     companyId: string,
     docType: "INVOICE" | "QUOTATION" | "GATE_PASS",
-    forDate?: string
+    forDate?: string,
+    onlyLook = false
   ): Promise<string> {
     const comp = await this.getCompany(companyId, { forUpdate: Boolean(this.executorOverride) });
     if (!comp) throw new Error("Issuing company not found");
@@ -763,7 +768,7 @@ export class SupabaseStore {
     if (docType === "INVOICE") {
       // The year of the bill date, not whichever year is switched on in Settings
       const billFy = await this.getFinancialYearForDate(forDate || indiaToday());
-      if (billFy) return this.nextFinancialYearInvoiceNumber(comp, billFy);
+      if (billFy) return this.nextFinancialYearInvoiceNumber(comp, billFy, onlyLook);
       num = comp.nextInvoiceNo || 1;
       prefix = comp.invoicePrefix || "TNS-";
       let candidate = `${prefix}${String(num).padStart(4, "0")}`;
@@ -777,7 +782,7 @@ export class SupabaseStore {
         if (!data) break;
         num++;
       }
-      await this.updateCompany(companyId, { nextInvoiceNo: num + 1 });
+      if (!onlyLook) await this.updateCompany(companyId, { nextInvoiceNo: num + 1 });
       return candidate;
     } else if (docType === "QUOTATION") {
       num = comp.nextQuotationNo || 1;
@@ -793,7 +798,7 @@ export class SupabaseStore {
         if (!data) break;
         num++;
       }
-      await this.updateCompany(companyId, { nextQuotationNo: num + 1 });
+      if (!onlyLook) await this.updateCompany(companyId, { nextQuotationNo: num + 1 });
       return candidate;
     } else {
       num = comp.nextGatePassNo || 1;
@@ -809,7 +814,7 @@ export class SupabaseStore {
         if (!data) break;
         num++;
       }
-      await this.updateCompany(companyId, { nextGatePassNo: num + 1 });
+      if (!onlyLook) await this.updateCompany(companyId, { nextGatePassNo: num + 1 });
       return candidate;
     }
   }
@@ -1681,8 +1686,10 @@ export class SupabaseStore {
     const dateError = getRentalDateError(data.rentalStartDate, data.rentalEndDate);
     if (dateError) throw new Error(dateError); // checked before a quotation number is allocated
 
-    const quotationNumber = await this.getNextDocumentNumber(data.companyId, "QUOTATION");
     const quoteId = toValidUuid(data.id);
+    const quotationNumber = data.handNumber
+      ? await this.numberTypedByHand("quotations", quoteId, data.handNumber)
+      : await this.getNextDocumentNumber(data.companyId, "QUOTATION");
 
     const branchItems = data.branches && Array.isArray(data.branches)
       ? data.branches.flatMap((b: any) => b.items || [])
@@ -1805,6 +1812,7 @@ export class SupabaseStore {
       customerPhone: data.customerPhone,
       customerAddress: data.customerAddress || "",
       customerGstin: data.customerGstin || null,
+      footNotes: data.footNotes === undefined || data.footNotes === null ? null : cleanFootNotes(data.footNotes),
       shipToName: String(data.shipToName || "").trim().slice(0, 120) || null,
       shipToAddress: String(data.shipToAddress || "").trim().slice(0, 500) || null,
       quotationDate: data.quotationDate || indiaToday(),
@@ -2042,6 +2050,7 @@ export class SupabaseStore {
       const same = String(updates.quotationNumber).trim() === existing.quotationNumber;
       updates = { ...updates, quotationNumber: same ? existing.quotationNumber : await this.numberTypedByHand("quotations", id, String(updates.quotationNumber)) };
     }
+    if (updates.footNotes !== undefined && updates.footNotes !== null) updates = { ...updates, footNotes: cleanFootNotes(updates.footNotes) };
     if (updates.shipToName !== undefined) updates = { ...updates, shipToName: String(updates.shipToName || "").trim().slice(0, 120) || null };
     if (updates.shipToAddress !== undefined) updates = { ...updates, shipToAddress: String(updates.shipToAddress || "").trim().slice(0, 500) || null };
 
@@ -2789,8 +2798,10 @@ export class SupabaseStore {
 
     const billDateForYear = data.billDate || indiaToday();
     const activeFinancialYear = data.billNumber ? null : await this.getFinancialYearForDate(billDateForYear);
-    const billNumber = data.billNumber || (await this.getNextDocumentNumber(data.companyId, "INVOICE", billDateForYear));
     const billId = toValidUuid(data.id);
+    const billNumber = data.handNumber
+      ? await this.numberTypedByHand("bills", billId, data.handNumber)
+      : data.billNumber || (await this.getNextDocumentNumber(data.companyId, "INVOICE", billDateForYear));
 
     const calculatedDays =
       data.rentalStartDate && data.rentalEndDate
@@ -2928,6 +2939,7 @@ export class SupabaseStore {
       customerPhone: String(data.customerPhone || "").trim(), // the column needs a value; empty when no phone
       customerAddress: data.customerAddress || "",
       customerGstin: data.customerGstin || null,
+      footNotes: data.footNotes === undefined || data.footNotes === null ? null : cleanFootNotes(data.footNotes),
       shipToName: String(data.shipToName || "").trim().slice(0, 120) || null,
       shipToAddress: String(data.shipToAddress || "").trim().slice(0, 500) || null,
       billDate: data.billDate || indiaToday(),
@@ -3244,6 +3256,7 @@ export class SupabaseStore {
       customerPhone: quote.customerPhone,
       customerAddress: quote.customerAddress,
       customerGstin: quote.customerGstin,
+      footNotes: footNotesForBill(quote),
       shipToName: quote.shipToName,
       shipToAddress: quote.shipToAddress,
       rentalStartDate: quote.rentalStartDate,
@@ -4555,8 +4568,8 @@ export class SupabaseStore {
       discount: round2(Number(bill.discountAmount || 0)),
       names: cleanExtraCharges(bill.extraCharges).map((c) => `${c.label} ${c.amount}`).join("|"),
     };
-    const transport = ch && ch.transportCharges !== undefined ? money(ch.transportCharges, "To and Fro") : oldCharges.transport;
-    const loading = ch && ch.loadingCharges !== undefined ? money(ch.loadingCharges, "Loading and Unloading") : oldCharges.loading;
+    const transport = ch && ch.transportCharges !== undefined ? money(ch.transportCharges, "To and Fro Transport Charges") : oldCharges.transport;
+    const loading = ch && ch.loadingCharges !== undefined ? money(ch.loadingCharges, "Loading and Unloading Charges") : oldCharges.loading;
     const labor = ch && ch.laborCharges !== undefined ? money(ch.laborCharges, "Labour") : oldCharges.labor;
     let extraCharges = cleanExtraCharges(bill.extraCharges);
     let other = oldCharges.other;
@@ -4674,8 +4687,8 @@ export class SupabaseStore {
     const moneyChange = (label: string, from: number, to: number) => {
       if (Math.abs(from - to) > 0.004) changes.push(`${label} ${formatINR(from)} → ${formatINR(to)}`);
     };
-    moneyChange("To and Fro", oldCharges.transport, transport);
-    moneyChange("Loading and Unloading", oldCharges.loading, loading);
+    moneyChange("To and Fro Transport Charges", oldCharges.transport, transport);
+    moneyChange("Loading and Unloading Charges", oldCharges.loading, loading);
     moneyChange("Labour", oldCharges.labor, labor);
     if (Math.abs(oldCharges.other - other) > 0.004) changes.push(`Other charges ${formatINR(oldCharges.other)} → ${formatINR(other)}`);
     else if (oldCharges.names !== extraCharges.map((c) => `${c.label} ${c.amount}`).join("|")) changes.push("other charge names changed");
@@ -4686,6 +4699,9 @@ export class SupabaseStore {
     // A bill number typed by hand (a bill that goes to another company gets that company's next number)
     const handNumber =
       !newCompany && input.billNumber !== undefined && input.billNumber.trim() !== bill.billNumber ? await this.numberTypedByHand("bills", billId, input.billNumber) : null;
+    // Notes at the bottom of the page
+    const footNotes = input.footNotes !== undefined && input.footNotes !== footNotesOf(bill, "bill") ? cleanFootNotes(input.footNotes) : undefined;
+    if (footNotes !== undefined) changes.push(footNotes ? `notes at the bottom: "${footNotes.replace(/\n/g, " / ").slice(0, 120)}"` : "notes at the bottom removed");
     if (handNumber) await this.noEwayBillYet(billId, "the bill number");
     if (handNumber) changes.unshift(`bill number ${bill.billNumber} → ${handNumber}`);
     // Nothing is different (also the second of two identical saves): nothing is written, no stock moves
@@ -4842,6 +4858,7 @@ export class SupabaseStore {
         ? { companyId: newCompany.id, companySnapshot: newCompany, taxType: newCompany.gstType as any, billNumber: newNumber }
         : {}),
       ...(handNumber ? { billNumber: handNumber } : {}),
+      ...(footNotes !== undefined ? { footNotes } : {}),
     }, actor);
     if (handNumber) {
       const { error: qErr } = await this.supabase.from("quotations").update({ converted_bill_number: handNumber }).eq("converted_bill_id", billId);

@@ -210,6 +210,14 @@
     border-radius: 8px;
   }
 
+  /* The line of a list the arrow keys are on */
+  main :is(tbody > tr, [data-row]) {
+    scroll-margin-block: 5rem;
+  }
+  main :is(tbody > tr, [data-row]):has(> :is(td, div, span) a:focus-visible, > a:focus-visible) {
+    background-color: #fdeceb;
+  }
+
   ::placeholder {
     color: #8e8e93;
   }
@@ -217,6 +225,16 @@
   ::selection {
     background: rgb(238 27 36 / 0.18);
   }
+}
+
+/* A bill or quotation number in a list: normal ones stay on one line, a long typed one wraps inside its column */
+@utility doc-no {
+  display: inline-block;
+  width: max-content;
+  max-width: 10.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
 }
 
 /* Bars that stay on the screen (tab bar, save bar). Solid: words sliding behind them must not show through */

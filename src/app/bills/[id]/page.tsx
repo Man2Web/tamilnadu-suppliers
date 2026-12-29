@@ -44,6 +44,9 @@ import BillStepBar, { getBillStepIndex } from "@/components/bill/BillStepBar";
 import NextStepCard from "@/components/bill/NextStepCard";
 import WhatsAppSendDialog from "@/components/WhatsAppSendDialog";
 import DocumentPaper from "@/components/documents/DocumentPaper";
+import { isGstRegistered } from "@/lib/calculations/financial";
+import { KeyHint } from "@/components/layout/KeysHelp";
+import PaperChoice from "@/components/documents/PaperChoice";
 import { takeSavedMessage } from "@/lib/utils/savedMessage";
 import { invoiceStage, invoiceStageInfo } from "@/lib/books/invoiceStatus";
 
@@ -1461,15 +1464,18 @@ export default function BillWorkspacePage({
             <Link href={`/bills/${bill.id}/edit`} className={smallBtnCls}>
               <Pencil className="w-4 h-4" aria-hidden="true" />
               Edit bill
+              <KeyHint>Ctrl+E</KeyHint>
             </Link>
           )}
           <button type="button" onClick={() => setShowWhatsAppInput(!showWhatsAppInput)} className={smallBtnCls}>
             <Share2 className="w-4 h-4 text-emerald-600" aria-hidden="true" />
             Send on WhatsApp
           </button>
+          {!isGstRegistered(bill.taxType) && <PaperChoice />}
           <a href={`/api/documents/bill/${bill.id}/pdf`} target="_blank" rel="noreferrer" onClick={markSent} className={smallBtnCls}>
             <Printer className="w-4 h-4" aria-hidden="true" />
             Print bill
+              <KeyHint>Ctrl+P</KeyHint>
           </a>
           <a href={`/api/documents/bill/${bill.id}/pdf?download=1`} download onClick={markSent} className={smallBtnCls} title="Save the bill as a PDF file">
             <Download className="w-4 h-4" aria-hidden="true" />

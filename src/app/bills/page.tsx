@@ -164,14 +164,14 @@ function BillsList() {
                   return (
                     <tr key={b.id} onClick={rowOpens(() => router.push(`/bills/${b.id}`))} className="hover:bg-slate-50 cursor-pointer align-top">
                       <td data-label="Bill no." className="card-hide py-2.5 px-4 whitespace-nowrap">
-                        <Link href={`/bills/${b.id}`} className="font-medium text-blue-700 hover:underline">{b.billNumber}</Link>
+                        <Link href={`/bills/${b.id}`} className="doc-no font-medium text-blue-700 hover:underline">{b.billNumber}</Link>
                         <div className="text-sm text-slate-600">{formatDate(b.billDate)}</div>
                       </td>
                       <td className="card-title py-2.5 px-3">
                         <div className="font-medium text-slate-900">{b.customerName}</div>
                         <div className="text-sm font-normal text-slate-600">{[b.customerPhone, b.placeOfSupply || b.deliveryLocation].filter(Boolean).join(" · ")}</div>
                         <div className="xl:hidden text-sm font-normal text-slate-600">
-                          <Link href={`/bills/${b.id}`} className="font-medium text-blue-700">{b.billNumber}</Link>
+                          <Link href={`/bills/${b.id}`} className="doc-no font-medium text-blue-700">{b.billNumber}</Link>
                         </div>
                       </td>
                       {cancelledTab ? (

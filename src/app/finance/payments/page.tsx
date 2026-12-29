@@ -120,7 +120,7 @@ function FindBillForPayment() {
       </div>
 
       {/* Find the bill */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <section data-list className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <h2 className="text-lg font-semibold text-slate-900">Which bill is this payment for?</h2>
         <label className="relative block">
           <span className="sr-only">Find bill</span>
@@ -149,12 +149,12 @@ function FindBillForPayment() {
         ) : (
           <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
             {matches.map((b) => (
-              <li key={b.id}>
+              <li key={b.id} data-row>
                 <Link
                   href={`/bills/${b.id}#payments`}
                   className="w-full flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 text-left hover:bg-blue-50 transition-colors"
                 >
-                  <span className="font-mono text-sm text-slate-700 w-36">{b.billNumber}</span>
+                  <span className="font-mono text-sm text-slate-700 w-36 [overflow-wrap:anywhere]">{b.billNumber}</span>
                   <span className="flex-1 min-w-40">
                     <span className="block text-base text-slate-900">{b.customerName}</span>
                     {b.customerPhone && <span className="block text-sm text-slate-500 tabular-nums">{b.customerPhone}</span>}
@@ -225,13 +225,13 @@ function FindBillForPayment() {
                   const strike = p.isReversed ? "line-through text-slate-400" : "";
                   return (
                     <tr key={p.id} className={p.isReversed ? "bg-slate-50/60" : "hover:bg-slate-50"}>
-                      <td data-label="Receipt no." className="py-3 px-5 font-mono text-slate-700">
+                      <td data-label="Receipt no." className="py-3 px-5 min-w-32 font-mono text-slate-700 [overflow-wrap:anywhere]">
                         <div className={strike}>{p.paymentNumber || "—"}</div>
                         {p.referenceNumber && <div className="text-xs text-slate-500">Ref: {p.referenceNumber}</div>}
                       </td>
                       <td data-label="Date" className={`py-3 px-3 tabular-nums text-slate-700 ${strike}`}>{p.paymentDate ? formatDate(p.paymentDate) : "—"}</td>
                       <td className={`card-title py-3 px-3 text-slate-900 ${strike}`}>{p.customerName}</td>
-                      <td data-label="Bill no." className="py-3 px-3">
+                      <td data-label="Bill no." className="py-3 px-3 min-w-28 [overflow-wrap:anywhere]">
                         {p.billId ? (
                           <Link href={`/bills/${p.billId}#payments`} className="font-mono text-blue-800 hover:underline">
                             {billNumberOf.get(p.billId) || "Open bill"}

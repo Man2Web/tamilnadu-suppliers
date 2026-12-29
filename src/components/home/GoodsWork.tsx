@@ -43,7 +43,7 @@ const actCls = "inline-flex items-center h-10 px-4 rounded-lg border border-slat
 
 function Row({ day, time, tone, name, href, place, phone, line, action }: { day: string; time?: string; tone: string; name: string; href: string; place: string; phone?: string | null; line: React.ReactNode; action: React.ReactNode }) {
   return (
-    <li className="px-4 py-3 flex flex-wrap items-start gap-x-4 gap-y-2">
+    <li data-row className="px-4 py-3 flex flex-wrap items-start gap-x-4 gap-y-2">
       <div className={`w-26 shrink-0 text-base font-semibold ${tone}`}>
         {day}
         {time && <div className="text-sm font-normal text-slate-600">{time}</div>}

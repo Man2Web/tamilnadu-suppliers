@@ -23,6 +23,7 @@ import {
   Users,
   Wallet,
   X,
+  Keyboard,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { canSearch as maySearch, tabsOf, visibleMenu, type MenuSection } from "./menuLinks";
@@ -140,7 +141,7 @@ function BrandButton({ compact = false }: { compact?: boolean }) {
 // Computer: side menu
 // ---------------------------------------------------------------------------
 
-export function SideMenu() {
+export function SideMenu({ onKeys }: { onKeys: () => void }) {
   const pathname = usePathname() || "/";
   const { sections } = useMenu();
   const here = sectionOf(sections, pathname)?.section.key;
@@ -152,23 +153,33 @@ export function SideMenu() {
         <BrandButton />
       </div>
       <nav aria-label="Main menu" className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-3 space-y-0.5">
-        {sections.map((s) => {
+        {sections.map((s, i) => {
           const Icon = iconFor(s.key);
           const on = s.key === here;
+          // Alt + this number opens it (src/lib/utils/pageKeys.ts)
+          const menuKey = i < 10 ? String((i + 1) % 10) : undefined;
           return (
             <Link
               key={s.key}
               href={tabsOf(s)[0].href}
+              data-menu-key={menuKey}
+              title={menuKey && `Alt + ${menuKey}`}
               aria-current={on ? "page" : undefined}
               className={`flex items-center gap-2.5 h-10 px-3 rounded-lg text-[15px] transition-colors ${on ? "bg-[var(--color-blue-700)] text-white font-semibold" : "text-white/80 hover:bg-white/10 hover:text-white"}`}
             >
               <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
               <span className="truncate">{s.name}</span>
               {s.badge === "alerts" && <CountBadge n={alertCount} />}
+              {menuKey && <span aria-hidden="true" className={`hidden pointer-fine:inline text-xs font-normal tabular-nums opacity-60 ${s.badge === "alerts" && alertCount ? "" : "ml-auto"}`}>{menuKey}</span>}
             </Link>
           );
         })}
       </nav>
+      <button type="button" onClick={onKeys} className="hidden pointer-fine:flex shrink-0 items-center gap-2.5 h-11 mx-2 mb-2 px-3 rounded-lg text-[15px] text-white/80 hover:bg-white/10 hover:text-white">
+        <Keyboard className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+        Keyboard keys
+        <span aria-hidden="true" className="ml-auto text-xs opacity-60">?</span>
+      </button>
     </aside>
   );
 }
@@ -358,7 +369,11 @@ export function TabBar() {
 /** A panel that comes up from the bottom, above the tab bar. */
 function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onClose();
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);

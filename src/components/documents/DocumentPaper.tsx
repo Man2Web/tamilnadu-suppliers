@@ -1,3 +1,4 @@
+import { footNotesOf } from "@/lib/footNotes";
 import React from "react";
 import { additionsGst, billTaxRatePercent, formatINR, isGstRegistered } from "@/lib/calculations/financial";
 import { billDatesNow } from "@/lib/billEdit";
@@ -71,8 +72,8 @@ export default function DocumentPaper({ kind, doc }: { kind: "bill" | "quotation
   const lateFee = isBill ? round2(Number(bill.lateFeeCharges) || 0) : 0;
   const rate = billTaxRatePercent(doc as Bill);
   const rows = [
-    { label: "To and Fro", amount: Number(doc.transportCharges) || 0 },
-    { label: "Loading and Unloading", amount: Number(doc.loadingCharges) || 0 },
+    { label: "To and Fro Transport Charges", amount: Number(doc.transportCharges) || 0 },
+    { label: "Loading and Unloading Charges", amount: Number(doc.loadingCharges) || 0 },
     { label: "Labour", amount: Number(doc.laborCharges) || 0 },
     ...otherChargeLines(doc),
     { label: "Discount", amount: -(Number(doc.discountAmount) || 0) },
@@ -86,6 +87,7 @@ export default function DocumentPaper({ kind, doc }: { kind: "bill" | "quotation
     { label: "Missing items", amount: isBill ? Number(bill.approvedMissingCharges) || 0 : 0 },
   ].filter((r) => Math.abs(r.amount) > 0.004);
   const total = Number(doc.grandTotal) || 0;
+  const foot = footNotesOf(doc, isBill ? "bill" : "quotation");
   // Old bills can carry a rupee rounding, or a total saved before a rule changed: shown, so the rows add up
   const gap = round2(total - itemsTotal - rows.reduce((s, r) => s + r.amount, 0));
   if (Math.abs(gap) > 0.004) rows.push({ label: Math.abs(gap) < 1 ? "Round off" : "Other changes", amount: gap });
@@ -200,7 +202,7 @@ export default function DocumentPaper({ kind, doc }: { kind: "bill" | "quotation
             <dd>{r.amount < 0 ? `−${formatINR(-r.amount)}` : formatINR(r.amount)}</dd>
           </div>
         ))}
-        <div className="flex justify-between gap-4 pt-2 border-t border-slate-300 text-lg font-bold text-slate-900">
+        <div className="flex justify-between gap-4 pt-1 text-lg font-bold text-slate-900">
           <dt>Total</dt>
           <dd>{formatINR(total)}</dd>
         </div>
@@ -229,6 +231,12 @@ export default function DocumentPaper({ kind, doc }: { kind: "bill" | "quotation
           </div>
         )}
       </dl>
+      {foot && (
+        <div className="mt-5 pt-3 border-t border-slate-200 text-sm text-slate-700">
+          <p className="text-slate-500">Note</p>
+          <p className="whitespace-pre-line [overflow-wrap:anywhere]">{foot}</p>
+        </div>
+      )}
     </article>
   );
 }

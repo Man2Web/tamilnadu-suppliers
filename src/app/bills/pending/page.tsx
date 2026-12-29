@@ -302,7 +302,7 @@ export default function PendingBillsPage() {
                         )}
                         <div className="flex flex-wrap gap-1 mt-1">
                           {g.bills.map((b) => (
-                            <Link key={b.id} href={`/bills/${b.id}`} className="font-mono text-2xs px-1.5 py-0.5 rounded border border-slate-200 text-indigo-700 hover:bg-indigo-50">
+                            <Link key={b.id} href={`/bills/${b.id}`} className="doc-no font-mono text-2xs px-1.5 py-0.5 rounded border border-slate-200 text-indigo-700 hover:bg-indigo-50">
                               {b.billNumber}
                             </Link>
                           ))}
@@ -344,7 +344,7 @@ export default function PendingBillsPage() {
                   return (
                     <tr key={b.id} className="hover:bg-slate-50/60">
                       <td data-label="Bill No." className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
-                        <Link href={`/bills/${b.id}`} className="text-indigo-700 hover:underline">
+                        <Link href={`/bills/${b.id}`} className="doc-no text-indigo-700 hover:underline">
                           {b.billNumber}
                         </Link>
                       </td>
@@ -430,7 +430,7 @@ export default function PendingBillsPage() {
                 {depositBills.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50/60">
                     <td data-label="Bill no." className="py-2 px-3 font-mono font-semibold whitespace-nowrap">
-                      <Link href={`/bills/${b.id}`} className="text-indigo-700 hover:underline">
+                      <Link href={`/bills/${b.id}`} className="doc-no text-indigo-700 hover:underline">
                         {b.billNumber}
                       </Link>
                     </td>

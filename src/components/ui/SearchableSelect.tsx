@@ -32,6 +32,8 @@ interface SearchableSelectProps {
   createLabel?: string;
   /** Change this number to open the list from outside (e.g. Enter on the line above) */
   openSignal?: number;
+  /** Enter with nothing typed and nothing marked: there is no more to pick, the person goes on */
+  onNothing?: () => void;
   /** Called after an item is chosen (e.g. to move to the quantity box) */
   onChosen?: () => void;
   /** Looks like a "+ Add item" button instead of a box; the words are the placeholder */
@@ -63,6 +65,7 @@ export default function SearchableSelect({
   createLabel = "Add new item",
   openSignal,
   onChosen,
+  onNothing,
   asButton,
   loading = false,
 }: SearchableSelectProps) {
@@ -108,6 +111,9 @@ export default function SearchableSelect({
     return true;
   };
 
+  /** What is marked before anything is typed: the chosen one, or none when Enter means "no more" */
+  const markAtStart = () => Math.max(onNothing ? -1 : 0, options.findIndex((o) => o.value === value));
+
   const openPopup = (typed = "") => {
     if (disabled) return;
     setSheet(window.matchMedia("(max-width: 1023px), (pointer: coarse)").matches);
@@ -117,7 +123,7 @@ export default function SearchableSelect({
       place();
     }
     setQuery(typed);
-    setActive(typed ? 0 : Math.max(0, options.findIndex((o) => o.value === value)));
+    setActive(typed ? 0 : markAtStart());
     setOpen(true);
   };
 
@@ -210,6 +216,10 @@ export default function SearchableSelect({
       e.preventDefault(); // never submit the surrounding form from the search box
       const opt = visible[active];
       if (opt) choose(opt.value);
+      else if (onNothing && !query.trim()) {
+        setOpen(false);
+        onNothing();
+      }
       else if (loading) enterWaits.current = query.trim() !== "";
       else if (onCreate && !loading && query.trim()) create();
     } else if (e.key === "Escape") {
@@ -245,7 +255,7 @@ export default function SearchableSelect({
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
-          setActive(0);
+          setActive(e.target.value.trim() ? 0 : markAtStart());
           enterWaits.current = false;
         }}
         onKeyDown={onSearchKey}
@@ -284,7 +294,8 @@ export default function SearchableSelect({
             role="option"
             aria-selected={o.value === value}
             onMouseDown={(e) => e.preventDefault()}
-            onMouseEnter={() => setActive(i)}
+            // Only when the mouse really moves: a mouse that just lies there must not change what the keys marked
+            onMouseMove={(e) => (e.movementX || e.movementY) && i !== active && setActive(i)}
             onClick={() => choose(o.value)}
             className={`cursor-pointer ${sheet ? "px-4 py-3 border-b border-slate-100" : "px-3 py-2.5"} ${i === active && !sheet ? "bg-slate-100" : ""} ${
               o.value === value ? "font-medium text-blue-800" : "text-slate-900"

@@ -9,6 +9,8 @@ import autoTable, { type CellHookData, type RowInput } from "jspdf-autotable";
 import type { Bill, Company, DocumentLine, GatePass, Quotation } from "../types";
 import { numberToIndianWords, isGstRegistered, additionsGst, billTaxRatePercent } from "../calculations/financial";
 import { otherChargeLines } from "../extraCharges";
+import { footNotesOf } from "../footNotes";
+import type { Paper } from "./paper";
 import { quoteDateSummary } from "../calculations/quoteDates";
 
 const MARGIN = 12;
@@ -194,27 +196,9 @@ function printLines(d: PrintDoc): { lines: PrintLine[]; fromDocumentLines: boole
   return { lines, fromDocumentLines: true };
 }
 
-/**
- * Notes for the "Notes / Special Instructions" footer. Notes printed as rows in the table are not repeated. When the
- * lines come from the document lines, the notes field is only the copy of the note rows made when the document was
- * saved (a note changed or removed later on the bill page is still in it), so those copies are left out as well.
- */
-function footerNotes(d: PrintDoc, lines: PrintLine[], fromDocumentLines: boolean): string[] {
-  const skip = new Set(lines.filter((l) => l.kind === "note").map((l) => textKey(l.text)));
-  if (fromDocumentLines) {
-    for (const s of storedItems(d)) if (isNoteLine(s)) skip.add(textKey(s.text || s.itemName));
-  }
-  const raw = d.notesList && d.notesList.length > 0 ? d.notesList : String(d.notes || "").split("\n");
-  const out: string[] = [];
-  for (const n of raw) {
-    const text = pdfText(String(n ?? "").replace(/^[\s•*-]+/, ""));
-    const key = textKey(text);
-    if (!key || skip.has(key)) continue;
-    skip.add(key);
-    out.push(text);
-  }
-  return out;
-}
+/** Notes at the foot of the page: what staff typed, or the usual line (src/lib/footNotes.ts). */
+const footerNotes = (d: Bill | Quotation, kind: "bill" | "quotation"): NoteText[] =>
+  footNotesOf(d, kind).split("\n").map(pdfText).filter(Boolean).map((text) => ({ text }));
 
 // ---------------------------------------------------------------------------
 // Totals
@@ -286,8 +270,11 @@ function placeOfSupplyLine(d: { placeOfSupply?: string | null; deliveryLocation?
 // Note / signatory box at the foot of every page.
 // ---------------------------------------------------------------------------
 
-/** Column widths (mm) of the items table; Description of Goods takes the rest. */
-const COL = { sno: 12, size: 18, qty: 16, days: 12, price: 20, amount: 27 };
+/** Paper: margin (mm), letter size, and column widths (mm) of the items table; Description of Goods takes the rest. */
+const PAPER = {
+  a4: { margin: MARGIN, text: 8.5, col: { sno: 12, size: 18, qty: 16, days: 12, price: 20, amount: 27 } },
+  a5: { margin: 8, text: 8, col: { sno: 8, size: 15, qty: 12, days: 9, price: 15, amount: 22 } },
+} as const;
 const LINE_COLOR: RGB = [40, 40, 40];
 
 interface Party {
@@ -386,8 +373,8 @@ function chargeLines(d: {
     amount: round2(amount),
   });
   const out: PrintLine[] = [];
-  if (Number(d.transportCharges) > 0) out.push(make("To and Fro", Number(d.transportCharges)));
-  if (Number(d.loadingCharges) > 0) out.push(make("Loading and Unloading", Number(d.loadingCharges)));
+  if (Number(d.transportCharges) > 0) out.push(make("To and Fro Transport Charges", Number(d.transportCharges)));
+  if (Number(d.loadingCharges) > 0) out.push(make("Loading and Unloading Charges", Number(d.loadingCharges)));
   if (Number(d.laborCharges) > 0) out.push(make("Labour / Setup Charges", Number(d.laborCharges)));
   // Charges named by staff (e.g. "Generator rent"); older documents show one "Other charges" line
   for (const c of otherChargeLines(d as Parameters<typeof otherChargeLines>[0])) out.push(make(c.label, c.amount));
@@ -437,6 +424,13 @@ function hsnGroups(itemLines: PrintLine[], charges: PrintLine[], discount: numbe
 }
 
 interface PageLayout {
+  margin: number;
+  col: Record<"sno" | "size" | "qty" | "days" | "price" | "amount", number>;
+  /** Letter size of the page */
+  text: number;
+  small: boolean;
+  meta: Record<"left" | "right", { label: string; value: string; lines: string[] | null }[]>;
+  metaValue: number;
   width: number;
   height: number;
   content: number;
@@ -450,11 +444,15 @@ interface PageLayout {
   shippedName: string[];
   shippedLines: string[];
   footTop: number;
+  /** Line between the notes and the signature; on half paper the notes get more room */
+  footSplit: number;
   noteRows: { text: string; bold?: boolean; x: number }[];
 }
 
 /** Heights of the parts repeated on every page (they are the same on each page). */
-function pageLayout(doc: jsPDF, s: PrintSpec): PageLayout {
+function pageLayout(doc: jsPDF, s: PrintSpec, paper: Paper): PageLayout {
+  const { margin: MARGIN, col, text } = PAPER[paper];
+  const small = paper === "a5";
   const width = doc.internal.pageSize.getWidth();
   const height = doc.internal.pageSize.getHeight();
   const content = width - 2 * MARGIN;
@@ -465,7 +463,14 @@ function pageLayout(doc: jsPDF, s: PrintSpec): PageLayout {
   let y = MARGIN + 21.5 + Math.max(0, addressLines.length - 1) * 3.6;
   if (s.company.phone) y += 3.4;
   const headBottom = y + 2.6;
-  const metaBottom = headBottom + 12.5;
+  // Half paper: a long place goes on to a second line instead of being cut
+  const metaValue = small ? 23 : 25;
+  const metaRows = (rows: [string, string][]) =>
+    rows.map(([label, value]) => ({ label, lines: small ? (doc.splitTextToSize(`:  ${pdfText(value)}`, content / 2 - 2 - metaValue - 2) as string[]).slice(0, 3) : null, value }));
+  if (small) doc.setFontSize(text);
+  const meta = { left: metaRows(s.meta.left), right: metaRows(s.meta.right) };
+  const metaCount = Math.max(...[meta.left, meta.right].map((rows) => rows.reduce((n, r) => n + (r.lines?.length || 1), 0)));
+  const metaBottom = headBottom + 12.5 + Math.max(0, metaCount - 2) * 3.6;
 
   const half = content / 2 - 6;
   const wrap = (lines: string[]) =>
@@ -473,14 +478,15 @@ function pageLayout(doc: jsPDF, s: PrintSpec): PageLayout {
   const billedName = doc.splitTextToSize(pdfText(s.billedTo.name).toUpperCase(), half) as string[];
   const shippedName = doc.splitTextToSize(pdfText(s.shippedTo.name).toUpperCase(), half) as string[];
   // A very long address is cut so the heading never fills the page
-  const billedLines = wrap(s.billedTo.lines).slice(0, 7);
-  const shippedLines = wrap(s.shippedTo.lines).slice(0, 7);
+  const billedLines = wrap(s.billedTo.lines).slice(0, small ? 5 : 7);
+  const shippedLines = wrap(s.shippedTo.lines).slice(0, small ? 5 : 7);
   const rows = Math.max(billedName.length + billedLines.length, shippedName.length + shippedLines.length, 2);
   const partyBottom = metaBottom + 6.4 + rows * 3.6 + 1.2;
 
   // Foot box: notes, terms and bank details on the left
   doc.setFontSize(7.5);
-  const noteWidth = content / 2 - 6;
+  const footSplit = MARGIN + content * (small ? 0.6 : 0.5);
+  const noteWidth = footSplit - MARGIN - 6;
   const noteRows: PageLayout["noteRows"] = [];
   for (const n of s.notes) {
     const prefix = n.bullet ? "• " : "";
@@ -488,14 +494,20 @@ function pageLayout(doc: jsPDF, s: PrintSpec): PageLayout {
     const parts = doc.splitTextToSize(n.text, noteWidth - indent) as string[];
     parts.forEach((p, i) => noteRows.push({ text: i === 0 ? `${prefix}${p}` : p, bold: n.bold, x: i === 0 ? 0 : indent }));
   }
-  const maxRows = 22;
+  const maxRows = 30;
   if (noteRows.length > maxRows) {
     noteRows.length = maxRows;
     noteRows[maxRows - 1] = { ...noteRows[maxRows - 1], text: `${noteRows[maxRows - 1].text} …` };
   }
-  const footHeight = Math.max(30, 8 + noteRows.length * 3.2 + 3);
+  const footHeight = Math.max(small ? 24 : 30, 8 + noteRows.length * 3.2 + 3);
   const footTop = height - MARGIN - footHeight;
   return {
+    margin: MARGIN,
+    col,
+    text,
+    small,
+    meta,
+    metaValue,
     width,
     height,
     content,
@@ -509,12 +521,14 @@ function pageLayout(doc: jsPDF, s: PrintSpec): PageLayout {
     shippedName,
     shippedLines,
     footTop,
+    footSplit,
     noteRows,
   };
 }
 
 /** Border, heading, number / dates, Billed to / Shipped to and the foot box of one page. */
 function drawFrame(doc: jsPDF, s: PrintSpec, L: PageLayout) {
+  const { margin: MARGIN, text } = L;
   const left = MARGIN;
   const right = L.width - MARGIN;
   const { mid } = L;
@@ -551,15 +565,18 @@ function drawFrame(doc: jsPDF, s: PrintSpec, L: PageLayout) {
   doc.line(left, L.headBottom, right, L.headBottom);
 
   // Number, dates and place
-  doc.setFontSize(8.5);
-  const meta = (rows: [string, string][], x: number, valueX: number, maxWidth: number) =>
-    rows.forEach(([label, value], i) => {
-      const ty = L.headBottom + 4.8 + i * 4.6;
+  doc.setFontSize(text);
+  const meta = (rows: PageLayout["meta"]["left"], x: number, end: number) => {
+    let ty = L.headBottom + 4.8;
+    for (const { label, value, lines } of rows) {
       doc.text(label, x, ty);
-      doc.text(fitLine(doc, `:  ${pdfText(value)}`, maxWidth), valueX, ty);
-    });
-  meta(s.meta.left, left + 2, left + 25, mid - (left + 25) - 2);
-  meta(s.meta.right, mid + 2, mid + 27, right - (mid + 27) - 2);
+      if (lines) doc.text(lines, x + L.metaValue, ty, { lineHeightFactor: 3.6 / ((text * 25.4) / 72) });
+      else doc.text(fitLine(doc, `:  ${pdfText(value)}`, end - (x + L.metaValue) - 2), x + L.metaValue, ty);
+      ty += 4.6 + Math.max(0, (lines?.length || 1) - 1) * 3.6;
+    }
+  };
+  meta(L.meta.left, left + 2, mid + 2);
+  meta(L.meta.right, mid + 2, right);
   doc.line(mid, L.headBottom, mid, L.metaBottom);
   doc.line(left, L.metaBottom, right, L.metaBottom);
 
@@ -579,7 +596,7 @@ function drawFrame(doc: jsPDF, s: PrintSpec, L: PageLayout) {
   doc.line(left, L.partyBottom, right, L.partyBottom);
 
   // Foot box: Note on the left, "for company" and the signatory on the right
-  const split = left + L.content / 2;
+  const split = L.footSplit;
   doc.line(left, L.footTop, right, L.footTop);
   doc.line(split, L.footTop, split, L.height - MARGIN);
   doc.setFontSize(7);
@@ -591,7 +608,9 @@ function drawFrame(doc: jsPDF, s: PrintSpec, L: PageLayout) {
   });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
+  for (let size = 9; size > 6 && doc.getTextWidth(`for ${s.company.name}`) > right - split - 6; ) doc.setFontSize((size -= 0.5));
   if (s.company.name) doc.text(`for ${s.company.name}`, right - 4, L.footTop + 7, { align: "right" });
+  doc.setFontSize(L.small ? 8 : 9);
   doc.text(s.company.signatoryTitle, right - 4, L.height - MARGIN - 4, { align: "right" });
 }
 
@@ -631,6 +650,8 @@ export function groupByPlace(lines: PrintLine[]): PrintRow[] {
 
 /** The items table (or only its head, on a page that holds just the totals). Returns where it ends. */
 function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: () => void): number {
+  const { margin: MARGIN, col: COL, text } = L;
+  const side = L.small ? 1.2 : 1.6;
   const body: RowInput[] = [];
   const small = new Map<number, string>();
   const placeRows = new Set<number>();
@@ -641,7 +662,7 @@ function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: (
     if (l.kind === "place") {
       // Place heading: bold and underlined (the line is drawn in didDrawCell)
       placeRows.add(body.length);
-      body.push(["", { content: l.text, styles: { fontStyle: "bold", fontSize: 9 } }, "", "", "", "", ""]);
+      body.push(["", { content: l.text, styles: { fontStyle: "bold", fontSize: text + 0.5 } }, "", "", "", "", ""]);
       continue;
     }
     if (l.kind === "note") {
@@ -669,7 +690,7 @@ function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: (
     startY: L.partyBottom,
     margin: { left: MARGIN, right: MARGIN, top: L.partyBottom, bottom: L.height - L.footTop },
     tableWidth: L.content,
-    head: TABLE_HEAD,
+    head: L.small ? [["No.", ...TABLE_HEAD[0].slice(1)]] : TABLE_HEAD,
     body,
     theme: "plain",
     showHead: "everyPage",
@@ -677,9 +698,9 @@ function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: (
     styles: {
       font: "helvetica",
       fontStyle: "normal",
-      fontSize: 8.5,
+      fontSize: text,
       textColor: [20, 20, 20],
-      cellPadding: { top: 0.4, bottom: 0.4, left: 1.6, right: 1.6 },
+      cellPadding: { top: 0.4, bottom: 0.4, left: side, right: side },
       valign: "top",
     },
     headStyles: {
@@ -688,7 +709,7 @@ function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: (
       textColor: [0, 0, 0],
       lineWidth: 0.25,
       lineColor: LINE_COLOR,
-      cellPadding: 1.5,
+      cellPadding: L.small ? 1 : 1.5,
     },
     columnStyles: {
       0: { cellWidth: COL.sno, halign: "right" },
@@ -702,8 +723,8 @@ function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: (
     // A little room between the table head and the first item, as in the owner's format, and above each place heading
     didParseCell: (data: CellHookData) => {
       if (data.section !== "body") return;
-      if (data.row.index === 0) data.cell.styles.cellPadding = { top: 1.6, bottom: 0.4, left: 1.6, right: 1.6 };
-      else if (placeRows.has(data.row.index)) data.cell.styles.cellPadding = { top: 1.8, bottom: 0.6, left: 1.6, right: 1.6 };
+      if (data.row.index === 0) data.cell.styles.cellPadding = { top: 1.6, bottom: 0.4, left: side, right: side };
+      else if (placeRows.has(data.row.index)) data.cell.styles.cellPadding = { top: 1.8, bottom: 0.6, left: side, right: side };
     },
     // The small lines under an item: their space is kept by the cell text, then they are drawn small and grey
     willDrawCell: (data: CellHookData) => {
@@ -775,9 +796,10 @@ function drawItemsTable(doc: jsPDF, L: PageLayout, lines: PrintLine[], onPage: (
 
 /** Before GST, the tax and Grand Total beside the HSN / SAC table, then the amount in words. */
 function drawTotals(doc: jsPDF, s: PrintSpec, L: PageLayout, startY: number, newPage: () => number) {
+  const { margin: MARGIN, text } = L;
   const left = MARGIN;
   const right = L.width - MARGIN;
-  const amountX = right - COL.amount; // left edge of the Amount column
+  const amountX = right - L.col.amount; // left edge of the Amount column
   const labelX = amountX - 3;
 
   const linesTotal = sumAmounts(s.lines);
@@ -798,7 +820,7 @@ function drawTotals(doc: jsPDF, s: PrintSpec, L: PageLayout, startY: number, new
   const hsnWidth = hsnCols.reduce((w, [, cw]) => w + cw, 0);
   const hsnHeight = showHsn ? 5 + s.hsn.length * 3.5 + (s.hsn.length > 1 ? 4 : 0) + 2 : 0;
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
+  doc.setFontSize(text);
   const labelRoom = labelX - (left + 2 + hsnWidth + 3);
   const hsnBeside =
     !showHsn ||
@@ -819,7 +841,7 @@ function drawTotals(doc: jsPDF, s: PrintSpec, L: PageLayout, startY: number, new
 
   // Before GST (with the discount when there is one)
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
+  doc.setFontSize(text);
   band.forEach(([label, amount], i) => {
     const ty = y + 4.4 + i * 5.4;
     doc.text(label, labelX, ty, { align: "right" });
@@ -839,13 +861,12 @@ function drawTotals(doc: jsPDF, s: PrintSpec, L: PageLayout, startY: number, new
     ry += 4.1;
   }
   doc.setFont("helvetica", "normal");
-  doc.line(amountX + 3, ry - 2.4, right - 2, ry - 2.4);
-  ry += 2.2;
+  ry += 1.4;
   doc.setFontSize(10);
   doc.text("Grand Total", labelX, ry, { align: "right" });
   doc.text(money(s.grandTotal), right - 2, ry, { align: "right" });
   ry += 5.0;
-  doc.setFontSize(8.5);
+  doc.setFontSize(text);
   for (const r of s.paymentRows) {
     doc.setFont("helvetica", r.bold ? "bold" : "normal");
     if (r.color) doc.setTextColor(...r.color);
@@ -903,15 +924,15 @@ function drawTotals(doc: jsPDF, s: PrintSpec, L: PageLayout, startY: number, new
   doc.line(left, blockBottom, right, blockBottom);
 
   // Amount in words
-  doc.setFontSize(8.5);
+  doc.setFontSize(text);
   doc.text(wordsLines, left + 2, blockBottom + 4.5);
   if (s.wordsExtra) doc.text(s.wordsExtra, left + 2, blockBottom + 4.5 + wordsLines.length * 4);
 }
 
-/** Draws a bill or quotation in the owner's format. */
-function drawDocument(s: PrintSpec): jsPDF {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const L = pageLayout(doc, s);
+/** Draws a bill or quotation in the owner's format, on A4 or on half paper (A5). */
+function drawDocument(s: PrintSpec, paper: Paper): jsPDF {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: paper });
+  const L = pageLayout(doc, s, paper);
   const framed = new Set<number>();
   const frame = () => {
     const page = doc.getCurrentPageInfo().pageNumber;
@@ -934,7 +955,7 @@ function drawDocument(s: PrintSpec): jsPDF {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.5);
       doc.setTextColor(90, 90, 90);
-      doc.text(`Page ${p} of ${pages}`, L.width / 2, L.height - MARGIN + 4, { align: "center" });
+      doc.text(`Page ${p} of ${pages}`, L.width / 2, L.height - L.margin + 4, { align: "center" });
       doc.setTextColor(0, 0, 0);
     }
     doc.setPage(pages);
@@ -980,10 +1001,10 @@ function taxRowsOf(d: { cgstAmount?: number; cgstRate?: number; sgstAmount?: num
 /**
  * Bill / tax invoice PDF in the owner's format.
  */
-export function generateBillPDF(bill: Bill): jsPDF {
+export function generateBillPDF(bill: Bill, paper: Paper = "a4"): jsPDF {
   const company = companyDetails(bill.companySnapshot);
   const isGst = isGstRegistered(bill.taxType);
-  const { lines: itemLines, fromDocumentLines } = printLines(bill);
+  const { lines: itemLines } = printLines(bill);
   const charges = chargeLines(bill);
   const lines = [...itemLines, ...charges];
   const discount = round2(Number(bill.discountAmount) || 0);
@@ -1064,11 +1085,10 @@ export function generateBillPDF(bill: Bill): jsPDF {
     bill.placeOfSupply ||
     "";
 
-  const notes: NoteText[] = footerNotes(bill, itemLines, fromDocumentLines).map((text) => ({ text, bullet: true }));
+  const notes = footerNotes(bill, "bill");
   if (company.bankLines.length > 0) {
     notes.push({ text: "Bank Details:", bold: true }, ...company.bankLines.map((text) => ({ text })));
   }
-  notes.push({ text: "Subject to Vellore Jurisdiction." });
 
   return drawDocument({
     title: isGst ? "Tax Invoice" : "Bill",
@@ -1096,16 +1116,16 @@ export function generateBillPDF(bill: Bill): jsPDF {
     hsn,
     interState,
     notes,
-  });
+  }, isGst ? "a4" : paper);
 }
 
 /**
  * Quotation PDF in the same format as the bill.
  */
-export function generateQuotationPDF(quote: Quotation): jsPDF {
+export function generateQuotationPDF(quote: Quotation, paper: Paper = "a4"): jsPDF {
   const company = companyDetails(quote.companySnapshot);
   const isGst = isGstRegistered(quote.taxType);
-  const { lines: itemLines, fromDocumentLines } = printLines(quote);
+  const { lines: itemLines } = printLines(quote);
   const charges = chargeLines(quote);
   const lines = [...itemLines, ...charges];
   const discount = round2(Number(quote.discountAmount) || 0);
@@ -1133,12 +1153,11 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
     .filter(Boolean)
     .join("      ");
 
-  const notes: NoteText[] = footerNotes(quote, itemLines, fromDocumentLines).map((text) => ({ text, bullet: true }));
-  notes.push({ text: "Terms: 1. Quotation valid for 7 days. 2. Advance mandatory for reservation." });
+  const notes = footerNotes(quote, "quotation");
 
-  // One Date and the days (the quotation screen has only a Date); older quotations with their own To date keep their range
+  // Only the Date: the days are in the items table. Older quotations with their own To date keep their range
   const summary = quoteDateSummary(quote);
-  const dates = summary.text.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3.$2.$1");
+  const dates = summary.text.replace(/ \(\d+ days?\)$/, "").replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3.$2.$1");
   const revSuffix = quote.revisionNumber && quote.revisionNumber > 1 ? ` (Rev ${quote.revisionNumber})` : "";
   const shipAddress = pdfText(String(quote.shipToAddress || "").trim()) || String(quote.customerAddress || quote.placeOfSupply || "").trim();
   return drawDocument({
@@ -1168,7 +1187,7 @@ export function generateQuotationPDF(quote: Quotation): jsPDF {
     interState,
     wordsExtra,
     notes,
-  });
+  }, isGst ? "a4" : paper);
 }
 
 /** Extra details for the delivery challan that live on the bill, not on the delivery challan record. */

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Keyboard, Loader2, Plus, Trash2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { shortcutTargets, type ShortcutTarget } from "@/components/layout/menuLinks";
+import { KeysList } from "@/components/layout/KeysHelp";
 import { rememberMyShortcuts } from "@/components/layout/useMyShortcuts";
 import {
   effectiveShortcuts,
@@ -313,6 +314,10 @@ export default function ShortcutsPage() {
           )}
         </>
       )}
+      <section className="bg-white border border-slate-200 rounded-xl p-5">
+        <h2 className="text-lg font-semibold text-slate-900 mb-3">Keys that always work</h2>
+        <KeysList />
+      </section>
     </div>
   );
 }

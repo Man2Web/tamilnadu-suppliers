@@ -32,10 +32,12 @@ import {
   sentPiecesToTakeOff,
 } from "@/lib/billEdit";
 import { enterMovesToNextField, focusAndSelect } from "@/lib/utils/formKeys";
+import { FOOT_MAX_LETTERS, FOOT_MAX_LINES, footNotesOf } from "@/lib/footNotes";
 import { loadList } from "@/lib/utils/loadList";
 import { phoneDigits } from "@/lib/utils/phone";
 import { useLatest } from "@/lib/utils/useLatest";
 import { generateUuid } from "@/lib/utils/uuid";
+import { KeyHint } from "@/components/layout/KeysHelp";
 import { useCompany, type CompanyChoice } from "@/components/company/CompanyContext";
 import type { Bill, Company, Customer, GatePass, Product, Quotation } from "@/lib/types";
 
@@ -80,8 +82,10 @@ type FormState = {
   shipToName: string;
   shipToAddress: string;
   sameShip: boolean;
-  /** Typed by hand on a saved bill or quotation */
+  /** Bill or quotation number. New one: empty = the next number, given when it is saved */
   number: string;
+  /** Notes at the bottom of the page, one on each line */
+  foot: string;
   hall: string;
   eventName: string;
   /** The Date: first day of the rental */
@@ -143,10 +147,10 @@ const linesOf = (doc: Bill | Quotation): SavedLine[] => {
   return branches.length > 0 ? branches.flatMap((b) => b.items || []) : ((doc as Quotation).items as SavedLine[]) || [];
 };
 
-function newState(companyId: string): FormState {
+function newState(companyId: string, kind: "bill" | "quotation"): FormState {
   const today = todayInIndia();
   return {
-    companyId, customerId: "", customerName: "", customerPhone: "", customerAddress: "", customerGstin: "", shipToName: "", shipToAddress: "", sameShip: true, number: "",
+    companyId, customerId: "", customerName: "", customerPhone: "", customerAddress: "", customerGstin: "", shipToName: "", shipToAddress: "", sameShip: true, number: "", foot: footNotesOf(null, kind),
     hall: "", eventName: "", date: today, deliveryDate: "", deliveryTime: "", docDate: today, gstState: "", gstTouched: false, rows: [blankRow(FIRST_LINE)],
     transport: "", loading: "", labour: "", discount: "", others: [], advance: "", deposit: "", extraDays: "",
   };
@@ -172,6 +176,7 @@ function savedState(doc: Bill | Quotation, isBill: boolean, lines: SavedLine[]):
     shipToAddress: doc.shipToAddress || "",
     sameShip: !doc.shipToName && !doc.shipToAddress,
     number: (isBill ? bill.billNumber : quote.quotationNumber) || "",
+    foot: footNotesOf(doc, isBill ? "bill" : "quotation"),
     hall,
     eventName: doc.eventName || "",
     date,
@@ -292,7 +297,7 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
 
   const savedLines = useMemo(() => (doc ? linesOf(doc) : []), [doc]);
   const before = useMemo(() => new Map(savedLines.map((l) => [String(l.id), l])), [savedLines]);
-  const [f, setF] = useState<FormState>(() => (doc ? savedState(doc, isBill, savedLines) : newState(company?.id || "")));
+  const [f, setF] = useState<FormState>(() => (doc ? savedState(doc, isBill, savedLines) : newState(company?.id || "", kind)));
   const [atStart] = useState(f);
   const [startText] = useState(() => JSON.stringify(f));
   const firstLineId = useRef(generateUuid());
@@ -309,6 +314,9 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
   const [showMore, setShowMore] = useState(() => !!f.deliveryDate || !!f.deliveryTime || (!!doc && isBill && f.docDate !== f.date));
   // Pieces that would go back to stock, asked once before saving
   const [askPutBack, setAskPutBack] = useState<{ name: string; toStock: number }[] | null>(null);
+  // New one: the number it will get is shown, and can be typed over
+  const [nextNumber, setNextNumber] = useState("");
+  const [numberOpen, setNumberOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingNow = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -465,6 +473,27 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
     });
     goTo(`place-${id}`);
   };
+  /** Up and Down: the same box of the item above or below. Ctrl + D: remove this item. */
+  const lineKeys = (r: Row) => (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || e.altKey || e.shiftKey) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const box = e.target instanceof HTMLInputElement ? e.target : null;
+    if (ctrl && e.key.toLowerCase() === "d") {
+      e.preventDefault(); // not the browser's bookmark
+      if (e.repeat || isBlank(r) || r.removed) return;
+      const i = active.indexOf(r);
+      const next = active[i + 1] || active[i - 1];
+      removeRow(r);
+      if (next) goTo(next.isNote ? `note-line-${next.id}` : `qty-${next.id}`);
+      else openBlank();
+    } else if (!ctrl && step && box?.dataset.box && !box.list) {
+      e.preventDefault();
+      const other = itemRows[itemRows.findIndex((x) => x.id === r.id) + step];
+      const line = document.querySelector(`[data-line="${other?.id || (step > 0 ? blankId : "")}"]`);
+      focusAndSelect(line?.querySelector<HTMLElement>(`[data-box="${box.dataset.box}"]`) || line?.querySelector<HTMLElement>('[data-box="quantity"], [role="combobox"]'));
+    } else enterGoesToNextItem(r.id)(e);
+  };
   const enterGoesToNextItem = (id: string) => (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
     e.preventDefault();
@@ -516,6 +545,18 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
   const companyChoices = companies.filter((c) => c.isActive !== false || c.id === doc?.companyId);
   const chosen = companies.find((c) => c.id === f.companyId) || null;
   const companyChanged = !!doc && !!chosen && f.companyId !== doc.companyId;
+
+  useEffect(() => {
+    if (!isNew || !f.companyId) return;
+    let gone = false;
+    fetch(`/api/company/next-number?kind=${kind}&companyId=${encodeURIComponent(f.companyId)}&date=${f.docDate}`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => !gone && d?.number && setNextNumber(d.number))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [isNew, kind, f.companyId, f.docDate]);
   const taxType = (isNew || companyChanged ? chosen?.gstType : doc?.taxType) || "NON_GST";
   const isGst = isGstRegistered(taxType);
   const homeState = (isNew || companyChanged ? chosen?.state : (doc?.companySnapshot as { state?: string } | null)?.state) || (isNew ? "" : "Tamil Nadu");
@@ -591,6 +632,9 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
     if (!f.sameShip && !f.shipToName.trim() && !f.shipToAddress.trim()) return fail("Type the Shipped to name or address, or tick Same as Billed to.", "form-ship-name");
     if (!isRealDate(f.date) && (isNew || f.date !== atStart.date)) return fail("Choose the date.", "form-date");
     if (!isRealDate(f.docDate)) return fail(`Choose the ${word} date.`);
+    if (f.foot.trim().length > FOOT_MAX_LETTERS || f.foot.split("\n").filter((l) => l.trim()).length > FOOT_MAX_LINES) {
+      return fail(`The notes at the bottom are too long for the page: ${FOOT_MAX_LINES} lines at most.`, "form-foot");
+    }
     if (doc && !f.number.trim()) return fail(`Type the ${word} number.`, "form-number");
     if (bill && f.docDate !== atStart.docDate && isRealDate(atStart.docDate)) {
       const year = billYearOf(atStart.docDate);
@@ -678,6 +722,11 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
   };
   const deliveryDate = f.deliveryDate || (isNew || doc?.deliveryDate ? f.date : "");
 
+  /** The notes at the bottom, when they were changed */
+  const footBody = f.foot.trim() !== atStart.foot.trim() ? { footNotes: f.foot.trim() } : {};
+  /** A new one: a number typed over the one shown */
+  const handNumber = isNew && f.number.trim() && f.number.trim() !== nextNumber ? { handNumber: f.number.trim() } : {};
+
   /** A new bill or quotation, and the changed quotation: everything on the form */
   const wholeRequest = () => {
     const hall = f.hall.trim();
@@ -712,6 +761,7 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
       eventName: f.eventName.trim() || null,
       deliveryDate: deliveryDate || null,
       deliveryTime: f.deliveryTime || null,
+      ...footBody,
       items: lines,
       documentLines: lines,
       notesList,
@@ -737,7 +787,7 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
         },
       };
     }
-    const fresh = { companyId: f.companyId, customerId: f.customerId || undefined, ...common, rentalStartDate: f.date, rentalDays: dates.days, supplyState: gstState && gstState !== OTHER_STATE_PENDING ? gstState : null };
+    const fresh = { ...handNumber, companyId: f.companyId, customerId: f.customerId || undefined, ...common, rentalStartDate: f.date, rentalDays: dates.days, supplyState: gstState && gstState !== OTHER_STATE_PENDING ? gstState : null };
     return isBill
       ? {
           url: "/api/bills",
@@ -797,6 +847,7 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
         ...(Object.keys(event).length > 0 ? { event } : {}),
         ...(companyChanged ? { companyId: f.companyId } : f.number.trim() !== atStart.number ? { billNumber: f.number.trim() } : {}),
         ...(f.gstTouched && f.gstState !== OTHER_STATE_PENDING ? { supplyState: f.gstState } : {}),
+        ...footBody,
         charges: chargesBody(),
       },
     };
@@ -884,7 +935,7 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
         onContinue={() => {
           const kept = copy.take();
           if (!kept?.form) return;
-          setF(kept.form);
+          setF({ ...f, ...kept.form });
           if (kept.form.customerId) loadRates(kept.form.customerId, false);
         }}
         onThrowAway={copy.forget}
@@ -945,14 +996,24 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
 
           <section aria-label="Function" className="space-y-2 max-lg:pt-3">
             <h2 className="text-base font-semibold text-slate-900">Function</h2>
-            {doc && (
-              <>
-                <Field label={isBill ? "Bill no." : "Quotation no."} htmlFor="form-number">
-                  <input id="form-number" type="text" autoComplete="off" maxLength={40} disabled={companyChanged} value={companyChanged ? "New number" : f.number} onChange={(e) => set({ number: e.target.value })} className={boxCls} />
-                </Field>
-                {!isBill && docDateField}
-              </>
-            )}
+            <Field label={isBill ? "Bill no." : "Quotation no."} htmlFor="form-number">
+              <input
+                id="form-number"
+                type="text"
+                autoComplete="off"
+                maxLength={40}
+                disabled={companyChanged}
+                value={companyChanged ? "New number" : isNew && !f.number && !numberOpen ? nextNumber : f.number}
+                onChange={(e) => {
+                  setNumberOpen(true);
+                  set({ number: e.target.value });
+                }}
+                // Left empty: the next number comes back
+                onBlur={() => setNumberOpen(false)}
+                className={boxCls}
+              />
+            </Field>
+            {!!doc && !isBill && docDateField}
             <Field label="Date" htmlFor="form-date">
               <input id="form-date" type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} className={boxCls} />
             </Field>
@@ -1038,7 +1099,7 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
               const noteOpen = r.showNote || !!r.note;
               const placeOpen = r.showPlace || !!r.place;
               return (
-                <div key={r.id} data-line={r.id} onKeyDown={enterGoesToNextItem(r.id)} className="py-2 xl:py-1.5">
+                <div key={r.id} data-line={r.id} onKeyDown={lineKeys(r)} className="py-2 xl:py-1.5">
                   <div className={LINE_GRID}>
                     <span className="order-1 col-span-1 self-center text-center text-sm text-slate-500 tabular-nums">{n}</span>
                     <div className={`order-2 xl:col-span-1 min-w-0 ${blank ? "col-span-11" : "col-span-9"}`}>
@@ -1047,6 +1108,7 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
                         value={r.productId}
                         openSignal={openList?.id === r.id ? openList.n : 0}
                         onChosen={() => goTo(`qty-${r.id}`)}
+                        onNothing={blank ? () => goTo("form-transport") : undefined}
                         onChange={(v) => pickItem(r.id, v)}
                         onCreate={(typed) => setAddNew({ rowId: r.id, name: typed })}
                         placeholder="Add item: type its name"
@@ -1132,7 +1194,7 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
             <button type="button" onClick={addNoteLine} className={linkCls}>
               <Plus className="w-4 h-4" aria-hidden="true" /> Note line
             </button>
-            <span className="hidden lg:pointer-fine:inline text-sm text-slate-500">Tab: next box. Enter: next item.</span>
+            <span className="hidden lg:pointer-fine:inline text-sm text-slate-500">Enter: next item. Enter with no item: charges. Ctrl + D: remove.</span>
           </div>
           {itemNotice && (
             <div className="mt-3 flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-base" role="status">
@@ -1146,28 +1208,16 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
 
         {/* Money */}
         <section aria-label="Total" className="border-t border-slate-200 p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_25rem] gap-x-10 gap-y-5">
-          <div className="space-y-4 max-lg:order-2">
-            {isGst && (
-              <div className="max-w-sm">
-                <GstPlaceChoice idPrefix="form" companyState={homeState} value={gstState} onChange={(v) => set({ gstState: v, gstTouched: true })} />
-              </div>
-            )}
-            {!isBill && (
-              <div className="max-w-sm space-y-2">
-                <MoneyRow id="form-advance" label="Advance to ask for" value={f.advance} onChange={(v) => set({ advance: v })} />
-                <MoneyRow id="form-deposit" label="Deposit, given back later" value={f.deposit} onChange={(v) => set({ deposit: v })} />
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
+          {/* The amounts come first for the Tab and Enter keys, and stand on the right on a wide screen */}
+          <div className="space-y-2 lg:order-2">
             <div className="flex justify-between text-base text-slate-700">
               <span>Items</span>
               <span className="tabular-nums pr-3">{formatINR(itemsTotal)}</span>
             </div>
-            <MoneyRow id="form-transport" label="To and Fro" value={f.transport} onChange={(v) => set({ transport: v })} />
-            <MoneyRow id="form-loading" label="Loading and Unloading" value={f.loading} onChange={(v) => set({ loading: v })} />
-            <MoneyRow id="form-labour" label="Labour" value={f.labour} onChange={(v) => set({ labour: v })} />
+            <MoneyRow id="form-transport" label="To and Fro Transport Charges" value={f.transport} onChange={(v) => set({ transport: v })} />
+            <MoneyRow id="form-loading" label="Loading and Unloading Charges" value={f.loading} onChange={(v) => set({ loading: v })} />
+            {/* No labour charge on new ones; an old bill that has one keeps it until it is cleared here */}
+            {(num(atStart.labour) > 0 || num(f.labour) > 0) && <MoneyRow id="form-labour" label="Labour" value={f.labour} onChange={(v) => set({ labour: v })} />}
             {f.others.map((c, i) => {
               const patch = (p: Partial<ChargeRow>) => set({ others: f.others.map((x) => (x.key === c.key ? { ...x, ...p } : x)) });
               return (
@@ -1222,6 +1272,30 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
               </div>
             )}
           </div>
+          <div className="space-y-4">
+            {isGst && (
+              <div className="max-w-sm">
+                <GstPlaceChoice idPrefix="form" companyState={homeState} value={gstState} onChange={(v) => set({ gstState: v, gstTouched: true })} />
+              </div>
+            )}
+            {!isBill && (
+              <div className="max-w-sm space-y-2">
+                <MoneyRow id="form-advance" label="Advance to ask for" value={f.advance} onChange={(v) => set({ advance: v })} />
+                <MoneyRow id="form-deposit" label="Deposit, given back later" value={f.deposit} onChange={(v) => set({ deposit: v })} />
+              </div>
+            )}
+            <div className="max-w-xl">
+              <label htmlFor="form-foot" className="block text-base text-slate-700 mb-1">Notes at the bottom of the {word}</label>
+              <textarea
+                id="form-foot"
+                rows={Math.min(8, Math.max(3, f.foot.split("\n").length + 1))}
+                value={f.foot}
+                onChange={(e) => set({ foot: e.target.value })}
+                placeholder="e.g. Goods must be returned the next morning"
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-100"
+              />
+            </div>
+          </div>
         </section>
 
         {/* Save bar: always at the bottom of the screen */}
@@ -1256,12 +1330,13 @@ function FormBody({ kind, bill, quotation, gatePasses = [], company }: RentalFor
                     <span className="text-xl leading-tight font-semibold text-slate-900 tabular-nums">{formatINR(total)}</span>
                   </div>
                 )}
-                <button type="button" onClick={cancel} disabled={saving} className="h-12 lg:h-11 px-5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-base">
+                <button type="button" data-key="back" onClick={cancel} disabled={saving} className="h-12 lg:h-11 px-5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-base">
                   Cancel
                 </button>
-                <button type="submit" disabled={saving} className="max-sm:flex-1 inline-flex items-center justify-center gap-2 h-12 lg:h-11 px-6 sm:px-10 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-lg font-semibold disabled:opacity-60 transition-colors">
+                <button type="submit" data-key="save" disabled={saving} className="max-sm:flex-1 inline-flex items-center justify-center gap-2 h-12 lg:h-11 px-6 sm:px-10 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-lg font-semibold disabled:opacity-60 transition-colors">
                   {saving && <Loader2 className="w-5 h-5 animate-spin" />}
                   {saving ? "Saving…" : doc ? "Save changes" : `Save ${word}`}
+                  <KeyHint>Ctrl+S</KeyHint>
                 </button>
               </div>
             )}
